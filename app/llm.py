@@ -17,6 +17,7 @@ from . import mock
 TIMEOUT_SECONDS = 180
 MAX_ATTEMPTS = 3
 RETRY_STATUS = {408, 429, 500, 502, 503, 504}
+MAX_MODEL_PAGES = 10
 STREAM_REFUSED = {400, 404, 405, 415, 422, 501}     # answers that mean "ask without streaming"
 
 
@@ -353,15 +354,41 @@ def list_models(provider: dict) -> list[str]:
     if provider.get("missing"):
         raise LLMError(f"Add {', '.join(provider['missing'])} to the .env file first.")
     headers = {"Authorization": f"Bearer {provider['api_key']}"} if provider.get("api_key") else {}
-    try:
-        response = httpx.get(provider["base_url"] + "/models", headers=headers, timeout=30)
-    except httpx.HTTPError as error:
-        raise LLMError(f"Could not reach {provider['base_url']} ({type(error).__name__})") from error
-    if response.status_code >= 300:
-        raise LLMError(f"HTTP {response.status_code}: {response.text[:300]}")
-    try:
-        data = response.json()
-        entries = data.get("data") or data.get("result") or data.get("models") or []
-        return sorted({str(entry.get("id") or entry.get("name")) for entry in entries if isinstance(entry, dict)})
-    except (ValueError, AttributeError) as error:
-        raise LLMError("The provider returned a model list the lab could not read.") from error
+    # providers.json may name another address for the list (models_url), the field that holds
+    # the model id (models_id_field) and a task to keep (models_task), for providers such as
+    # Cloudflare whose list is not at <base_url>/models.
+    url = provider.get("models_url") or provider["base_url"] + "/models"
+    id_field = provider.get("models_id_field")
+    wanted_task = provider.get("models_task")
+    names: set[str] = set()
+    page = 1
+    while page <= MAX_MODEL_PAGES:
+        try:
+            response = httpx.get(url, headers=headers, timeout=30,
+                                 params={"page": page, "per_page": 100} if provider.get("models_url") else None)
+        except httpx.HTTPError as error:
+            raise LLMError(f"Could not reach {provider['id']} ({type(error).__name__})") from error
+        if response.status_code in (404, 405):
+            raise LLMError(f"{provider['id']} does not offer a model list at this address. "
+                           "Type the model id in the box instead.")
+        if response.status_code >= 300:
+            raise LLMError(f"HTTP {response.status_code}: {response.text[:300]}")
+        try:
+            data = response.json()
+            entries = data.get("data") or data.get("result") or data.get("models") or []
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                task = entry.get("task")
+                if wanted_task and isinstance(task, dict) and task.get("name") != wanted_task:
+                    continue
+                name = entry.get(id_field) if id_field else (entry.get("id") or entry.get("name"))
+                if name:
+                    names.add(str(name))
+            info = data.get("result_info") if isinstance(data.get("result_info"), dict) else {}
+        except (ValueError, AttributeError) as error:
+            raise LLMError("The provider returned a model list the lab could not read.") from error
+        if not entries or page >= int(info.get("total_pages") or 1):
+            break
+        page += 1
+    return sorted(names)

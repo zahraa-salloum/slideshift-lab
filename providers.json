@@ -6,7 +6,8 @@
     "A {NAME} inside base_url is replaced by the .env variable with that name.",
     "models: optional shortlist shown in the UI. vision = can read slide images. input_price and output_price are USD per 1 million tokens (leave null if unknown).",
     "The UI also has a 'Fetch model list' button and a free text model box, so this list does not have to be complete.",
-    "usage_unit: optional, for a provider that bills in its own unit. name, usd_per_unit and free_per_day let the lab show how many units a run used and what share of the free daily allowance that is."
+    "usage_unit: optional, for a provider that bills in its own unit. name, usd_per_unit and free_per_day let the lab show how many units a run used and what share of the free daily allowance that is.",
+    "models_url, models_id_field, models_task: optional, for a provider whose model list is not at <base_url>/models. The address of the list, the field that holds the model id, and the task to keep."
   ],
   "providers": [
     {
@@ -60,7 +61,10 @@
         "usd_per_unit": 1.1e-05,
         "free_per_day": 10000
       },
-      "prices_checked": "2026-10-10, developers.cloudflare.com/workers-ai/platform/pricing"
+      "prices_checked": "2026-10-10, developers.cloudflare.com/workers-ai/platform/pricing",
+      "models_url": "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/models/search",
+      "models_id_field": "name",
+      "models_task": "Text Generation"
     },
     {
       "id": "anthropic",

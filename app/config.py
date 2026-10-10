@@ -49,13 +49,14 @@ def load_providers() -> list[dict]:
                 missing.append(match.group(1))
             return value
 
-        if provider.get("base_url"):
-            provider["base_url"] = _PLACEHOLDER.sub(substitute, provider["base_url"]).rstrip("/")
+        for key in ("base_url", "models_url"):
+            if provider.get(key):
+                provider[key] = _PLACEHOLDER.sub(substitute, provider[key]).rstrip("/")
         key_env = provider.get("api_key_env")
         provider["api_key"] = os.environ.get(key_env, "").strip() if key_env else ""
         if key_env and not provider["api_key"]:
             missing.append(key_env)
-        provider["missing"] = missing
+        provider["missing"] = list(dict.fromkeys(missing))      # each name once
         provider["ready"] = not missing
         provider.setdefault("models", [])
         providers.append(provider)
