@@ -1,0 +1,196 @@
+"""HTTP layer for the lab. Thin on purpose: all logic lives in pipeline.py."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import uuid
+from pathlib import Path
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from . import config, ingest, knobs, llm, pipeline
+from .schemas import RunRequest
+
+config.ensure_dirs()
+app = FastAPI(title="SlideShift Lab", docs_url="/api/docs", redoc_url=None)
+
+# Generated slides are untrusted model output. They are served sandboxed, with
+# no access to this app and no network access.
+SLIDE_CSP = ("sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; "
+             "script-src 'unsafe-inline'; img-src data:; font-src data:")
+CSV_KNOBS = ["output_mode", "input_mode", "temperature", "top_p", "top_k", "seed", "max_tokens", "effort",
+             "enhancement", "slides_per_call", "deck_context", "repeats", "repair_loops", "auto_fit", "auto_nest"]
+
+
+def _check_id(value: str) -> str:
+    if not config.ID_PATTERN.match(value):
+        raise HTTPException(404, "Not found")
+    return value
+
+
+@app.get("/api/config")
+def get_config() -> dict:
+    return {
+        "knobs": knobs.KNOBS,
+        "defaults": knobs.defaults(),
+        "providers": [config.public_provider(provider) for provider in config.load_providers()],
+        "slide": {"width": config.SLIDE_WIDTH, "height": config.SLIDE_HEIGHT},
+    }
+
+
+@app.get("/api/providers/{provider_id}/models")
+def provider_models(provider_id: str) -> dict:
+    try:
+        return {"models": llm.list_models(config.get_provider(provider_id))}
+    except KeyError as error:
+        raise HTTPException(404, str(error)) from error
+    except llm.LLMError as error:
+        raise HTTPException(502, str(error)) from error
+
+
+# -------------------------------------------------------------------- decks
+@app.post("/api/decks")
+def upload_deck(file: UploadFile = File(...)) -> dict:
+    name = Path(file.filename or "deck").name[:120]
+    suffix = Path(name).suffix.lower()
+    if suffix == ".ppt":
+        raise HTTPException(400, "Old .ppt files are not supported. Open it in PowerPoint and save as .pptx or PDF.")
+    if suffix not in (".pdf", ".pptx"):
+        raise HTTPException(400, "Please upload a .pdf or .pptx file.")
+    data = file.file.read(config.MAX_UPLOAD_BYTES + 1)
+    if len(data) > config.MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"The file is larger than {config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
+    if not data:
+        raise HTTPException(400, "The file is empty.")
+    magic_ok = data[:5] == b"%PDF-" if suffix == ".pdf" else data[:2] == b"PK"
+    if not magic_ok:
+        raise HTTPException(400, f"This file does not look like a real {suffix} file.")
+
+    deck_id = uuid.uuid4().hex[:12]
+    deck_dir = config.DECKS_DIR / deck_id
+    deck_dir.mkdir(parents=True)
+    source = deck_dir / f"source{suffix}"
+    source.write_bytes(data)
+    try:
+        deck = ingest.ingest(source, deck_id, name)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except Exception as error:  # noqa: BLE001 - damaged or password protected files end up here
+        raise HTTPException(400, f"The deck could not be read ({type(error).__name__}). "
+                                 "It may be damaged or password protected.") from error
+    if not deck.slides:
+        raise HTTPException(400, "The deck has no slides.")
+    (deck_dir / "deck.json").write_text(deck.model_dump_json(indent=1), encoding="utf-8")
+    return deck.model_dump()
+
+
+@app.get("/api/decks")
+def list_decks() -> list[dict]:
+    decks = []
+    for folder in config.DECKS_DIR.iterdir():
+        path = folder / "deck.json"
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            decks.append({"id": data["id"], "name": data["name"], "slides": len(data["slides"]),
+                          "modified": path.stat().st_mtime})
+    return sorted(decks, key=lambda deck: deck["modified"], reverse=True)
+
+
+@app.get("/api/decks/{deck_id}")
+def get_deck(deck_id: str) -> dict:
+    try:
+        return pipeline.load_deck(_check_id(deck_id)).model_dump()
+    except KeyError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@app.get("/api/decks/{deck_id}/slides/{number}.png")
+def deck_slide_image(deck_id: str, number: int) -> FileResponse:
+    path = config.DECKS_DIR / _check_id(deck_id) / f"slide_{number}.png"
+    if not path.exists():
+        raise HTTPException(404, "No image for this slide")
+    return FileResponse(path, media_type="image/png")
+
+
+# --------------------------------------------------------------------- runs
+@app.post("/api/runs")
+def create_run(request: RunRequest) -> dict:
+    try:
+        return pipeline.start_run(request)
+    except KeyError as error:
+        raise HTTPException(404, str(error.args[0])) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@app.get("/api/runs")
+def get_runs() -> list[dict]:
+    return pipeline.list_runs()
+
+
+@app.get("/api/runs.csv")
+def runs_csv() -> PlainTextResponse:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["run", "created", "label", "status", "deck", "provider", "model", *CSV_KNOBS,
+                     "slides", "passed", "failed", "errors", "colors_fail", "added_text_fail",
+                     "lost_text_fail", "structure_fail", "layout_fail", "format_fail", "consistency", "calls",
+                     "input_tokens", "output_tokens", "model_seconds", "cost_usd", "cost_per_pass_usd"])
+    for run in pipeline.list_runs():
+        summary = run.get("summary") or {}
+        checks = summary.get("checks") or {}
+        writer.writerow([
+            run["id"], run["created"], run["label"], run["status"], run["deck_name"], run["provider"],
+            run["model"], *[run["knobs"].get(key) for key in CSV_KNOBS],
+            summary.get("slides"), summary.get("passed"), summary.get("failed"), summary.get("errors"),
+            *[(checks.get(name) or {}).get("fail", 0)
+              for name in ("colors", "added_text", "lost_text", "structure", "layout", "format")],
+            summary.get("consistency_mean"), summary.get("calls"), summary.get("input_tokens"),
+            summary.get("output_tokens"), summary.get("model_seconds"), summary.get("cost"),
+            summary.get("cost_per_pass"),
+        ])
+    return PlainTextResponse(buffer.getvalue(), media_type="text/csv",
+                             headers={"Content-Disposition": 'attachment; filename="slideshift_runs.csv"'})
+
+
+@app.get("/api/runs/{run_id}")
+def get_run(run_id: str) -> dict:
+    run = pipeline.get_run(_check_id(run_id))
+    if not run:
+        raise HTTPException(404, "Run not found")
+    return run
+
+
+@app.post("/api/runs/{run_id}/cancel")
+def cancel_run(run_id: str) -> dict:
+    pipeline.cancel_run(_check_id(run_id))
+    return {"ok": True}
+
+
+@app.get("/api/runs/{run_id}/slides/{number}/{repeat}/html")
+def run_slide_html(run_id: str, number: int, repeat: int) -> Response:
+    path = config.RUNS_DIR / _check_id(run_id) / f"s{number}_r{repeat}.html"
+    if not path.exists():
+        raise HTTPException(404, "No output for this slide")
+    return HTMLResponse(path.read_text(encoding="utf-8"),
+                        headers={"Content-Security-Policy": SLIDE_CSP, "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/api/runs/{run_id}/slides/{number}/{repeat}/png")
+def run_slide_png(run_id: str, number: int, repeat: int) -> FileResponse:
+    path = config.RUNS_DIR / _check_id(run_id) / f"s{number}_r{repeat}.png"
+    if not path.exists():
+        raise HTTPException(404, "No screenshot for this slide")
+    return FileResponse(path, media_type="image/png")
+
+
+# ----------------------------------------------------------------- frontend
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(config.STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
+
+app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")

@@ -1,0 +1,306 @@
+"""Regression tests for the automatic checks.
+
+The first three tests are the three failures the instructor pointed out on
+his own generated deck: a brand red that was not the right red, text that
+appeared in the footer, and overlapping content. Every new failure found
+while testing should be added here in the same way.
+
+Run with:  .venv\\Scripts\\python.exe -m pytest
+"""
+import pymupdf
+import pytest
+
+from app import knobs as knob_defs
+from app.checks import LayoutChecker, run_checks
+from app.checks.colors import check_colors, parse_color
+from app.checks.structure import check_structure
+from app.checks.text_source import check_text
+from app.ingest import _pdf_slide
+from app.pipeline import auto_nest, evaluate, parse_raw_html, parse_template, split_reply
+from app.render import render_slide
+from app.schemas import Paragraph, SlideElement, SlideIR, SlideSpec, Theme
+
+THEME = Theme(primary="#840132", accent="#F2A541", background="#FFFFFF", text="#1A1A1A")
+SOURCE = ["Bubble Sort Steps", "Compare the first two elements", "Swap them if they are in the wrong order"]
+UI_WORDS = ["Next", "Back", "Show answer", "Reset"]
+
+
+def page(body: str, css: str = "") -> str:
+    return ("<!DOCTYPE html><html><head><style>:root{--primary:#840132;--accent:#F2A541;"
+            "--background:#FFFFFF;--text:#1A1A1A}body{margin:0;width:1280px;height:720px;overflow:hidden;"
+            "background:var(--background);color:var(--text);font:24px Arial}" + css +
+            "</style></head><body>" + body + "</body></html>")
+
+
+GOOD_BODY = ("<h1 style='color:var(--primary)'>Bubble Sort Steps</h1><ul><li>Compare the first two elements</li>"
+             "<li>Swap them if they are in the wrong order</li></ul>")
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with LayoutChecker() as checker:
+        yield checker
+
+
+def status(checks: list[dict], name: str) -> str:
+    return next(check["status"] for check in checks if check["name"] == name)
+
+
+# ------------------------------------------------ the instructor's examples
+def test_wrong_brand_red_is_caught():
+    html = page(GOOD_BODY.replace("var(--primary)", "#A00000"))
+    result = check_colors(html, THEME.colors(), tolerance=6, allow_neutrals=False)
+    assert result["status"] == "fail"
+    assert "#A00000" in result["findings"][0]["detail"]
+
+
+def test_slightly_wrong_red_is_caught_but_exact_red_passes():
+    near = check_colors(page(GOOD_BODY.replace("var(--primary)", "#8C0A3A")), THEME.colors(), 6, False)
+    exact = check_colors(page(GOOD_BODY.replace("var(--primary)", "#840132")), THEME.colors(), 6, False)
+    assert near["status"] == "fail"
+    assert exact["status"] == "pass"
+
+
+def test_added_footer_is_caught():
+    html = page(GOOD_BODY + "<footer>Prepared by the AI assistant, Fall 2026</footer>")
+    added, lost = check_text(html, SOURCE, 0.85, UI_WORDS)
+    assert added["status"] == "fail"
+    assert "footer" in added["findings"][0]["detail"]
+    assert lost["status"] == "pass"
+
+
+def test_overlapping_content_is_caught(browser):
+    if not browser.available:
+        pytest.skip(browser.reason)
+    html = page(GOOD_BODY + "<div style='position:absolute;left:40px;top:80px;width:500px;"
+                            "background:var(--accent)'>Compare the first two elements</div>")
+    checks, _ = run_checks(html, SOURCE, THEME.colors(), knob_defs.defaults(), browser)
+    layout = next(check for check in checks if check["name"] == "layout")
+    assert layout["status"] == "fail"
+    assert any(finding["kind"] == "overlap" for finding in layout["findings"])
+
+
+# ------------------------------------------------------------- other checks
+def test_clean_page_passes_everything(browser):
+    checks, _ = run_checks(page(GOOD_BODY), SOURCE, THEME.colors(), knob_defs.defaults(), browser)
+    for check in checks:
+        assert check["status"] in ("pass", "skipped"), check
+
+
+def test_content_outside_the_slide_is_caught(browser):
+    if not browser.available:
+        pytest.skip(browser.reason)
+    html = page(GOOD_BODY + "<p style='margin-top:900px'>Swap them if they are in the wrong order</p>")
+    checks, _ = run_checks(html, SOURCE, THEME.colors(), knob_defs.defaults(), browser)
+    assert status(checks, "layout") == "fail"
+
+
+def test_external_file_is_blocked_and_reported(browser):
+    if not browser.available:
+        pytest.skip(browser.reason)
+    html = page(GOOD_BODY).replace("<style>", '<link rel="stylesheet" href="https://example.com/x.css"><style>')
+    checks, _ = run_checks(html, SOURCE, THEME.colors(), knob_defs.defaults(), browser)
+    layout = next(check for check in checks if check["name"] == "layout")
+    assert any(finding["kind"] == "external" for finding in layout["findings"])
+
+
+def test_lost_text_is_caught():
+    html = page("<h1>Bubble Sort Steps</h1><ul><li>Compare the first two elements</li></ul>")
+    _, lost = check_text(html, SOURCE, 0.85, UI_WORDS)
+    assert lost["status"] == "fail"
+
+
+def test_named_colors_and_neutrals():
+    html = page(GOOD_BODY, "p{border:1px solid gray}h1{background:red}")
+    strict = check_colors(html, THEME.colors(), 6, allow_neutrals=False)
+    loose = check_colors(html, THEME.colors(), 6, allow_neutrals=True)
+    assert len(strict["findings"]) == 2
+    assert len(loose["findings"]) == 1          # gray is allowed, red is not
+
+
+def test_id_selector_is_not_read_as_a_color():
+    html = page(GOOD_BODY, "#add{margin:0}#fff000{padding:0}")
+    assert check_colors(html, THEME.colors(), 6, False)["status"] == "pass"
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("#840132", (132, 1, 50)), ("#fff", (255, 255, 255)), ("rgb(132, 1, 50)", (132, 1, 50)),
+    ("rgba(132 1 50 / 50%)", (132, 1, 50)), ("hsl(0, 100%, 50%)", (255, 0, 0)), ("red", (255, 0, 0)),
+])
+def test_parse_color(value, expected):
+    assert parse_color(value)[0] == expected
+
+
+# ------------------------------------------------- structure of the bullets
+# Found on the first real run (Cloudflare, Llama 4 Scout): the slide passed every
+# check although the old bullet marks were shown as text, the sub-bullets had
+# become main bullets and the wrapped last word was a bullet of its own.
+OUTLINE = [
+    {"text": "The art of war teaches us to rely:", "sub": False},
+    {"text": "not on the chance of his not attacking,", "sub": False},
+    {"text": "but rather on the fact that we have made our position unassailable.", "sub": True},
+]
+NESTED = ("<p>The art of war teaches us to rely:</p><ul><li>not on the chance of his not attacking,"
+          "<ul><li>but rather on the fact that we have made our position unassailable.</li></ul></li></ul>")
+
+
+def kinds(html: str) -> set[str]:
+    return {finding["kind"] for finding in check_structure(html, OUTLINE)["findings"]}
+
+
+def test_nested_bullets_pass_the_structure_check():
+    assert check_structure(page(NESTED), OUTLINE)["status"] == "pass"
+
+
+def test_leftover_bullet_mark_is_caught():
+    assert "bullet_mark" in kinds(page(NESTED.replace("<li>not on", "<li>• not on")))
+    assert "bullet_mark" in kinds(page(NESTED.replace("<li>but rather", "<li>o but rather")))
+
+
+def test_flattened_sub_bullet_is_caught():
+    flat = NESTED.replace("<ul><li>but", "</li><li>but").replace("</li></ul></li></ul>", "</li></ul>")
+    assert kinds(page(flat)) == {"flattened"}
+
+
+def test_split_paragraph_is_caught():
+    split = NESTED.replace("our position unassailable.", "our position</li><li>unassailable.")
+    assert "split" in kinds(page(split))
+
+
+def test_structure_check_is_skipped_for_old_decks():
+    assert check_structure(page(NESTED), None)["status"] == "skipped"
+
+
+def test_pdf_reading_keeps_paragraphs_and_levels():
+    doc = pymupdf.open()
+    slide = doc.new_page(width=720, height=540)
+    rows = [  # (y, bullet, bullet font, bullet x, text x, text)
+        (60, "", "", 0, 200, "War"),
+        (150, "", "", 0, 50, "The art of war teaches us to rely:"),
+        (180, "•", "helv", 68, 95, "not on the chance of his not attacking,"),
+        (210, "o", "cour", 108, 131, "but rather on the fact that we have made our position, which is"),
+        (236, "", "", 0, 131, "unassailable."),
+    ]
+    for y, bullet, font, bullet_x, text_x, text in rows:
+        if bullet:
+            slide.insert_text((bullet_x, y), bullet, fontname=font, fontsize=20)
+        slide.insert_text((text_x, y), text, fontname="helv", fontsize=40 if y == 60 else 20)
+    result = _pdf_slide(slide, 1)
+    doc.close()
+    assert result.title == "War"
+    assert [(p.text, p.level, p.bullet) for p in result.elements[1].paragraphs] == [
+        ("The art of war teaches us to rely:", 0, False),
+        ("not on the chance of his not attacking,", 0, True),
+        ("but rather on the fact that we have made our position, which is unassailable.", 1, True),
+    ]
+    assert [entry["sub"] for entry in result.outline()] == [False, False, True]
+
+
+def test_flattened_sub_bullet_is_nested_without_a_model_call():
+    # The reply Llama 4 Scout gave for this slide, even after one repair call.
+    reply = ('{"layout": "bullets", "title": "Cybersecurity", "items": ["Cybersecurity is the protection of '
+             'information in a networked system of:", {"text": "computers, other digital devices, and network '
+             'devices.", "sub": []}, "Protection encompasses confidentiality and integrity."]}')
+    slide = SlideIR(number=1, title="Cybersecurity", elements=[
+        SlideElement(id="e1", kind="title", text="Cybersecurity", paragraphs=[Paragraph(text="Cybersecurity")]),
+        SlideElement(id="e2", kind="text", text="", paragraphs=[
+            Paragraph(text="Cybersecurity is the protection of information in a networked system of:", bullet=True),
+            Paragraph(text="computers, other digital devices, and network devices.", level=1, bullet=True),
+            Paragraph(text="Protection encompasses confidentiality and integrity.", bullet=True)])])
+    knobs = knob_defs.defaults()
+    first = evaluate(reply, slide, 1, THEME, knobs, None, False)
+    assert status(first["checks"], "structure") == "fail"
+    fixed = auto_nest(first, slide, 1, THEME, knobs, None)
+    assert status(fixed["checks"], "structure") == "pass"
+    assert [(item["text"][:9], len(item["sub"])) for item in fixed["spec"]["items"]] == [
+        ("Cybersecu", 1), ("Protectio", 0)]
+    assert auto_nest(first, slide, 1, THEME, {**knobs, "auto_nest": False}, None) is None
+
+
+def test_bullet_on_a_plain_line_is_caught_and_removed():
+    # Seen on the same deck: the intro line and the quote have no bullet on the old slide.
+    reply = ('{"layout": "bullets", "title": "Chapter 1", "items": ["The art of war teaches us to rely:", '
+             '{"text": "not on the chance of his not attacking,", "sub": ["but on our own readiness;"]}, '
+             '"—The Art of War, Sun Tzu"]}')
+    body = [Paragraph(text="The art of war teaches us to rely:"),
+            Paragraph(text="not on the chance of his not attacking,", bullet=True),
+            Paragraph(text="but on our own readiness;", level=1, bullet=True),
+            Paragraph(text="—The Art of War, Sun Tzu")]
+    slide = SlideIR(number=1, title="Chapter 1", elements=[
+        SlideElement(id="e1", kind="title", text="Chapter 1", paragraphs=[Paragraph(text="Chapter 1")]),
+        SlideElement(id="e2", kind="text", text="", paragraphs=body)])
+    knobs = knob_defs.defaults()
+    first = evaluate(reply, slide, 1, THEME, knobs, None, False)
+    structure = next(check for check in first["checks"] if check["name"] == "structure")
+    assert [finding["kind"] for finding in structure["findings"]] == ["extra_bullet", "extra_bullet"]
+    fixed = auto_nest(first, slide, 1, THEME, knobs, None)
+    assert status(fixed["checks"], "structure") == "pass"
+    assert [item["bullet"] for item in fixed["spec"]["items"]] == [False, True, False]
+    assert fixed["html"].count('<li class="plain">') == 2
+
+    # A slide with no bullet marks at all is left alone: the marks may be pictures.
+    for paragraph in body:
+        paragraph.bullet, paragraph.level = False, 0
+    assert status(evaluate(reply, slide, 1, THEME, knobs, None, False)["checks"], "structure") == "pass"
+
+
+def test_items_accept_strings_and_sub_bullets():
+    spec = SlideSpec.model_validate({"layout": "bullets", "items": ["a", {"text": "b", "sub": ["c", {"text": "d"}]}]})
+    assert [(item.text, item.sub) for item in spec.items] == [("a", []), ("b", ["c", "d"])]
+    html = render_slide(spec, THEME, 1, 1)
+    assert '<li>b<ul class="sub"><li>c</li><li>d</li></ul></li>' in html
+
+
+# -------------------------------------------------- templates and parsing
+@pytest.mark.parametrize("spec", [
+    {"layout": "title", "title": "Bubble Sort Steps", "subtitle": SOURCE[1] + ". " + SOURCE[2]},
+    {"layout": "bullets", "title": "Bubble Sort Steps", "items": SOURCE[1:]},
+    {"layout": "steps", "title": "Bubble Sort Steps", "items": SOURCE[1:]},
+    {"layout": "two_column", "title": "Bubble Sort Steps", "left": {"heading": "", "items": [SOURCE[1]]},
+     "right": {"heading": "", "items": [SOURCE[2]]}},
+    {"layout": "table", "title": "Bubble Sort Steps", "headers": [], "rows": [[SOURCE[1], SOURCE[2]]]},
+    {"layout": "callout", "title": "Bubble Sort Steps", "text": SOURCE[1], "items": [SOURCE[2]]},
+    {"layout": "bullets", "title": "Bubble Sort Steps", "items": [{"text": SOURCE[1], "sub": [SOURCE[2]]}]},
+    {"layout": "steps", "title": "Bubble Sort Steps", "items": [{"text": SOURCE[1], "sub": [SOURCE[2]]}]},
+])
+def test_every_template_layout_passes_its_own_checks(spec, browser):
+    html = render_slide(SlideSpec.model_validate(spec), THEME, 3, 6)
+    checks, _ = run_checks(html, SOURCE, THEME.colors(), knob_defs.defaults(), browser)
+    for check in checks:
+        assert check["status"] in ("pass", "skipped"), check
+
+
+def test_template_escapes_model_text():
+    spec = SlideSpec(layout="bullets", title="<script>alert(1)</script>", items=["<img src=x onerror=alert(1)>"])
+    html = render_slide(spec, THEME, 1, 1)
+    assert "<script>alert(1)</script>" not in html
+    assert "<img src=x" not in html
+
+
+def test_parse_template_rejects_bad_replies():
+    allowed = ["bullets", "steps"]
+    assert parse_template("Sure! Here is the slide.", allowed)[0] is None
+    assert parse_template('{"layout": "bullets", "title": "x", "items": [', allowed)[0] is None
+    assert parse_template('{"layout": "quiz", "question": "q", "options": ["a", "b"]}', allowed)[0] is None
+    spec, problems = parse_template('```json\n{"layout": "bullets", "title": "x", "items": ["a"]}\n```', allowed)
+    assert spec is not None and not problems
+
+
+def test_split_reply_and_raw_html():
+    reply = "=== SLIDE 2 ===\n<!DOCTYPE html><html><body>a</body></html>\n=== SLIDE 3 ===\n{\"layout\": \"title\"}"
+    chunks = split_reply(reply, [2, 3])
+    assert set(chunks) == {2, 3}
+    html, problems = parse_raw_html("Here you go:\n```html\n" + chunks[2] + "\n```")
+    assert html.startswith("<!DOCTYPE html>") and not problems
+    assert split_reply("no markers at all", [2, 3]) == {}
+    assert split_reply("no markers at all", [2]) == {2: "no markers at all"}
+
+
+def test_knob_validation():
+    values = knob_defs.validate({"temperature": 9, "top_p": None, "repeats": "3", "unknown": 1})
+    assert values["temperature"] == 2          # clamped to the allowed range
+    assert values["top_p"] is None             # switched off, so not sent
+    assert values["repeats"] == 3
+    assert "unknown" not in values
+    with pytest.raises(ValueError):
+        knob_defs.validate({"output_mode": "magic"})

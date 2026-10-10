@@ -1,0 +1,175 @@
+"""Tests for lesson mode: the planner's output is parsed, rendered and checked.
+
+The rule under test is the same as everywhere else in the project: the model
+decides what to show and how to group it, and it can not add content, drop
+content or change a color without a check noticing.
+"""
+import json
+
+import pytest
+
+from app import knobs as knob_defs
+from app import lesson
+from app.checks import LayoutChecker
+from app.checks.lesson_text import Source, role_segments
+from app.schemas import SlideElement, SlideIR, Theme
+
+THEME = Theme(primary="#840132", accent="#F2A541", background="#FFFFFF", text="#1A1A1A")
+SLIDES = [
+    SlideIR(number=1, title="Sorting", elements=[
+        SlideElement(id="a", kind="title", text="Sorting"),
+        SlideElement(id="b", kind="text", text="A stable sort keeps equal elements in their original order"),
+        SlideElement(id="c", kind="text", text="Bubble sort compares neighbours and swaps them"),
+        SlideElement(id="d", kind="text", text="Merge sort splits the list and merges the halves"),
+    ]),
+]
+ALL = list(lesson.COMPONENTS)
+
+
+def plan(*sections: dict, title: str = "Sorting") -> str:
+    return json.dumps({"title": title, "subtitle": "", "sections": list(sections)})
+
+
+GOOD = plan(
+    {"component": "callout", "heading": "Stability", "source_slides": [1], "reason": "A definition.",
+     "text": "A stable sort keeps equal elements in their original order"},
+    {"component": "cards", "heading": "Two algorithms", "source_slides": [1], "reason": "Parallel items.",
+     "items": [{"title": "Bubble sort", "text": "compares neighbours and swaps them"},
+               {"title": "Merge sort", "text": "splits the list and merges the halves"}]},
+)
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with LayoutChecker() as checker:
+        yield checker
+
+
+def run(reply: str, browser, **overrides) -> dict:
+    knobs = knob_defs.validate({"lesson_components": ALL, **overrides})
+    outcome = lesson.evaluate(reply, SLIDES, THEME, knobs, browser, False)
+    return {check["name"]: check for check in outcome["checks"]} | {"_html": outcome["html"]}
+
+
+def test_good_plan_passes_every_check(browser):
+    checks = run(GOOD, browser)
+    for name, check in checks.items():
+        if name != "_html":
+            assert check["status"] in ("pass", "skipped"), check
+
+
+def test_the_model_can_regroup_content_without_losing_it(browser):
+    # One slide became two sections with different components, and nothing was lost.
+    checks = run(GOOD, browser)
+    assert checks["lost_text"]["status"] == "pass"
+    assert 'data-component="callout"' in checks["_html"] and 'data-component="cards"' in checks["_html"]
+
+
+def test_invented_content_is_caught(browser):
+    reply = plan(*json.loads(GOOD)["sections"],
+                 {"component": "text", "heading": "History", "source_slides": [1], "reason": "Context.",
+                  "text": "Quick sort was invented by Tony Hoare in 1959 while he was a visiting student."})
+    assert run(reply, browser)["added_text"]["status"] == "fail"
+
+
+def test_dropped_content_is_caught(browser):
+    reply = plan(json.loads(GOOD)["sections"][0])
+    checks = run(reply, browser)
+    assert checks["lost_text"]["status"] == "fail"
+    assert len(checks["lost_text"]["findings"]) == 2
+
+
+def test_long_heading_can_not_smuggle_content(browser):
+    section = dict(json.loads(GOOD)["sections"][0],
+                   heading="Remember that quick sort is always the fastest algorithm for every input you will ever meet")
+    reply = plan(section, json.loads(GOOD)["sections"][1])
+    assert run(reply, browser)["added_text"]["status"] == "fail"
+
+
+FLIP = plan(
+    {"component": "callout", "heading": "Stability", "source_slides": [1], "reason": "A definition.",
+     "text": "A stable sort keeps equal elements in their original order"},
+    {"component": "flip_cards", "heading": "Two algorithms", "source_slides": [1], "reason": "Terms.",
+     "items": [{"title": "Bubble sort", "text": "compares neighbours and swaps them"},
+               {"title": "Merge sort", "text": "A divide and conquer method that runs in n log n time."}]},
+    {"component": "text", "heading": "", "source_slides": [1], "reason": "The rest.",
+     "text": "Merge sort splits the list and merges the halves"},
+)
+
+
+def test_ai_explanation_fails_when_not_allowed(browser):
+    checks = run(FLIP, browser, ai_explanations=False)
+    assert checks["added_text"]["status"] == "fail"
+    assert "AI added" not in checks["_html"]
+
+
+def test_ai_explanation_is_labelled_and_listed_when_allowed(browser):
+    checks = run(FLIP, browser, ai_explanations=True)
+    assert checks["added_text"]["status"] == "pass"
+    assert checks["ai_text"]["status"] == "warn"            # needs lecturer approval, not a failure
+    assert checks["_html"].count("AI added") == 1           # only the invented definition is labelled
+
+
+def test_unticked_component_is_rejected(browser):
+    quiz = plan(*json.loads(GOOD)["sections"],
+                {"component": "quiz", "heading": "Check", "source_slides": [1], "reason": "Self test.",
+                 "questions": [{"question": "Which sort is stable?", "options": ["Bubble sort", "None"],
+                                "answer_index": 0, "explanation": "A stable sort keeps equal elements in order."}]})
+    without = lesson.parse_plan(quiz, [name for name in ALL if name != "quiz"])
+    assert without[0] is None and "not in the allowed list" in without[1][0]
+    checks = run(quiz, browser)
+    assert checks["added_text"]["status"] == "pass" and checks["ai_text"]["status"] == "warn"
+
+
+@pytest.mark.parametrize("section", [
+    {"component": "text", "text": "Bubble sort compares neighbours and swaps them"},
+    {"component": "key_points", "items": ["Bubble sort compares neighbours", {"text": "Merge sort", "sub": ["splits the list"]}]},
+    {"component": "reveal", "items": [{"text": "Bubble sort", "detail": "compares neighbours and swaps them"}]},
+    {"component": "tabs", "groups": [{"label": "Bubble", "items": ["compares neighbours"]},
+                                     {"label": "Merge", "items": ["splits the list"]}]},
+    {"component": "steps", "items": [{"title": "Merge sort", "text": "splits the list"}, {"text": "merges the halves"}]},
+    {"component": "compare", "groups": [{"label": "Bubble sort", "items": ["swaps them"]},
+                                        {"label": "Merge sort", "items": ["merges the halves"]}]},
+    {"component": "table", "headers": ["Sort", "Idea"], "rows": [["Bubble sort", "swaps"], ["Merge sort", "merges"]]},
+    {"component": "quote", "text": "A stable sort keeps equal elements", "attribution": "Sorting"},
+])
+def test_every_component_renders_in_theme_and_fits_all_widths(section, browser):
+    checks = run(plan({"heading": "Sorting", "source_slides": [1], "reason": "test", **section}), browser)
+    assert checks["format"]["status"] == "pass", checks["format"]
+    assert checks["colors"]["status"] == "pass", checks["colors"]
+    assert checks["added_text"]["status"] == "pass", checks["added_text"]
+    assert checks["layout"]["status"] in ("pass", "skipped"), checks["layout"]
+
+
+def test_plan_text_is_escaped():
+    section = {"component": "text", "heading": "<script>alert(1)</script>", "source_slides": [1], "reason": "x",
+               "text": "<img src=x onerror=alert(1)>"}
+    knobs = knob_defs.validate({"lesson_components": ALL})
+    html = lesson.evaluate(plan(section), SLIDES, THEME, knobs, None, False)["html"]
+    assert "<script>alert(1)</script>" not in html and "<img src=x" not in html
+
+
+def test_broken_plans_are_format_failures():
+    knobs = knob_defs.validate({})
+    for reply in ("", "Here is your lesson!", '{"title": "x", "sections": [', '{"title": "x", "sections": []}',
+                  plan({"component": "pie_chart", "heading": "x"})):
+        outcome = lesson.evaluate(reply, SLIDES, THEME, knobs, None, False)
+        assert outcome["html"] is None and outcome["checks"][0]["status"] == "fail", reply
+
+
+def test_roles_and_regrouped_wording():
+    source = Source(["Protection encompasses confidentiality, integrity and availability."], 0.85)
+    assert source.covers("What does protection encompass")       # plural and joining words do not matter
+    assert not source.covers("Information is kept private")
+    segments = role_segments('<h2><span data-role="ui">1</span><span data-role="heading">Goals</span></h2>'
+                             '<p>integrity</p><div data-role="ai"><p>new text</p></div>')
+    assert segments == [("1", "ui"), ("Goals", "heading"), ("integrity", ""), ("new text", "ai")]
+
+
+def test_mock_planner_gives_a_usable_plan(browser):
+    import random
+    context = {"slides": [slide.model_dump() for slide in SLIDES]}
+    knobs = knob_defs.validate({})
+    reply = lesson.mock_plan(context, knobs, sloppy=0.0, rng=random.Random(1))
+    outcome = lesson.evaluate(reply, SLIDES, THEME, knobs, browser, False)
+    assert all(check["status"] in ("pass", "skipped") for check in outcome["checks"]), outcome["checks"]

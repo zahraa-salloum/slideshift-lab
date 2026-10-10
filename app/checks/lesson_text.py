@@ -1,0 +1,198 @@
+"""Text checks for a lesson page.
+
+A lesson reorganises the slides, so text is sorted into four kinds by the
+data-role the renderer put on it. The role comes from the plan field the
+text was in, never from anything the model claims.
+
+  source text   everything with no role. It must come from the slides.
+  heading       titles, section headings, group labels. The model writes
+                these. Allowed when short, and listed for the lecturer.
+  ai            quiz questions and explanations. Allowed only in the places
+                the lecturer ticked, labelled on the page, listed for approval.
+  ui            fixed interface words from the renderer. Ignored.
+
+Words are compared without small joining words and without plural endings,
+because a regrouped sentence loses a "the" or turns "encompasses" into
+"encompass" without losing any content.
+"""
+from __future__ import annotations
+
+from html.parser import HTMLParser
+
+from .text_source import BLOCK_TAGS, SKIP_TAGS, tokens
+
+STOPWORDS = frozenset(
+    "a an the of and or to in on at by for with as is are was were be been it its this that these those "
+    "from into such can may will not but if than then so also which who whose what when where how why "
+    "we you they he she his her their our your i do does did has have had".split())
+VOID_TAGS = {"br", "img", "hr", "meta", "link", "input", "wbr"}
+
+
+def stem(token: str) -> str:
+    if len(token) > 4 and token.endswith("es"):
+        return token[:-2]
+    if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
+def content_words(text: str) -> list[str]:
+    """Words that carry meaning, stemmed. Falls back to every word for very short text."""
+    words = tokens(text)
+    kept = [stem(word) for word in words if word not in STOPWORDS]
+    return kept or [stem(word) for word in words]
+
+
+class Source:
+    """The source slides, prepared once for many lookups."""
+
+    def __init__(self, texts: list[str], strictness: float) -> None:
+        self.texts = texts
+        self.strictness = strictness
+        self.words = {word for text in texts for word in content_words(text)}
+        self.joined = " ".join(tokens(" ".join(texts)))
+
+    def coverage(self, text: str) -> float:
+        words = content_words(text)
+        if not words:
+            return 1.0
+        if " ".join(tokens(text)) in self.joined:
+            return 1.0
+        return sum(1 for word in words if word in self.words) / len(words)
+
+    def covers(self, text: str) -> bool:
+        return self.coverage(text) >= self.strictness
+
+
+class _RoleCollector(HTMLParser):
+    """Splits visible text into (text, role) segments. A role is inherited from the nearest ancestor."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.segments: list[tuple[str, str]] = []
+        self._buffer: list[str] = []
+        self._stack: list[tuple[str, str]] = []
+        self._skip = 0
+
+    def _role(self) -> str:
+        return self._stack[-1][1] if self._stack else ""
+
+    def _flush(self) -> None:
+        text = " ".join("".join(self._buffer).split())
+        if text:
+            self.segments.append((text, self._role()))
+        self._buffer = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in SKIP_TAGS:
+            self._skip += 1
+        own = dict(attrs).get("data-role")
+        if tag in BLOCK_TAGS or own is not None:
+            self._flush()
+        if tag not in VOID_TAGS:
+            self._stack.append((tag, own if own is not None else self._role()))
+
+    def handle_endtag(self, tag):
+        if tag in SKIP_TAGS and self._skip:
+            self._skip -= 1
+        if not any(entry[0] == tag for entry in self._stack):
+            return
+        self._flush()
+        while self._stack and self._stack.pop()[0] != tag:
+            pass
+
+    def handle_data(self, data):
+        if not self._skip:
+            self._buffer.append(data)
+
+    def close(self):
+        super().close()
+        self._flush()
+
+
+def role_segments(html: str) -> list[tuple[str, str]]:
+    collector = _RoleCollector()
+    try:
+        collector.feed(html)
+        collector.close()
+    except Exception:  # noqa: BLE001 - malformed markup must not crash a check
+        pass
+    return collector.segments
+
+
+def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_words: list[str],
+                      max_heading_words: int) -> list[dict]:
+    """Return three check results: added text, lost text and AI written text."""
+    source = Source(source_texts, strictness)
+    allowed_ui = {" ".join(tokens(word)) for word in ui_words if word.strip()}
+    added: list[dict] = []
+    written: list[dict] = []
+    page_words: set[str] = set()
+    ai_blocks = 0
+
+    for text, role in role_segments(html):
+        words = tokens(text)
+        if role == "ui" or not any(not word.isdigit() for word in words):
+            continue
+        page_words.update(content_words(text))
+        if " ".join(words) in allowed_ui:
+            continue
+        coverage = source.coverage(text)
+        if role == "heading":
+            if len(words) > max_heading_words:
+                added.append({"kind": "added_text",
+                              "detail": f'The heading "{text[:140]}" has {len(words)} words. Headings are '
+                                        f"labels, so they must stay under {max_heading_words}."})
+            elif coverage < strictness:
+                written.append({"kind": "heading", "detail": f'Heading written by the model: "{text[:140]}"'})
+        elif coverage >= strictness:
+            continue
+        elif role == "ai":
+            ai_blocks += 1
+            written.append({"kind": "ai", "detail": f'New text, labelled AI added: "{text[:180]}"'})
+        else:
+            added.append({"kind": "added_text",
+                          "detail": f'"{text[:160]}" is not in the source slides '
+                                    f"({coverage:.0%} of its words match) and is not in a place where "
+                                    "AI written text is allowed."})
+
+    lost: list[dict] = []
+    total = kept = 0
+    for original in source_texts:
+        words = content_words(original)
+        if not words:
+            continue
+        present = sum(1 for word in words if word in page_words)
+        total += len(words)
+        kept += present
+        if present / len(words) < strictness:
+            lost.append({"kind": "lost_text",
+                         "detail": f'"{original[:160]}" from the slides is missing or changed '
+                                   f"({present / len(words):.0%} of its words survive)."})
+    recall = kept / total if total else 1.0
+
+    headings = sum(1 for item in written if item["kind"] == "heading")
+    return [
+        {
+            "name": "added_text", "label": "No unapproved added text",
+            "status": "fail" if added else "pass",
+            "summary": f"{len(added)} piece(s) of text that are neither from the slides nor allowed AI text"
+                       if added else "All content text comes from the slides",
+            "findings": added[:25],
+        },
+        {
+            "name": "lost_text", "label": "No lost text",
+            "status": "fail" if lost else "pass",
+            "summary": (f"{len(lost)} source block(s) missing or changed. " if lost else "")
+                       + f"{recall:.0%} of source words kept",
+            "findings": lost[:25], "recall": round(recall, 4),
+        },
+        {
+            "name": "ai_text", "label": "AI written text",
+            "status": "warn" if ai_blocks else "pass",
+            "summary": (f"{ai_blocks} piece(s) of new AI text need lecturer approval. " if ai_blocks else "")
+                       + (f"{headings} heading(s) were written by the model." if headings
+                          else ("" if ai_blocks else "The model wrote no text of its own")),
+            "findings": written[:40],
+        },
+    ]

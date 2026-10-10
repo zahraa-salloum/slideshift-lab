@@ -1,0 +1,629 @@
+"""The conversion pipeline: prompt, model call, parse, render, check, repair.
+
+Nothing here knows about HTTP or the UI, so this file (with checks/,
+render.py, llm.py and schemas.py) is the part to copy into the main project.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import re
+import threading
+import time
+import uuid
+from datetime import datetime
+from itertools import combinations
+from pathlib import Path
+
+import pymupdf
+from pydantic import ValidationError
+
+from . import config, knobs as knob_defs, lesson, prompts
+from .checks import LayoutChecker, has_overflow, run_checks, visible_text
+from .checks.structure import nest_items
+from .llm import LLMError, LLMResult, call_llm
+from .render import fit_scales, render_slide
+from .schemas import Deck, RunRequest, SlideElement, SlideIR, SlideSpec, Theme
+
+_MARKER = re.compile(r"^\s*=+\s*SLIDE\s+(\d+)\s*=+\s*$", re.IGNORECASE | re.MULTILINE)
+_FENCE = re.compile(r"^\s*```[a-zA-Z]*\s*\n?|\n?\s*```\s*$")
+MAX_CONSECUTIVE_ERRORS = 3
+
+RUNS: dict[str, dict] = {}
+_CANCELLED: set[str] = set()
+_LOCK = threading.Lock()
+
+
+# ------------------------------------------------------------------ storage
+def load_deck(deck_id: str) -> Deck:
+    if not config.ID_PATTERN.match(deck_id):
+        raise KeyError("Bad deck id")
+    path = config.DECKS_DIR / deck_id / "deck.json"
+    if not path.exists():
+        raise KeyError("Deck not found. Upload it again.")
+    return Deck.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def _run_dir(run_id: str) -> Path:
+    return config.RUNS_DIR / run_id
+
+
+def _save(run: dict) -> None:
+    path = _run_dir(run["id"]) / "run.json"
+    with _LOCK:
+        text = json.dumps(run, ensure_ascii=False, indent=1)
+    path.write_text(text, encoding="utf-8")
+
+
+def get_run(run_id: str) -> dict | None:
+    if not config.ID_PATTERN.match(run_id):
+        return None
+    with _LOCK:
+        if run_id in RUNS:
+            return json.loads(json.dumps(RUNS[run_id]))
+    path = _run_dir(run_id) / "run.json"
+    if path.exists():
+        run = json.loads(path.read_text(encoding="utf-8"))
+        if run.get("status") == "running":      # the server was restarted in the middle of it
+            run["status"] = "error"
+            run["error"] = "The server stopped before this run finished."
+        return run
+    return None
+
+
+def list_runs() -> list[dict]:
+    """Newest first, without the heavy per slide data."""
+    rows = []
+    if not config.RUNS_DIR.exists():
+        return rows
+    for folder in config.RUNS_DIR.iterdir():
+        run = get_run(folder.name) if folder.is_dir() else None
+        if not run:
+            continue
+        rows.append({key: run.get(key) for key in
+                     ("id", "created", "status", "label", "deck_id", "deck_name", "provider", "model",
+                      "knobs", "theme", "slides", "summary", "error")})
+    rows.sort(key=lambda row: row["created"], reverse=True)
+    return rows
+
+
+def cancel_run(run_id: str) -> None:
+    _CANCELLED.add(run_id)
+
+
+# ------------------------------------------------------------------ prompts
+def _element_text(element: SlideElement) -> str:
+    """The element as the model sees it: "- " marks a bullet, indentation a sub-bullet."""
+    if not element.paragraphs:
+        return element.text
+    return "\n".join("  " * min(paragraph.level, 2) + ("- " if paragraph.bullet else "") + paragraph.text
+                     for paragraph in element.paragraphs)
+
+
+def _with_legend(slides: list[SlideIR], text: str) -> str:
+    bullets = any(paragraph.bullet for slide in slides for element in slide.elements
+                  for paragraph in element.paragraphs)
+    return f"{prompts.SOURCE_LEGEND}\n\n{text}" if bullets else text
+
+
+def format_slide(slide: SlideIR, include_notes: bool, text_visible: bool, image_index: int | None) -> str:
+    lines = [prompts.SLIDE_MARKER.replace("{n}", str(slide.number))]
+    if image_index is not None:
+        lines.append(f"(Image {image_index} attached to this message shows this slide.)")
+    if text_visible:
+        if not slide.elements:
+            lines.append("(No text could be extracted from this slide.)")
+        for element in slide.elements:
+            lines.append(f"[{element.kind}]\n{_element_text(element)}")
+        if include_notes and slide.notes:
+            lines.append(f"[speaker notes]\n{slide.notes}")
+        if slide.pictures:
+            lines.append(f"(The original slide also contains {slide.pictures} picture(s).)")
+    return "\n".join(lines)
+
+
+def _slide_image(deck: Deck, slide: SlideIR, width: int) -> bytes | None:
+    if not slide.image:
+        return None
+    path = config.DECKS_DIR / deck.id / slide.image
+    if not path.exists():
+        return None
+    pixmap = pymupdf.Pixmap(str(path))
+    if pixmap.width > width:
+        height = max(1, round(pixmap.height * width / pixmap.width))
+        pixmap = pymupdf.Pixmap(pixmap, width, height)
+    return pixmap.tobytes("png")
+
+
+def slides_block(deck: Deck, slides: list[SlideIR], knobs: dict) -> tuple[str, list[bytes]]:
+    """The slides as the model sees them: (text for the {slides} placeholder, images)."""
+    mode = knobs["input_mode"]
+    images: list[bytes] = []
+    blocks = []
+    text_shown = False
+    for slide in slides:
+        image = _slide_image(deck, slide, knobs["image_width"]) if mode in ("image", "both") else None
+        index = None
+        if image is not None:
+            images.append(image)
+            index = len(images)
+        # With no image available we always fall back to text, so the model is never sent nothing.
+        text_visible = mode in ("text", "both") or image is None
+        text_shown = text_shown or text_visible
+        blocks.append(format_slide(slide, knobs["include_notes"], text_visible, index))
+    text = "\n\n".join(blocks)
+    return (_with_legend(slides, text) if text_shown else text), images
+
+
+def build_prompt(deck: Deck, slides: list[SlideIR], theme: Theme, knobs: dict) -> tuple[str, str, list[bytes]]:
+    """Return (system prompt, user prompt, images) for one model call."""
+    slides_text, images = slides_block(deck, slides, knobs)
+
+    outline = ""
+    if knobs["deck_context"] == "outline":
+        titles = "\n".join(f"{slide.number}. {slide.title or '(no title)'}" for slide in deck.slides)
+        outline = f"Deck outline, for context only. Do not copy text from it.\n{titles}\n\n"
+
+    values = {
+        "theme": "\n".join(f"--{name}: {value}" for name, value in theme.colors().items()),
+        "components": "\n".join([f"- {prompts.COMPONENT_DOCS[name]}" for name in knobs["components"]]
+                                + [prompts.ITEMS_NOTE]),
+        "enhancement": prompts.ENHANCEMENT_TEXT[knobs["enhancement"]],
+        "count": str(len(slides)),
+        "outline": outline,
+        "slides": slides_text,
+    }
+    system_key = "system_template" if knobs["output_mode"] == "template" else "system_raw"
+    return prompts.fill(knobs[system_key], values), prompts.fill(knobs["user_prompt"], values), images
+
+
+# ------------------------------------------------------------------ parsing
+def split_reply(text: str, numbers: list[int]) -> dict[int, str]:
+    """Cut a model reply into one chunk per slide using the === SLIDE n === markers."""
+    matches = list(_MARKER.finditer(text))
+    if not matches:
+        return {numbers[0]: text} if len(numbers) == 1 else {}
+    chunks: dict[int, str] = {}
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        chunks.setdefault(int(match.group(1)), text[match.end():end])
+    return chunks
+
+
+def _strip_fences(text: str) -> str:
+    text = text.strip()
+    previous = None
+    while previous != text:
+        previous = text
+        text = _FENCE.sub("", text).strip()
+    return text
+
+
+def parse_template(chunk: str, allowed: list[str]) -> tuple[SlideSpec | None, list[str]]:
+    text = _strip_fences(chunk)
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        return None, ["The reply does not contain a JSON object."]
+    try:
+        data = json.loads(text[start:end + 1])
+    except json.JSONDecodeError as error:
+        return None, [f"The JSON is not valid: {error.msg} at character {error.pos}."]
+    try:
+        spec = SlideSpec.model_validate(data)
+    except ValidationError as error:
+        problems = [f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}" for item in error.errors()[:6]]
+        return None, ["The JSON does not match the slide schema. " + "; ".join(problems)]
+    problems = spec.problems(allowed)
+    return (None, problems) if problems else (spec, [])
+
+
+def parse_raw_html(chunk: str) -> tuple[str | None, list[str]]:
+    text = _strip_fences(chunk)
+    if not text:
+        return None, ["The reply is empty."]
+    lower = text.lower()
+    start = lower.find("<!doctype")
+    if start < 0:
+        start = lower.find("<html")
+    end = lower.rfind("</html>")
+    if start >= 0 and end > start:
+        return text[start:end + len("</html>")], []
+    if start >= 0:
+        return text[start:], ["The HTML document has no closing </html> tag. The reply was probably cut off."]
+    if "<" in text and ">" in text:
+        return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"></head><body>'
+                + text + "</body></html>"), []
+    return None, ["The reply does not contain HTML."]
+
+
+# ------------------------------------------------------------- one attempt
+def _format_check(problems: list[str], fatal: bool) -> dict:
+    return {
+        "name": "format", "label": "Valid output",
+        "status": "fail" if problems and fatal else ("warn" if problems else "pass"),
+        "summary": problems[0] if problems else "The reply could be read",
+        "findings": [{"kind": "format", "detail": problem} for problem in problems],
+    }
+
+
+def evaluate(chunk: str | None, slide: SlideIR, total: int, theme: Theme, knobs: dict,
+             browser: LayoutChecker | None, truncated: bool) -> dict:
+    """Parse one slide's chunk, render it if needed and run every check."""
+    problems: list[str] = []
+    spec = html = None
+    if chunk is None or not chunk.strip():
+        problems = ["The model returned nothing for this slide."]
+    elif knobs["output_mode"] == "template":
+        spec, problems = parse_template(chunk, knobs["components"])
+        if spec:
+            html = render_slide(spec, theme, slide.number, total, 1.0, knobs["min_font_px"])
+    else:
+        html, problems = parse_raw_html(chunk)
+    if truncated:
+        problems.append("The reply hit the max output tokens limit and was cut off.")
+
+    outcome = {"html": html, "spec": spec.model_dump() if spec else None, "raw": chunk or "",
+               "scale": 1.0, "screenshot": None}
+    if html is None:
+        outcome["checks"] = [_format_check(problems, fatal=True)]
+        return outcome
+    checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
+                                    theme.colors(), knobs, browser, slide.outline())
+    outcome["checks"] = [_format_check(problems, fatal=False)] + checks
+    outcome["screenshot"] = screenshot
+    return outcome
+
+
+def auto_nest(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: dict,
+              browser: LayoutChecker | None) -> dict | None:
+    """Template mode only: give the items the bullet structure of the source slide. No model call.
+
+    Moves flattened sub-bullets back under their bullet and takes the bullet off plain lines.
+    """
+    outline = slide.outline()
+    if not (knobs["auto_nest"] and outcome.get("spec") and outline):
+        return None
+    structure = next((check for check in outcome["checks"] if check["name"] == "structure"), None)
+    if not structure or not any(finding["kind"] in ("flattened", "extra_bullet")
+                                for finding in structure["findings"]):
+        return None
+    spec = SlideSpec.model_validate(outcome["spec"])
+    counts = [nest_items(column.items, outline) for column in (spec, spec.left, spec.right) if column is not None]
+    moved, unbulleted = sum(count[0] for count in counts), sum(count[1] for count in counts)
+    if not moved and not unbulleted:
+        return None
+    note = "; ".join(part for part in (
+        f"{moved} sub-bullet(s) moved under their bullet" if moved else "",
+        f"bullet removed from {unbulleted} plain line(s)" if unbulleted else "") if part)
+    html = render_slide(spec, theme, slide.number, total, 1.0, knobs["min_font_px"])
+    checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
+                                    theme.colors(), knobs, browser, outline)
+    return {**outcome, "html": html, "spec": spec.model_dump(), "screenshot": screenshot,
+            "checks": [outcome["checks"][0]] + checks, "note": note}
+
+
+def auto_fit(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: dict,
+             browser: LayoutChecker | None) -> dict | None:
+    """Template mode only: shrink text step by step until the slide fits. No model call."""
+    if not (knobs["auto_fit"] and outcome.get("spec") and browser and browser.available):
+        return None
+    layout = next((check for check in outcome["checks"] if check["name"] == "layout"), None)
+    if not layout or not has_overflow(layout):
+        return None
+    spec = SlideSpec.model_validate(outcome["spec"])
+    best = None
+    for scale in fit_scales(knobs["min_font_px"])[1:]:
+        html = render_slide(spec, theme, slide.number, total, scale, knobs["min_font_px"])
+        checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
+                                        theme.colors(), knobs, browser, slide.outline())
+        best ={**outcome, "html": html, "scale": scale, "screenshot": screenshot,
+                "checks": [outcome["checks"][0]] + checks}
+        layout = next(check for check in checks if check["name"] == "layout")
+        if not has_overflow(layout):
+            break
+    return best
+
+
+def fail_count(checks: list[dict]) -> int:
+    return sum(1 for check in checks if check["status"] == "fail")
+
+
+def _attempt_record(kind: str, outcome: dict, result: LLMResult | None, share: float = 1.0, note: str = "") -> dict:
+    return {
+        "kind": kind, "note": note,
+        # What the model wrote in this attempt, kept so a failed first attempt can be read later.
+        "raw": outcome.get("raw", "")[:20000] if result else "",
+        "checks": {check["name"]: check["status"] for check in outcome["checks"]},
+        "scale": outcome.get("scale", 1.0),
+        "input_tokens": round(result.input_tokens * share) if result else 0,
+        "output_tokens": round(result.output_tokens * share) if result else 0,
+        "latency": round(result.latency * share, 3) if result else 0.0,
+        "retries": result.retries if result else 0,
+        "sent": result.sent if result else {},
+    }
+
+
+def _findings_text(checks: list[dict]) -> str:
+    lines = []
+    for check in checks:
+        if check["status"] != "fail":
+            continue
+        for finding in check["findings"][:6]:
+            lines.append(f"- [{check['label']}] {finding['detail']}")
+    return "\n".join(lines[:14])
+
+
+# ----------------------------------------------------------------- the run
+def _price(provider: dict, model: str) -> tuple[float | None, float | None]:
+    for entry in provider.get("models", []):
+        if entry.get("id") == model:
+            return entry.get("input_price"), entry.get("output_price")
+    return None, None
+
+
+def start_run(request: RunRequest) -> dict:
+    """Validate the request, register the run and start it in a background thread."""
+    deck = load_deck(request.deck_id)
+    knobs = knob_defs.validate(request.knobs)
+    provider = config.get_provider(request.provider)
+    if not request.model.strip():
+        raise ValueError("Choose a model first.")
+    if provider["type"] == "openai" and provider["missing"]:
+        raise ValueError(f"Provider '{provider['id']}' is not set up. Add {', '.join(provider['missing'])} "
+                         "to the .env file, then press Reload providers.")
+    known = {slide.number for slide in deck.slides}
+    numbers = sorted(set(request.slides) & known) or sorted(known)
+
+    run_id = uuid.uuid4().hex[:12]
+    run = {
+        "id": run_id, "created": datetime.now().isoformat(timespec="seconds"), "status": "running",
+        "label": request.label.strip()[:80], "deck_id": deck.id, "deck_name": deck.name,
+        "provider": provider["id"], "model": request.model.strip(), "theme": request.theme.colors(),
+        "knobs": knobs, "slides": numbers,
+        "progress": {"done": 0, "message": "Starting",
+                     "total": knobs["repeats"] * (1 if knobs["output_mode"] == "lesson" else len(numbers))},
+        "results": [], "summary": {}, "error": "", "browser": "",
+    }
+    _run_dir(run_id).mkdir(parents=True, exist_ok=True)
+    with _LOCK:
+        RUNS[run_id] = run
+    _save(run)
+    threading.Thread(target=_execute, args=(run, deck, provider, request.theme), daemon=True).start()
+    return get_run(run_id)
+
+
+def _store_result(run: dict, slide: SlideIR, repeat: int, outcome: dict | None, attempts: list[dict],
+                  error: str = "") -> None:
+    name = f"s{slide.number}_r{repeat}"
+    folder = _run_dir(run["id"])
+    has_html = bool(outcome and outcome.get("html"))
+    if has_html:
+        (folder / f"{name}.html").write_text(outcome["html"], encoding="utf-8")
+    if outcome and outcome.get("screenshot"):
+        (folder / f"{name}.png").write_bytes(outcome["screenshot"])
+    checks = outcome["checks"] if outcome else []
+    status = "error" if error else ("fail" if fail_count(checks) else "pass")
+    entry = {
+        "slide": slide.number, "repeat": repeat, "status": status, "error": error,
+        "has_html": has_html, "has_screenshot": bool(outcome and outcome.get("screenshot")),
+        "spec": outcome.get("spec") if outcome else None,
+        "raw": (outcome.get("raw") if outcome else "")[:20000],
+        "scale": outcome.get("scale", 1.0) if outcome else 1.0,
+        "checks": checks, "attempts": attempts,
+        "input_tokens": sum(a["input_tokens"] for a in attempts),
+        "output_tokens": sum(a["output_tokens"] for a in attempts),
+        "latency": round(sum(a["latency"] for a in attempts), 3),
+        "calls": sum(1 for a in attempts if a["kind"] in ("generate", "repair")),
+        "text": visible_text(outcome["html"]) if has_html else "",
+    }
+    with _LOCK:
+        run["results"].append(entry)
+        run["progress"]["done"] += 1
+
+
+def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: SlideIR, repeat: int,
+                   chunk: str | None, result: LLMResult, share: float, browser: LayoutChecker) -> None:
+    knobs = run["knobs"]
+    total = len(deck.slides)
+    attempts: list[dict] = []
+
+    def consider(outcome: dict, kind: str, llm_result: LLMResult | None, part: float = 1.0) -> dict:
+        attempts.append(_attempt_record(kind, outcome, llm_result, part))
+        nested = auto_nest(outcome, slide, total, theme, knobs, browser)
+        if nested is not None:
+            attempts.append(_attempt_record("auto_nest", nested, None, note=nested["note"]))
+            outcome = nested
+        fitted = auto_fit(outcome, slide, total, theme, knobs, browser)
+        if fitted is not None:
+            attempts.append(_attempt_record("auto_fit", fitted, None,
+                                            note=f"text scaled to {fitted['scale']:.0%}"))
+            return fitted
+        return outcome
+
+    best = consider(evaluate(chunk, slide, total, theme, knobs, browser, result.truncated),
+                    "generate", result, share)
+    loops = knobs["repair_loops"]
+    while fail_count(best["checks"]) and loops > 0 and run["id"] not in _CANCELLED:
+        loops -= 1
+        attempt_number = knobs["repair_loops"] - loops
+        with _LOCK:
+            run["progress"]["message"] = f"Repairing slide {slide.number} (attempt {attempt_number})"
+        values = {
+            "number": str(slide.number),
+            "findings": _findings_text(best["checks"]),
+            "slides": _with_legend([slide], format_slide(slide, knobs["include_notes"], True, None)),
+            "previous": best["raw"][:12000],
+        }
+        system, _, images = build_prompt(deck, [slide], theme, knobs)
+        context = {"slides": [slide.model_dump()], "theme": theme.colors(), "mode": knobs["output_mode"],
+                   "enhancement": knobs["enhancement"], "components": knobs["components"],
+                   "include_notes": knobs["include_notes"], "repeat": repeat, "repair": True,
+                   "attempt": attempt_number}
+        try:
+            repaired = call_llm(provider, run["model"], system,
+                                prompts.fill(knobs["repair_prompt"], values), images, knobs, context)
+        except LLMError as error:
+            attempts.append({"kind": "repair", "note": f"Repair call failed: {error}", "checks": {},
+                             "scale": 1.0, "input_tokens": 0, "output_tokens": 0, "latency": 0.0,
+                             "retries": 0, "sent": {}})
+            break
+        new_chunk = split_reply(repaired.text, [slide.number]).get(slide.number, repaired.text)
+        candidate = consider(evaluate(new_chunk, slide, total, theme, knobs, browser, repaired.truncated),
+                             "repair", repaired)
+        if fail_count(candidate["checks"]) <= fail_count(best["checks"]):
+            best = candidate
+        else:
+            attempts[-1]["note"] = (attempts[-1]["note"] + " " if attempts[-1]["note"] else "") + \
+                "Worse than the earlier version, so the earlier one was kept."
+    _store_result(run, slide, repeat, best, attempts)
+
+
+LESSON_SLIDE = SlideIR(number=0)     # a lesson is stored as "slide 0" so results keep one shape
+
+
+def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides: list[SlideIR], repeat: int,
+                    browser: LayoutChecker) -> None:
+    """Lesson mode: one planning call for all selected slides, then render, check and repair."""
+    knobs = run["knobs"]
+    with _LOCK:
+        run["progress"]["message"] = "Planning the lesson" + (f", repeat {repeat}" if knobs["repeats"] > 1 else "")
+    slides_text, images = slides_block(deck, slides, knobs)
+    system = prompts.fill(knobs["system_lesson"], lesson.prompt_values(knobs))
+    context = {"slides": [slide.model_dump() for slide in slides], "theme": theme.colors(), "mode": "lesson",
+               "include_notes": knobs["include_notes"], "repeat": repeat, "repair": False, "attempt": 0}
+    try:
+        result = call_llm(provider, run["model"], system,
+                          prompts.fill(lesson.USER_LESSON, {"count": str(len(slides)), "slides": slides_text}),
+                          images, knobs, context)
+    except LLMError as error:
+        _store_result(run, LESSON_SLIDE, repeat, None, [], error=str(error))
+        return
+    best = lesson.evaluate(result.text, slides, theme, knobs, browser, result.truncated)
+    attempts = [_attempt_record("generate", best, result)]
+    loops = knobs["repair_loops"]
+    while fail_count(best["checks"]) and loops > 0 and run["id"] not in _CANCELLED:
+        loops -= 1
+        attempt_number = knobs["repair_loops"] - loops
+        with _LOCK:
+            run["progress"]["message"] = f"Repairing the lesson (attempt {attempt_number})"
+        values = {"findings": _findings_text(best["checks"]), "slides": slides_text, "previous": best["raw"][:20000]}
+        try:
+            repaired = call_llm(provider, run["model"], system, prompts.fill(lesson.REPAIR_LESSON, values),
+                                images, knobs, {**context, "repair": True, "attempt": attempt_number})
+        except LLMError as error:
+            attempts.append({"kind": "repair", "note": f"Repair call failed: {error}", "raw": "", "checks": {},
+                             "scale": 1.0, "input_tokens": 0, "output_tokens": 0, "latency": 0.0,
+                             "retries": 0, "sent": {}})
+            break
+        candidate = lesson.evaluate(repaired.text, slides, theme, knobs, browser, repaired.truncated)
+        attempts.append(_attempt_record("repair", candidate, repaired))
+        if fail_count(candidate["checks"]) <= fail_count(best["checks"]):
+            best = candidate
+        else:
+            attempts[-1]["note"] = "Worse than the earlier version, so the earlier one was kept."
+    _store_result(run, LESSON_SLIDE, repeat, best, attempts)
+
+
+def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
+    knobs = run["knobs"]
+    started = time.perf_counter()
+    slides = [slide for slide in deck.slides if slide.number in run["slides"]]
+    size = knobs["slides_per_call"]
+    batches = [slides[i:i + size] for i in range(0, len(slides), size)]
+    consecutive_errors = 0
+    try:
+        with LayoutChecker() as browser:
+            with _LOCK:
+                run["browser"] = browser.browser_name if browser.available else browser.reason
+            for repeat in range(1, knobs["repeats"] + 1):
+                if knobs["output_mode"] == "lesson":
+                    if run["id"] in _CANCELLED:
+                        raise InterruptedError
+                    _process_lesson(run, deck, provider, theme, slides, repeat, browser)
+                    _save(run)
+                    continue
+                for batch in batches:
+                    if run["id"] in _CANCELLED:
+                        raise InterruptedError
+                    numbers = [slide.number for slide in batch]
+                    label = f"slide {numbers[0]}" if len(numbers) == 1 else f"slides {numbers[0]} to {numbers[-1]}"
+                    with _LOCK:
+                        run["progress"]["message"] = (f"Generating {label}"
+                                                      + (f", repeat {repeat}" if knobs["repeats"] > 1 else ""))
+                    system, user, images = build_prompt(deck, batch, theme, knobs)
+                    context = {"slides": [slide.model_dump() for slide in batch], "theme": theme.colors(),
+                               "mode": knobs["output_mode"], "enhancement": knobs["enhancement"],
+                               "components": knobs["components"], "include_notes": knobs["include_notes"],
+                               "repeat": repeat, "repair": False, "attempt": 0}
+                    try:
+                        result = call_llm(provider, run["model"], system, user, images, knobs, context)
+                        consecutive_errors = 0
+                    except LLMError as error:
+                        consecutive_errors += 1
+                        for slide in batch:
+                            _store_result(run, slide, repeat, None, [], error=str(error))
+                        _save(run)
+                        if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
+                            raise RuntimeError(f"Stopped after {MAX_CONSECUTIVE_ERRORS} failed model calls "
+                                               f"in a row. Last error: {error}") from error
+                        continue
+                    chunks = split_reply(result.text, numbers)
+                    for slide in batch:
+                        _process_slide(run, deck, provider, theme, slide, repeat, chunks.get(slide.number),
+                                       result, 1 / len(batch), browser)
+                    _save(run)
+        status, message = "done", ""
+    except InterruptedError:
+        status, message = "cancelled", "Stopped by the user."
+    except Exception as error:  # noqa: BLE001 - report every failure to the UI instead of dying silently
+        status, message = "error", str(error) or type(error).__name__
+    with _LOCK:
+        run["status"] = status
+        run["error"] = message
+        run["progress"]["message"] = "Finished" if status == "done" else message
+        run["summary"] = summarise(run, provider, time.perf_counter() - started)
+    _save(run)
+    _CANCELLED.discard(run["id"])
+
+
+def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
+    results = run["results"]
+    checks: dict[str, dict[str, int]] = {}
+    for entry in results:
+        for check in entry["checks"]:
+            bucket = checks.setdefault(check["name"], {"label": check["label"], "pass": 0, "fail": 0,
+                                                       "warn": 0, "skipped": 0})
+            bucket[check["status"]] = bucket.get(check["status"], 0) + 1
+    input_tokens = sum(entry["input_tokens"] for entry in results)
+    output_tokens = sum(entry["output_tokens"] for entry in results)
+    passed = sum(1 for entry in results if entry["status"] == "pass")
+    in_price, out_price = _price(provider, run["model"])
+    cost = None
+    if in_price is not None and out_price is not None:
+        cost = round((input_tokens * in_price + output_tokens * out_price) / 1_000_000, 6)
+
+    consistency: dict[str, float] = {}
+    by_slide: dict[int, list[dict]] = {}
+    for entry in results:
+        by_slide.setdefault(entry["slide"], []).append(entry)
+    for number, entries in by_slide.items():
+        texts = [entry["text"] for entry in entries if entry["has_html"]]
+        if len(texts) > 1:
+            ratios = [difflib.SequenceMatcher(None, a, b).ratio() for a, b in combinations(texts, 2)]
+            consistency[str(number)] = round(sum(ratios) / len(ratios), 4)
+
+    return {
+        "slides": len(results), "passed": passed,
+        "failed": sum(1 for entry in results if entry["status"] == "fail"),
+        "errors": sum(1 for entry in results if entry["status"] == "error"),
+        "checks": checks,
+        "input_tokens": input_tokens, "output_tokens": output_tokens,
+        "calls": sum(entry["calls"] for entry in results),
+        "retries": sum(a["retries"] for entry in results for a in entry["attempts"]),
+        "model_seconds": round(sum(entry["latency"] for entry in results), 2),
+        "wall_seconds": round(wall_seconds, 2),
+        "cost": cost,
+        "cost_per_pass": round(cost / passed, 6) if cost is not None and passed else None,
+        "consistency": consistency,
+        "consistency_mean": round(sum(consistency.values()) / len(consistency), 4) if consistency else None,
+    }

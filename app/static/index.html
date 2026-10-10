@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SlideShift Lab</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>SlideShift Lab</h1>
+      <p>Test one thing at a time: upload a deck, change a setting, run, and read the checks.</p>
+    </div>
+    <nav>
+      <a href="/api/runs.csv">Download all runs (CSV)</a>
+    </nav>
+  </header>
+
+  <div class="layout">
+    <aside class="side" id="side">
+      <section class="panel">
+        <h2>Model</h2>
+        <label class="field">Provider
+          <select id="provider"></select>
+        </label>
+        <p class="status" id="providerStatus"></p>
+        <label class="field">Model
+          <select id="modelSelect"></select>
+        </label>
+        <label class="field">Or type a model id
+          <input id="modelCustom" type="text" placeholder="exact model id" autocomplete="off">
+        </label>
+        <div class="row">
+          <button type="button" class="ghost" id="fetchModels">Fetch model list</button>
+          <button type="button" class="ghost" id="reloadProviders">Reload providers</button>
+        </div>
+        <p class="hint" id="modelHint"></p>
+      </section>
+
+      <div class="row spread">
+        <span class="hint" id="changedCount"></span>
+        <button type="button" class="ghost" id="resetKnobs">Reset all settings</button>
+      </div>
+      <div id="knobs"></div>
+    </aside>
+
+    <main class="main">
+      <section class="panel">
+        <h2>1. Deck</h2>
+        <div class="row wrap">
+          <input id="file" type="file" accept=".pdf,.pptx">
+          <button type="button" id="upload">Upload</button>
+          <span class="hint">or reopen</span>
+          <select id="deckSelect"><option value="">a deck uploaded earlier</option></select>
+        </div>
+        <p class="status" id="deckStatus"></p>
+        <ul class="warnings" id="deckWarnings"></ul>
+        <div id="deckBody" hidden>
+          <div class="row wrap">
+            <strong id="deckName"></strong>
+            <button type="button" class="ghost" data-pick="all">Select all</button>
+            <button type="button" class="ghost" data-pick="none">Select none</button>
+            <button type="button" class="ghost" data-pick="first">First 3 only</button>
+            <span class="hint" id="pickCount"></span>
+          </div>
+          <div class="thumbs" id="thumbs"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>2. Theme colors</h2>
+        <p class="hint">These four colors are locked. Generated slides may use nothing else, and the color check measures against them.</p>
+        <div class="theme" id="theme"></div>
+        <div class="row wrap">
+          <button type="button" class="ghost" id="useSuggested" hidden>Use colors suggested from the deck</button>
+          <span class="hint" id="themeSource"></span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>3. Run</h2>
+        <div class="row wrap">
+          <input id="label" type="text" placeholder="Optional note for this run, for example: temperature 0.8" maxlength="80">
+          <button type="button" id="run" class="primary">Run</button>
+          <button type="button" id="stop" class="ghost" hidden>Stop</button>
+        </div>
+        <div class="progress" id="progress" hidden>
+          <div class="bar"><div id="barFill"></div></div>
+          <span id="progressText"></span>
+        </div>
+        <p class="status error" id="runError"></p>
+      </section>
+
+      <section class="panel" id="summaryPanel" hidden>
+        <h2>Result summary</h2>
+        <div id="summary"></div>
+      </section>
+
+      <div id="results"></div>
+
+      <section class="panel">
+        <h2>Run history</h2>
+        <p class="hint">Every run is saved with its settings. Open one to see it again, or load its settings and change a single knob.</p>
+        <div class="tablewrap"><table id="history"></table></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

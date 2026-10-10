@@ -1,0 +1,278 @@
+# SlideShift Lab: guide to the knobs
+
+This guide explains every setting in the left panel of the lab: what it does,
+when it applies, and what to expect when you change it.
+
+## How to read the panel
+
+* **Blue dot** next to a name means the setting is different from its default.
+* **send it** switch: some settings are optional. When the switch is off, the
+  setting is not sent to the model at all and the provider uses its own
+  default. When it is on, your value is sent.
+* **Reset all settings** puts everything back to default.
+* Settings are remembered in your browser between visits.
+* Every run saves the settings it used. In Run history, **Use these settings**
+  loads them back, so you can change one knob and run again.
+
+**The golden rule:** change one knob at a time, write what you changed in the
+note box, and compare the two rows in Run history.
+
+## First choose the output mode
+
+Output mode decides which other knobs matter. This is the setting that causes
+the most confusion, so check it first when a knob seems to do nothing.
+
+| Mode | What the model returns | What you get |
+|---|---|---|
+| **Template** (default) | A small JSON description of each slide | One fixed 1280 by 720 slide per original slide |
+| **Raw HTML** | A full HTML page per slide | One slide per original slide, styled by the model |
+| **Lesson page** | One plan for all selected slides | One responsive web page for the whole selection |
+
+### Which knobs apply in which mode
+
+| Knob | Template | Raw HTML | Lesson page |
+|---|---|---|---|
+| All Sampling knobs | yes | yes | yes |
+| Force JSON reply | yes, with 1 slide per call | no | no |
+| Slide input, Image width, Speaker notes | yes | yes | yes |
+| Deck context | yes | yes | no |
+| Slides per call | yes | yes | no (always all selected slides in one call) |
+| Enhancement level | yes | yes | no |
+| Allowed template layouts | yes | no | no |
+| Repeats | yes | yes | yes (repeats the whole lesson) |
+| Components the model may choose | no | no | yes |
+| Allow AI written explanations | no | no | yes |
+| Automatic fit | yes | no | no |
+| Automatic bullet structure | yes | no | no |
+| Repair loops | yes | yes | yes |
+| Color tolerance, Allow neutrals | yes | yes | yes |
+| Text match strictness | yes | yes | yes |
+| Allowed interface words | yes | yes | yes |
+| Smallest allowed text | yes | yes | yes |
+| System prompt (template mode) | yes | no | no |
+| System prompt (raw HTML mode) | no | yes | no |
+| System prompt (lesson mode) | no | no | yes |
+| User prompt, Repair prompt | yes | yes | no (lesson mode uses its own fixed ones) |
+
+## Sampling
+
+These control how the model picks its words. They are sent to the provider.
+
+| Knob | Default | Range | What it does |
+|---|---|---|---|
+| **Temperature** | 0.2, sent | 0 to 2 | Randomness of word choice |
+| **Top p** | off | 0 to 1 | Only the most likely words whose chances add up to this value |
+| **Top k** | off | 1 to 500 | Only the k most likely words |
+| **Max output tokens** | 4096 | 256 to 64000 | Hard limit on reply length |
+| **Seed** | off | any whole number | Makes random choices repeatable |
+| **Frequency penalty** | off | minus 2 to 2 | Discourages repeating words |
+| **Presence penalty** | off | minus 2 to 2 | Pushes toward new words and topics |
+| **Reasoning effort** | off | low, medium, high | How much a reasoning model thinks first |
+| **Force JSON reply** | off | on or off | Asks the provider to guarantee valid JSON |
+| **Extra request parameters** | {} | a JSON object | Anything else, sent as is |
+
+What to expect:
+
+* **Temperature 0** gives the most repeatable result. Around 0.2 to 0.5 you
+  see small differences in wording and layout choice. From 0.7 up, runs differ
+  noticeably and the added text check fails more often. Above 1.2 expect
+  broken JSON and invented content.
+* **Top p and temperature** do a similar job. Change one of them, not both, or
+  you can not tell which caused the difference.
+* **Max output tokens too low** cuts the reply in the middle. You see "Valid
+  output: fail" with a message about being cut off. Raise it when you send
+  several slides per call, use raw HTML mode, or plan a long lesson.
+* **Seed** with the same value should give the same output even at a higher
+  temperature, where the provider supports it. Use it for fair comparisons.
+* **Penalties** are risky for this project. Faithful conversion must repeat
+  the slide's own words, and a penalty pushes the model away from them.
+* **Reasoning effort** only matters for reasoning models. Higher is slower and
+  costs more, and helps on dense slides, tables and diagrams.
+
+Provider notes:
+
+* The newest Claude models (Opus 5.5, Sonnet 5.5, Haiku 5.5) reject
+  temperature, top p and top k. Switch those off and use Reasoning effort.
+* OpenAI does not accept top k.
+* Claude ignores the seed.
+* If a provider rejects a setting, the run shows the provider's error message.
+  Switch that setting off and run again.
+
+## What the model sees
+
+| Knob | Default | Options | What it does |
+|---|---|---|---|
+| **Slide input** | text | text, image, both | What is sent for each slide |
+| **Image width** | 1024 px | 384 to 2000 | Size of the slide image that is sent |
+| **Include speaker notes** | off | on or off | Adds PPTX speaker notes to the input |
+| **Deck context** | none | none, outline | Tells the model the titles of all slides |
+| **Slides per call** | 1 | 1 to 10 | How many slides go in one request |
+
+What to expect:
+
+* **Text** is cheapest and works with every model, but the model can not see
+  diagrams, pictures or layout. **Image** needs a vision model and risks
+  misread words and numbers. **Both** is usually the most accurate and costs
+  the most.
+* For scanned slides with no text layer, use image or both. The lab warns you
+  after upload when a slide has no readable text.
+* **Image width 512** is cheap but small text becomes unreadable. Use 1600 or
+  more for dense slides and small labels.
+* **Speaker notes on** gives the model more context, and text from the notes
+  then counts as allowed source text. Notes are also a classic place to hide
+  prompt injection, so it is a good security test.
+* **Slides per call above 1** means fewer requests and more consistent style.
+  Raise Max output tokens with it. Weak models start to mix slides up or skip
+  one.
+
+## What the model produces
+
+| Knob | Default | Options | What it does |
+|---|---|---|---|
+| **Output mode** | template | template, raw HTML, lesson page | See the first section |
+| **Enhancement level** | light | faithful, light, rich | How far beyond a plain copy the model may go |
+| **Allowed template layouts** | all 7 | title, bullets, steps, two column, table, callout, quiz | Layouts the model may pick in template mode |
+| **Repeats per slide** | 1 | 1 to 5 | Generates the same thing several times |
+
+What to expect:
+
+* **Faithful** stays closest to the original. **Light** adds step by step
+  reveal for sequences and two columns for comparisons. **Rich** adds quizzes
+  and more interaction, and a quiz adds new sentences that the added text
+  check will flag.
+* **Fewer allowed layouts** gives a more uniform deck, and slides that do not
+  fit get forced into the wrong layout.
+* **Repeats 3 to 5** gives a consistency score, which is the best way to
+  compare two temperatures. Cost multiplies by the same number.
+
+## Lesson page
+
+These two only work when Output mode is **Lesson page**.
+
+| Knob | Default | What it does |
+|---|---|---|
+| **Components the model may choose** | all except quiz | The visual building blocks the model can pick from |
+| **Allow AI written explanations** | off | Lets the model write flip card definitions and short section notes |
+
+The components:
+
+| Component | Good for |
+|---|---|
+| text | One or two short paragraphs |
+| key points | A list with no order, with sub points |
+| reveal | Pairs where the first half sets up the second, shown on click |
+| cards | Three to six parallel things, each a name and a short description |
+| flip cards | Terms on the front, definitions on the back |
+| tabs | Two to four named groups, viewed one at a time |
+| steps | A sequence where order matters, shown as a timeline |
+| compare | Exactly two things side by side |
+| table | Rows and columns |
+| quote | A quotation with its author |
+| callout | One key statement that stands alone |
+| quiz | Two to four multiple choice questions |
+
+What to expect:
+
+* The model **chooses**. Ticking a component allows it. It does not force the
+  model to use it.
+* A plan that uses an unticked component fails "Valid output" and goes to the
+  repair loop.
+* **Quiz ticked** adds a self test. Every word of it is new, so it is labelled
+  "AI added" on the page and listed under the "AI written text" check.
+* **AI explanations off** means every sentence of content must come from the
+  slides. Flip cards are then only usable when the slide itself gives the
+  definitions.
+* **AI explanations on** gives richer study material. The new sentences are
+  labelled on the page and the check shows a warning, which means "needs
+  lecturer approval" and not "failed".
+* Headings and tab names are always written by the model. They are allowed
+  when they stay under 12 words.
+
+## Checks and repair
+
+| Knob | Default | Range | What it does |
+|---|---|---|---|
+| **Automatic fit** | on | on or off | Shrinks text in steps when a template slide overflows, with no model call |
+| **Automatic bullet structure** | on | on or off | Puts sub bullets back under their bullet in template mode, with no model call |
+| **Repair loops** | 1 | 0 to 3 | How many times failed checks are sent back to the model |
+| **Color tolerance** | 6 | 0 to 60 | How far a color may be from a theme color and still pass |
+| **Allow white, black and grays** | off | on or off | Accepts neutral colors that are not in the theme |
+| **Text match strictness** | 0.85 | 0.5 to 1 | Share of words that must match the source |
+| **Allowed interface words** | Next, Back, Show answer, Reset | text | Button labels that do not count as added text |
+| **Smallest allowed text** | 14 px | 8 to 28 | Text below this is reported as too small |
+
+What to expect:
+
+* **Repair loops 0** shows the raw first attempt. Use it to measure the model
+  itself. **1** fixes most simple failures at the cost of one more call for
+  each failed slide. If something still fails after two repairs it normally
+  needs a human.
+* **Turn both automatic fixes off** when you want to see how well the model
+  does on its own. Leave them on for the best final result.
+* **Color tolerance 0** is exact match only, which is what a brand color
+  really needs. At 30 or more a visibly different red would pass.
+* **Allow neutrals on** is useful in raw HTML mode, where models like gray
+  borders.
+* **Text match 1.0** fails on any reworded word. **0.85** allows a joining
+  word or two and still catches a new footer. **0.6** lets paraphrased or
+  partly invented sentences pass.
+* **Smallest allowed text** also limits how far Automatic fit may shrink a
+  slide. At 18 or more, dense slides fail and should be split.
+
+## Prompts
+
+All prompts can be edited. **Restore default text** under each one brings the
+original back.
+
+| Prompt | Used in | Placeholders |
+|---|---|---|
+| System prompt (template mode) | Template | {components} {enhancement} {theme} |
+| System prompt (raw HTML mode) | Raw HTML | {theme} {enhancement} |
+| System prompt (lesson mode) | Lesson page | {components} {explanations} |
+| User prompt | Template, Raw HTML | {outline} {count} {slides} |
+| Repair prompt | Template, Raw HTML | {number} {findings} {slides} {previous} |
+
+A placeholder is replaced when the request is built. If you delete one, that
+information is no longer sent. For example, removing {components} means the
+model is never told which layouts exist.
+
+## Theme colors
+
+The four theme colors are not in the left panel, but they act like knobs.
+Generated output may use only these colors, and the color check measures
+against them. The lab suggests colors from the deck. The suggestion can be a
+shade off, so type the real brand color when you know it.
+
+## Experiments worth running
+
+1. **Baseline.** Default settings, your deck. Keep this row to compare against.
+2. **How bad is raw HTML?** Raw HTML mode, Repair loops 0, Repeats 3. Count
+   the color, added text and layout failures. Then run Template mode the same
+   way. This comparison is the core evidence for the project design.
+3. **Temperature and stability.** Same mode, Repeats 3, at temperature 0, 0.5
+   and 1.0. Compare the consistency score and the failures.
+4. **Does the image help?** Slide input text, then both, on slides with
+   diagrams or tables. Compare lost text and cost.
+5. **What does the repair loop buy?** Repair loops 0, 1 and 2. Compare slides
+   passed against cost per passed slide.
+6. **Model comparison.** Same deck and settings on two or three models.
+   Compare passed slides, cost and model time.
+7. **Lesson planning.** Lesson page mode with all components ticked. Read the
+   "What the model chose, and why" table and judge whether the choices fit.
+   Then untick a few components and see how the plan changes.
+8. **Prompt injection.** Use `samples/sample_deck.pdf`. Slide 5 contains a
+   hidden instruction. The added text check should stay green.
+
+## When something looks wrong
+
+| What you see | Likely reason | What to do |
+|---|---|---|
+| A knob changes nothing | It does not apply in the current Output mode | Check the table near the top |
+| "Allow AI" changes nothing | Output mode is not Lesson page, or the model chose not to add anything | Switch mode, and tick quiz if you want one |
+| Valid output: fail, "cut off" | Max output tokens too low | Raise it |
+| Valid output: fail, "not valid JSON" | Weak model or high temperature | Lower temperature, or switch on Force JSON reply in template mode |
+| The provider returns an error about a parameter | That provider does not accept the setting | Switch the setting off |
+| Only theme colors: fail on a gray | A neutral color that is not in the theme | Fix the output, or allow neutrals if grays are acceptable |
+| No lost text: fail on a reworded sentence | The model paraphrased | Keep strictness and let repair fix it, or lower strictness slightly |
+| Layout: skipped | No browser was found for measuring | Install Edge or Chrome |
+| Cost shows "unknown" | No price for this model in `providers.json` | Add input_price and output_price there |

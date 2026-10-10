@@ -1,0 +1,739 @@
+"use strict";
+/* SlideShift Lab front end. Plain JavaScript, no build step.
+   Everything that comes from a deck or a model is written with textContent,
+   never innerHTML, and generated slides only ever load inside a sandboxed iframe. */
+
+const STORE_KEY = "slideshift-lab-v1";
+const THEME_ROLES = [
+  ["primary", "Primary", "Titles, header strip, buttons"],
+  ["accent", "Accent", "Underlines, bullets, highlights"],
+  ["background", "Background", "Slide background"],
+  ["text", "Text", "Body text"],
+];
+
+const state = {
+  config: null,
+  values: {},          // knob key -> value (kept even while an optional knob is off)
+  enabled: {},         // optional knob key -> bool
+  theme: { primary: "#12355B", accent: "#F2A541", background: "#FFFFFF", text: "#1A1A1A" },
+  provider: "mock",
+  model: "",
+  deck: null,
+  selected: new Set(),
+  run: null,
+  variant: {},         // slide number -> repeat shown
+  openCheck: {},       // slide number -> check name shown
+  rendered: {},        // slide number -> signature of what the card shows
+  timer: null,
+};
+
+const $ = (id) => document.getElementById(id);
+const MODE_NAMES = { template: "template", raw_html: "raw HTML", lesson: "lesson page" };
+const LESSON_WIDTHS = [["Phone", 390], ["Tablet", 768], ["Full width", 0]];
+
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === "class") el.className = value;
+    else if (key === "text") el.textContent = value;
+    else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "dataset") Object.assign(el.dataset, value);
+    else if (key in el && key !== "list") el[key] = value;
+    else el.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child.nodeType ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      if (body && body.detail) message = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+    } catch (_) { /* not JSON */ }
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+/* ------------------------------------------------------------ persistence */
+function save() {
+  const data = {
+    values: state.values, enabled: state.enabled, theme: state.theme,
+    provider: state.provider, model: state.model, deckId: state.deck ? state.deck.id : null,
+  };
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (_) { /* storage may be blocked */ }
+}
+
+function restore() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (_) { return null; }
+}
+
+/* ------------------------------------------------------------------ knobs */
+function knobDefault(knob) { return knob.default; }
+function knobDefaultEnabled(knob) { return knob.optional ? !!knob.enabled : true; }
+
+function isChanged(knob) {
+  if (knob.optional && state.enabled[knob.key] !== knobDefaultEnabled(knob)) return true;
+  if (knob.optional && !state.enabled[knob.key]) return false;
+  return JSON.stringify(state.values[knob.key]) !== JSON.stringify(knobDefault(knob));
+}
+
+function resetKnobs() {
+  for (const knob of state.config.knobs) {
+    state.values[knob.key] = structuredClone(knobDefault(knob));
+    if (knob.optional) state.enabled[knob.key] = knobDefaultEnabled(knob);
+  }
+}
+
+function applyKnobs(saved) {
+  // saved is a knob dict as stored in a run: null means "optional knob switched off".
+  for (const knob of state.config.knobs) {
+    if (!(knob.key in saved)) continue;
+    const value = saved[knob.key];
+    if (knob.optional) {
+      state.enabled[knob.key] = value !== null;
+      if (value !== null) state.values[knob.key] = value;
+    } else if (value !== null) {
+      state.values[knob.key] = value;
+    }
+  }
+}
+
+function knobPayload() {
+  const out = {};
+  for (const knob of state.config.knobs) {
+    out[knob.key] = knob.optional && !state.enabled[knob.key] ? null : state.values[knob.key];
+  }
+  return out;
+}
+
+function buildControl(knob, refresh) {
+  const key = knob.key;
+  const set = (value) => { state.values[key] = value; save(); refresh(); };
+  if (knob.type === "number" || knob.type === "int") {
+    const range = h("input", { type: "range", min: knob.min, max: knob.max, step: knob.step, value: state.values[key],
+      "aria-label": knob.label });
+    const box = h("input", { type: "number", min: knob.min, max: knob.max, step: knob.step, value: state.values[key],
+      "aria-label": knob.label + " value" });
+    const read = (source, other) => {
+      let value = parseFloat(source.value);
+      if (Number.isNaN(value)) return;
+      value = Math.min(knob.max, Math.max(knob.min, value));
+      if (knob.type === "int") value = Math.round(value);
+      other.value = value;
+      set(value);
+    };
+    range.addEventListener("input", () => read(range, box));
+    box.addEventListener("change", () => { read(box, range); box.value = state.values[key]; });
+    return [range, box];
+  }
+  if (knob.type === "select") {
+    const select = h("select", { "aria-label": knob.label, onchange: (e) => set(e.target.value) },
+      knob.options.map(([value, label]) => h("option", { value, text: label, selected: value === state.values[key] })));
+    return [select];
+  }
+  if (knob.type === "bool") {
+    const box = h("input", { type: "checkbox", checked: !!state.values[key], onchange: (e) => set(e.target.checked) });
+    return [h("label", {}, box, " On")];
+  }
+  if (knob.type === "multi") {
+    return [h("div", { class: "multi" }, knob.options.map(([value, label]) =>
+      h("label", {}, h("input", {
+        type: "checkbox", checked: state.values[key].includes(value),
+        onchange: (e) => {
+          const chosen = new Set(state.values[key]);
+          if (e.target.checked) chosen.add(value); else chosen.delete(value);
+          set(knob.options.map((o) => o[0]).filter((v) => chosen.has(v)));
+        },
+      }), label)))];
+  }
+  if (knob.type === "text") {
+    return [h("input", { type: "text", value: state.values[key], style: "width:100%", "aria-label": knob.label,
+      oninput: (e) => set(e.target.value) })];
+  }
+  // textarea and json
+  const area = h("textarea", { class: knob.type === "json" ? "small" : "", spellcheck: false, "aria-label": knob.label,
+    oninput: (e) => set(e.target.value) });
+  area.value = state.values[key];
+  return [area];
+}
+
+function renderKnobs() {
+  const root = $("knobs");
+  root.replaceChildren();
+  const groups = [];
+  for (const knob of state.config.knobs) {
+    let group = groups.find((g) => g.name === knob.group);
+    if (!group) { group = { name: knob.group, knobs: [] }; groups.push(group); }
+    group.knobs.push(knob);
+  }
+  for (const group of groups) {
+    const inner = h("div", { class: "inner" });
+    for (const knob of group.knobs) inner.append(renderKnob(knob));
+    root.append(h("details", { class: "group", open: group.name !== "Prompts" },
+      h("summary", { text: group.name }), inner));
+  }
+  updateChangedCount();
+}
+
+function renderKnob(knob) {
+  const box = h("div", { class: "knob" });
+  const dot = h("span", { class: "dot", title: "Changed from the default", hidden: true });
+  const refresh = () => {
+    dot.hidden = !isChanged(knob);
+    box.classList.toggle("off", !!knob.optional && !state.enabled[knob.key]);
+    updateChangedCount();
+    updateModelHint();
+  };
+  const name = h("span", { class: "name" }, knob.label, dot);
+  let toggle = null;
+  if (knob.optional) {
+    const check = h("input", { type: "checkbox", checked: !!state.enabled[knob.key],
+      onchange: (e) => { state.enabled[knob.key] = e.target.checked; save(); refresh(); } });
+    toggle = h("label", { class: "send", title: "When off, this setting is not sent and the provider default applies" },
+      check, " send it");
+  }
+  box.append(h("div", { class: "head" }, name, toggle));
+  box.append(h("div", { class: "control" }, buildControl(knob, refresh)));
+  if (knob.type === "textarea") {
+    box.append(h("button", { type: "button", class: "ghost", text: "Restore default text",
+      onclick: () => { state.values[knob.key] = knob.default; save(); renderKnobs(); } }));
+  }
+  box.append(h("p", { class: "help", text: knob.help }));
+  if (knob.expect && knob.expect.length) {
+    box.append(h("table", { class: "expect" },
+      knob.expect.map(([when, then]) => h("tr", {}, h("td", { text: when }), h("td", { text: then })))));
+  }
+  if (knob.note) box.append(h("p", { class: "note", text: knob.note }));
+  refresh();
+  return box;
+}
+
+function updateChangedCount() {
+  if (!state.config) return;
+  const count = state.config.knobs.filter(isChanged).length;
+  $("changedCount").textContent = count ? `${count} setting(s) changed from default (blue dot)` : "All settings at default";
+}
+
+/* -------------------------------------------------------------- providers */
+function currentProvider() {
+  return state.config.providers.find((p) => p.id === state.provider) || state.config.providers[0];
+}
+
+function currentModel() {
+  return $("modelCustom").value.trim() || $("modelSelect").value;
+}
+
+function renderProviders(extraModels) {
+  const select = $("provider");
+  select.replaceChildren(...state.config.providers.map((p) =>
+    h("option", { value: p.id, text: p.label + (p.ready ? "" : "  (not set up)"), selected: p.id === state.provider })));
+  const provider = currentProvider();
+  state.provider = provider.id;
+  const status = $("providerStatus");
+  if (provider.ready) {
+    status.textContent = provider.type === "mock"
+      ? "Offline fake model. Higher temperature makes it sloppier, so you can watch the checks work."
+      : "Ready.";
+    status.className = "status ok";
+  } else {
+    status.textContent = `Not set up. Add ${provider.missing.join(", ")} to the .env file, then press Reload providers.`;
+    status.className = "status error";
+  }
+  const ids = provider.models.map((m) => m.id);
+  for (const id of extraModels || []) if (!ids.includes(id)) ids.push(id);
+  const modelSelect = $("modelSelect");
+  modelSelect.replaceChildren(...ids.map((id) => h("option", { value: id, text: id })));
+  if (!ids.length) modelSelect.append(h("option", { value: "", text: "no shortlist, fetch the list or type an id" }));
+  if (ids.includes(state.model)) { modelSelect.value = state.model; $("modelCustom").value = ""; }
+  else if (state.model && !extraModels) $("modelCustom").value = state.model;
+  updateModelHint();
+}
+
+function updateModelHint() {
+  if (!state.config) return;
+  const provider = currentProvider();
+  const model = currentModel();
+  state.model = model;
+  const known = provider.models.find((m) => m.id === model);
+  const wantsImage = ["image", "both"].includes(state.values.input_mode);
+  const parts = [];
+  if (known) {
+    parts.push(known.vision ? "Can read slide images." : "Text only model.");
+    if (known.input_price !== null && known.input_price !== undefined) {
+      parts.push(`Price per million tokens: ${known.input_price} in, ${known.output_price} out (USD).`);
+    } else {
+      parts.push("No price set in providers.json, so cost will show as unknown.");
+    }
+    if (wantsImage && !known.vision) parts.push("Warning: slide input includes images but this model can not see them.");
+  } else if (model) {
+    parts.push("Not in providers.json, so the lab does not know its price or whether it reads images.");
+  }
+  $("modelHint").textContent = parts.join(" ");
+}
+
+/* ------------------------------------------------------------------ theme */
+function renderTheme() {
+  const root = $("theme");
+  root.replaceChildren();
+  for (const [role, label, use] of THEME_ROLES) {
+    const picker = h("input", { type: "color", value: state.theme[role], "aria-label": label + " color picker" });
+    const text = h("input", { type: "text", value: state.theme[role], maxLength: 7, "aria-label": label + " hex code" });
+    picker.addEventListener("input", () => { state.theme[role] = picker.value.toUpperCase(); text.value = state.theme[role]; save(); });
+    text.addEventListener("change", () => {
+      let value = text.value.trim();
+      if (/^[0-9a-fA-F]{6}$/.test(value)) value = "#" + value;
+      if (/^#[0-9a-fA-F]{6}$/.test(value)) { state.theme[role] = value.toUpperCase(); picker.value = value; save(); }
+      text.value = state.theme[role];
+    });
+    root.append(h("div", { class: "swatch" }, h("label", { text: label }),
+      h("div", { class: "pair" }, picker, text), h("small", { text: use })));
+  }
+}
+
+/* ------------------------------------------------------------------- deck */
+function setDeck(deck, keepSelection) {
+  state.deck = deck;
+  if (!keepSelection) state.selected = new Set(deck.slides.map((s) => s.number));
+  $("deckBody").hidden = false;
+  $("deckName").textContent = `${deck.name} (${deck.slides.length} slides)`;
+  $("deckWarnings").replaceChildren(...deck.warnings.map((w) => h("li", { text: w })));
+  $("useSuggested").hidden = false;
+  $("themeSource").textContent = `Suggestion comes from ${deck.theme_source}. Please confirm it against the real brand color.`;
+  renderThumbs();
+  save();
+}
+
+function renderThumbs() {
+  const deck = state.deck;
+  $("thumbs").replaceChildren(...deck.slides.map((slide) => {
+    const picture = slide.image
+      ? h("img", { src: `/api/decks/${deck.id}/slides/${slide.number}.png`, alt: `Slide ${slide.number}`, loading: "lazy" })
+      : h("div", { class: "noimg", text: "no image" });
+    return h("button", {
+      type: "button", class: "thumb" + (state.selected.has(slide.number) ? " on" : ""),
+      "aria-pressed": state.selected.has(slide.number) ? "true" : "false",
+      onclick: () => {
+        if (state.selected.has(slide.number)) state.selected.delete(slide.number); else state.selected.add(slide.number);
+        renderThumbs();
+      },
+    }, picture, h("span", { text: `${slide.number}. ${slide.title || "(no title)"}` }));
+  }));
+  $("pickCount").textContent = `${state.selected.size} of ${deck.slides.length} selected`;
+}
+
+async function refreshDeckList() {
+  const decks = await api("/api/decks");
+  const select = $("deckSelect");
+  select.replaceChildren(h("option", { value: "", text: "a deck uploaded earlier" }),
+    ...decks.map((d) => h("option", { value: d.id, text: `${d.name} (${d.slides} slides)` })));
+}
+
+async function uploadDeck() {
+  const file = $("file").files[0];
+  const status = $("deckStatus");
+  if (!file) { status.textContent = "Choose a PDF or PPTX file first."; status.className = "status error"; return; }
+  status.textContent = "Reading the deck. A PPTX can take up to a minute while PowerPoint exports the images.";
+  status.className = "status";
+  $("upload").disabled = true;
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    const deck = await api("/api/decks", { method: "POST", body });
+    status.textContent = "Deck loaded.";
+    status.className = "status ok";
+    setDeck(deck, false);
+    refreshDeckList();
+  } catch (error) {
+    status.textContent = error.message;
+    status.className = "status error";
+  } finally {
+    $("upload").disabled = false;
+  }
+}
+
+/* -------------------------------------------------------------------- run */
+async function startRun() {
+  const error = $("runError");
+  error.textContent = "";
+  if (!state.deck) { error.textContent = "Upload or reopen a deck first."; return; }
+  if (!state.selected.size) { error.textContent = "Select at least one slide."; return; }
+  const model = currentModel();
+  if (!model) { error.textContent = "Choose or type a model."; return; }
+  try {
+    const run = await api("/api/runs", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        deck_id: state.deck.id, slides: [...state.selected], provider: state.provider, model,
+        theme: state.theme, knobs: knobPayload(), label: $("label").value,
+      }),
+    });
+    showRun(run, true);
+  } catch (e) {
+    error.textContent = e.message;
+  }
+}
+
+function showRun(run, fresh) {
+  if (fresh) {
+    state.variant = {}; state.openCheck = {}; state.rendered = {};
+    $("results").replaceChildren();
+  }
+  state.run = run;
+  renderProgress();
+  renderSummary();
+  renderResults();
+  clearTimeout(state.timer);
+  if (run.status === "running") {
+    state.timer = setTimeout(async () => {
+      try { showRun(await api(`/api/runs/${run.id}`), false); }
+      catch (e) { $("runError").textContent = e.message; }
+    }, 700);
+  } else {
+    refreshHistory();
+  }
+}
+
+function renderProgress() {
+  const run = state.run;
+  const running = run.status === "running";
+  $("run").disabled = running;
+  $("stop").hidden = !running;
+  $("progress").hidden = false;
+  const { done, total, message } = run.progress;
+  $("barFill").style.width = (total ? Math.round(100 * done / total) : 0) + "%";
+  $("progressText").textContent = `${done} of ${total}. ${message}`;
+  $("runError").textContent = run.status === "error" ? run.error : "";
+}
+
+function fmtCost(value) {
+  if (value === null || value === undefined) return "unknown";
+  return "$" + (value < 0.01 ? value.toFixed(5) : value.toFixed(3));
+}
+
+function renderSummary() {
+  const run = state.run;
+  const panel = $("summaryPanel");
+  const s = run.summary || {};
+  if (run.status === "running" || !s.slides) { panel.hidden = true; return; }
+  panel.hidden = false;
+  const stat = (value, label) => h("div", { class: "stat" }, h("b", { text: value }), h("span", { text: label }));
+  const stats = h("div", { class: "stats" },
+    stat(`${s.passed} / ${s.slides}`, run.knobs.output_mode === "lesson" ? "lesson page(s) passed every check" : "slides passed every check"),
+    stat(String(s.calls), `model calls${s.retries ? `, ${s.retries} retried` : ""}`),
+    stat(`${s.input_tokens} / ${s.output_tokens}`, "tokens in / out"),
+    stat(fmtCost(s.cost), "total cost"),
+    stat(fmtCost(s.cost_per_pass), "cost per passed slide"),
+    stat(`${s.model_seconds}s`, `model time (${s.wall_seconds}s in total)`),
+    s.consistency_mean !== null && s.consistency_mean !== undefined
+      ? stat(Math.round(s.consistency_mean * 100) + "%", "text consistency across repeats") : null);
+  const rows = Object.values(s.checks || {}).map((c) => {
+    const total = c.pass + c.fail + c.warn + c.skipped || 1;
+    const seg = (cls, n) => h("div", { class: cls, style: `width:${100 * n / total}%` });
+    const text = [`${c.pass} pass`, c.fail ? `${c.fail} fail` : null, c.warn ? `${c.warn} warning` : null,
+      c.skipped ? `${c.skipped} skipped` : null].filter(Boolean).join(", ");
+    return h("div", { class: "checkrow" }, h("span", { text: c.label }),
+      h("div", { class: "meter" }, seg("p", c.pass), seg("w", c.warn), seg("f", c.fail)), h("span", { text }));
+  });
+  const browser = /^(msedge|chrome|chromium)$/.test(run.browser)
+    ? `Layout measured in ${run.browser}.` : `Layout check skipped: ${run.browser}`;
+  $("summary").replaceChildren(...[
+    h("p", { class: "hint", text: `${run.provider} / ${run.model}, ${MODE_NAMES[run.knobs.output_mode] || run.knobs.output_mode} mode. ${browser}` }),
+    stats, ...rows,
+    run.status !== "done" ? h("p", { class: "status error", text: run.error }) : null,
+  ].filter(Boolean));
+}
+
+function renderResults() {
+  const run = state.run;
+  const bySlide = new Map();
+  for (const result of run.results) {
+    if (!bySlide.has(result.slide)) bySlide.set(result.slide, []);
+    bySlide.get(result.slide).push(result);
+  }
+  const root = $("results");
+  for (const number of [...bySlide.keys()].sort((a, b) => a - b)) {
+    const variants = bySlide.get(number).sort((a, b) => a.repeat - b.repeat);
+    if (!(number in state.variant)) state.variant[number] = variants[0].repeat;
+    const signature = `${variants.length}|${state.variant[number]}|${state.openCheck[number] || ""}|${run.status === "running" ? "r" : "d"}|${state.lessonWidth || 0}`;
+    if (state.rendered[number] === signature) continue;
+    state.rendered[number] = signature;
+    const card = number === 0 ? renderLessonCard(variants) : renderCard(number, variants);
+    const old = root.querySelector(`[data-slide="${number}"]`);
+    if (old) old.replaceWith(card);
+    else {
+      const after = [...root.children].find((el) => Number(el.dataset.slide) > number);
+      if (after) root.insertBefore(card, after); else root.append(card);
+    }
+  }
+}
+
+function scaleFrame(frame, iframe) {
+  const apply = () => { iframe.style.transform = `scale(${frame.clientWidth / 1280})`; };
+  new ResizeObserver(apply).observe(frame);
+  apply();
+}
+
+function renderCard(number, variants) {
+  const run = state.run;
+  const result = variants.find((v) => v.repeat === state.variant[number]) || variants[0];
+  const slide = state.deck && state.deck.id === run.deck_id ? state.deck.slides.find((s) => s.number === number) : null;
+  const rerender = () => { delete state.rendered[number]; renderResults(); };
+
+  const header = h("header", {},
+    h("h3", { text: `Slide ${number}${slide && slide.title ? ": " + slide.title : ""}` }),
+    h("div", { class: "row", style: "margin:0" },
+      variants.length > 1 ? h("span", { class: "variants" }, "Repeat ", variants.map((v) =>
+        h("button", { type: "button", class: "ghost" + (v.repeat === result.repeat ? " on" : ""), text: String(v.repeat),
+          title: `Repeat ${v.repeat}: ${v.status}`,
+          onclick: () => { state.variant[number] = v.repeat; state.openCheck[number] = ""; rerender(); } }))) : null,
+      run.summary && run.summary.consistency && run.summary.consistency[number] !== undefined
+        ? h("span", { class: "hint", text: `consistency ${Math.round(run.summary.consistency[number] * 100)}%` }) : null,
+      h("span", { class: "badge " + result.status,
+        text: result.status === "pass" ? "Passed" : result.status === "fail" ? "Failed checks" : "Model call failed" })));
+
+  const original = h("div", { class: "frame" });
+  if (slide && slide.image) original.append(h("img", { src: `/api/decks/${run.deck_id}/slides/${number}.png`, alt: `Original slide ${number}` }));
+  else original.append(h("div", { class: "empty", text: "No image of the original slide" }));
+
+  const generated = h("div", { class: "frame" });
+  const base = `/api/runs/${run.id}/slides/${number}/${result.repeat}`;
+  if (result.has_html) {
+    const iframe = h("iframe", { src: base + "/html", title: `Generated slide ${number}`, sandbox: "allow-scripts", loading: "lazy" });
+    generated.append(iframe);
+    scaleFrame(generated, iframe);
+  } else {
+    generated.append(h("div", { class: "empty", text: result.error || "No slide could be built from the model reply." }));
+  }
+
+  return h("section", { class: "card", dataset: { slide: String(number) } }, header,
+    h("div", { class: "panes" },
+      h("div", { class: "pane" }, h("h4", { text: "Original" }), original),
+      h("div", { class: "pane" }, h("h4", { text: "Generated" }), generated)),
+    cardBody(number, result, base, rerender));
+}
+
+/* Checks, steps and raw replies. Shared by slide cards and the lesson card. */
+function cardBody(number, result, base, rerender) {
+  const body = h("div", { class: "cardbody" });
+  const chips = h("div", { class: "chips" });
+  const open = state.openCheck[number] || (result.checks.find((c) => c.status === "fail") || {}).name || "";
+  for (const check of result.checks) {
+    chips.append(h("button", {
+      type: "button", class: `chip ${check.status}` + (check.name === open ? " open" : ""),
+      text: `${check.label}: ${check.status}`, "aria-expanded": check.name === open ? "true" : "false",
+      onclick: () => { state.openCheck[number] = check.name === open ? "none" : check.name; rerender(); },
+    }));
+  }
+  body.append(chips);
+  const shown = result.checks.find((c) => c.name === open);
+  if (shown) {
+    body.append(h("div", { class: "findings" }, h("b", { text: shown.summary }),
+      shown.findings.length ? h("ul", {}, shown.findings.map((f) => h("li", { text: f.detail }))) : null));
+  }
+  if (result.attempts.length) {
+    const steps = result.attempts.map((a) => {
+      const name = a.kind === "generate" ? "first attempt" : a.kind === "auto_fit" ? "automatic fit"
+        : a.kind === "auto_nest" ? "automatic bullet structure" : "repair";
+      const fails = Object.values(a.checks).filter((v) => v === "fail").length;
+      const cost = a.kind === "auto_fit" || a.kind === "auto_nest" ? "no model call" : `${a.input_tokens} in, ${a.output_tokens} out, ${a.latency}s`;
+      return `${name} (${fails} failing, ${cost}${a.note ? ", " + a.note : ""})`;
+    });
+    body.append(h("div", { class: "attempts" }, h("b", { text: "Steps: " }), steps.join("  then  ")));
+  }
+  const sent = result.attempts.find((a) => a.kind === "generate");
+  body.append(h("details", { class: "more" }, h("summary", { text: "Model reply, slide spec and request settings" }),
+    result.has_html ? h("p", {}, h("a", { href: base + "/html", target: "_blank", rel: "noopener", text: "Open the generated slide in a new tab" }),
+      result.has_screenshot ? [" . ", h("a", { href: base + "/png", target: "_blank", rel: "noopener", text: "Screenshot used by the checks" })] : null) : null,
+    h("b", { text: "Settings actually sent to the provider" }), h("pre", { text: JSON.stringify(sent ? sent.sent : {}, null, 1) }),
+    result.spec ? [h("b", { text: "Slide spec (what the model chose)" }), h("pre", { text: JSON.stringify(result.spec, null, 1) })] : null,
+    h("b", { text: "Raw model reply" }), h("pre", { text: result.raw || "(empty)" }),
+    result.attempts.filter((a) => a.raw && a.raw !== result.raw).flatMap((a) => [
+      h("b", { text: `Earlier reply that was replaced (${a.kind === "generate" ? "first attempt" : "repair"})` }),
+      h("pre", { text: a.raw })])));
+
+  return body;
+}
+
+/* Lesson mode: one page built from several slides, previewed at phone, tablet or full width. */
+function renderLessonCard(variants) {
+  const number = 0;
+  const run = state.run;
+  const result = variants.find((v) => v.repeat === state.variant[number]) || variants[0];
+  const rerender = () => { delete state.rendered[number]; renderResults(); };
+  const base = `/api/runs/${run.id}/slides/0/${result.repeat}`;
+  const sameDeck = state.deck && state.deck.id === run.deck_id;
+
+  const header = h("header", {},
+    h("h3", { text: `Lesson page from slide${run.slides.length > 1 ? "s" : ""} ${run.slides.join(", ")}` }),
+    h("div", { class: "row", style: "margin:0" },
+      variants.length > 1 ? h("span", { class: "variants" }, "Repeat ", variants.map((v) =>
+        h("button", { type: "button", class: "ghost" + (v.repeat === result.repeat ? " on" : ""), text: String(v.repeat),
+          title: `Repeat ${v.repeat}: ${v.status}`,
+          onclick: () => { state.variant[number] = v.repeat; state.openCheck[number] = ""; rerender(); } }))) : null,
+      h("span", { class: "badge " + result.status,
+        text: result.status === "pass" ? "Passed" : result.status === "fail" ? "Failed checks" : "Model call failed" })));
+
+  const strip = h("div", { class: "strip" }, run.slides.map((n) => {
+    const slide = sameDeck ? state.deck.slides.find((x) => x.number === n) : null;
+    return slide && slide.image
+      ? h("img", { src: `/api/decks/${run.deck_id}/slides/${n}.png`, alt: `Original slide ${n}`, title: `Original slide ${n}`, loading: "lazy" })
+      : h("span", { class: "hint", text: `slide ${n}` });
+  }));
+
+  const view = h("div", { class: "lessonview" });
+  if (result.has_html) {
+    const width = state.lessonWidth || 0;
+    view.append(h("div", { class: "row wrap" }, h("span", { class: "hint", text: "Preview as" }),
+      LESSON_WIDTHS.map(([label, w]) => h("button", {
+        type: "button", class: "ghost" + (w === width ? " on" : ""), text: w ? `${label} (${w} px)` : label,
+        onclick: () => { state.lessonWidth = w; rerender(); } })),
+      h("a", { href: base + "/html", target: "_blank", rel: "noopener", text: "Open in a new tab" })));
+    view.append(h("iframe", { class: "lessonframe", src: base + "/html", title: "Generated lesson page",
+      sandbox: "allow-scripts", style: width ? `width:${width}px` : "" }));
+  } else {
+    view.append(h("p", { class: "status error", text: result.error || "No page could be built from the model reply." }));
+  }
+
+  const sections = (result.spec && result.spec.sections) || [];
+  const plan = sections.length ? h("div", { class: "plan" },
+    h("h4", { text: "What the model chose, and why" }),
+    h("div", { class: "tablewrap" }, h("table", {},
+      h("tr", {}, ["", "Component", "Heading", "From slides", "Reason given by the model"].map((t) => h("th", { text: t }))),
+      sections.map((section, index) => h("tr", {},
+        h("td", { class: "num", text: String(index + 1) }),
+        h("td", {}, h("span", { class: "badge skipped", text: section.component.replace("_", " ") })),
+        h("td", { text: section.heading || "(continues the section above)" }),
+        h("td", { text: (section.source_slides || []).join(", ") }),
+        h("td", { class: "wraptext", text: section.reason || "" })))))) : null;
+
+  return h("section", { class: "card", dataset: { slide: "0" } }, header,
+    h("div", { class: "pane", style: "padding:12px 14px 0" }, h("h4", { text: "Original slides" }), strip),
+    view, plan, cardBody(number, result, base, rerender));
+}
+
+/* ---------------------------------------------------------------- history */
+async function refreshHistory() {
+  const runs = await api("/api/runs");
+  const table = $("history");
+  const head = ["When", "Note", "Model", "Mode", "Temp", "Passed", "Colors", "Added", "Lost", "Struct.", "Layout", "Consist.", "Cost", ""];
+  const fails = (run, name) => {
+    const c = ((run.summary || {}).checks || {})[name];
+    return c ? String(c.fail) : "";
+  };
+  table.replaceChildren(h("tr", {}, head.map((t) => h("th", { text: t }))), ...runs.slice(0, 60).map((run) => {
+    const s = run.summary || {};
+    return h("tr", { class: state.run && state.run.id === run.id ? "current" : "" },
+      h("td", { text: run.created.replace("T", " ") }),
+      h("td", { text: run.label || "" }),
+      h("td", { text: run.model, title: run.provider }),
+      h("td", { text: MODE_NAMES[run.knobs.output_mode] || run.knobs.output_mode }),
+      h("td", { class: "num", text: run.knobs.temperature === null ? "off" : String(run.knobs.temperature) }),
+      h("td", { class: "num", text: s.slides ? `${s.passed} / ${s.slides}` : run.status }),
+      h("td", { class: "num", text: fails(run, "colors") }), h("td", { class: "num", text: fails(run, "added_text") }),
+      h("td", { class: "num", text: fails(run, "lost_text") }), h("td", { class: "num", text: fails(run, "structure") }),
+      h("td", { class: "num", text: fails(run, "layout") }),
+      h("td", { class: "num", text: s.consistency_mean !== null && s.consistency_mean !== undefined ? Math.round(s.consistency_mean * 100) + "%" : "" }),
+      h("td", { class: "num", text: s.slides ? fmtCost(s.cost) : "" }),
+      h("td", {},
+        h("button", { type: "button", class: "ghost", text: "Open", onclick: () => openRun(run.id) }), " ",
+        h("button", { type: "button", class: "ghost", text: "Use these settings", onclick: () => useSettings(run) })));
+  }));
+  if (!runs.length) table.append(h("tr", {}, h("td", { colSpan: head.length, text: "No runs yet." })));
+}
+
+async function openRun(id) {
+  try {
+    const run = await api(`/api/runs/${id}`);
+    if (!state.deck || state.deck.id !== run.deck_id) {
+      try { setDeck(await api(`/api/decks/${run.deck_id}`), false); } catch (_) { /* deck was removed */ }
+    }
+    showRun(run, true);
+    $("summaryPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { $("runError").textContent = e.message; }
+}
+
+function useSettings(run) {
+  applyKnobs(run.knobs);
+  state.theme = { ...run.theme };
+  state.provider = run.provider;
+  state.model = run.model;
+  renderProviders();
+  renderKnobs();
+  renderTheme();
+  save();
+  $("side").scrollTop = 0;
+}
+
+/* ------------------------------------------------------------------- init */
+async function init() {
+  state.config = await api("/api/config");
+  resetKnobs();
+  const saved = restore();
+  if (saved) {
+    for (const knob of state.config.knobs) {
+      if (saved.values && knob.key in saved.values) state.values[knob.key] = saved.values[knob.key];
+      if (knob.optional && saved.enabled && knob.key in saved.enabled) state.enabled[knob.key] = saved.enabled[knob.key];
+    }
+    if (saved.theme) state.theme = { ...state.theme, ...saved.theme };
+    if (saved.provider) state.provider = saved.provider;
+    if (saved.model) state.model = saved.model;
+  }
+  renderProviders();
+  renderKnobs();
+  renderTheme();
+
+  $("provider").addEventListener("change", (e) => { state.provider = e.target.value; state.model = ""; $("modelCustom").value = ""; renderProviders(); save(); });
+  $("modelSelect").addEventListener("change", () => { $("modelCustom").value = ""; updateModelHint(); save(); });
+  $("modelCustom").addEventListener("input", () => { updateModelHint(); save(); });
+  $("fetchModels").addEventListener("click", async () => {
+    const hint = $("modelHint");
+    hint.textContent = "Asking the provider for its model list.";
+    try {
+      const data = await api(`/api/providers/${state.provider}/models`);
+      renderProviders(data.models);
+      hint.textContent = `${data.models.length} models listed by the provider.`;
+    } catch (e) { hint.textContent = e.message; }
+  });
+  $("reloadProviders").addEventListener("click", async () => {
+    state.config.providers = (await api("/api/config")).providers;
+    renderProviders();
+  });
+  $("resetKnobs").addEventListener("click", () => { resetKnobs(); save(); renderKnobs(); });
+  $("upload").addEventListener("click", uploadDeck);
+  $("deckSelect").addEventListener("change", async (e) => {
+    if (!e.target.value) return;
+    try { setDeck(await api(`/api/decks/${e.target.value}`), false); $("deckStatus").textContent = ""; }
+    catch (err) { $("deckStatus").textContent = err.message; $("deckStatus").className = "status error"; }
+  });
+  document.querySelectorAll("[data-pick]").forEach((button) => button.addEventListener("click", () => {
+    if (!state.deck) return;
+    const all = state.deck.slides.map((s) => s.number);
+    const pick = button.dataset.pick;
+    state.selected = new Set(pick === "all" ? all : pick === "first" ? all.slice(0, 3) : []);
+    renderThumbs();
+  }));
+  $("useSuggested").addEventListener("click", () => {
+    if (!state.deck) return;
+    state.theme = { ...state.deck.suggested_theme };
+    renderTheme();
+    save();
+  });
+  $("run").addEventListener("click", startRun);
+  $("stop").addEventListener("click", () => { if (state.run) api(`/api/runs/${state.run.id}/cancel`, { method: "POST" }); });
+
+  await refreshDeckList();
+  if (saved && saved.deckId) {
+    try { setDeck(await api(`/api/decks/${saved.deckId}`), false); } catch (_) { /* deck no longer exists */ }
+  }
+  await refreshHistory();
+}
+
+init().catch((error) => { $("runError").textContent = "The lab could not start: " + error.message; });

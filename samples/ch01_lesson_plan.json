@@ -1,0 +1,35 @@
+{
+ "title": "Introduction to Cybersecurity",
+ "subtitle": "Chapter 1",
+ "sections": [
+  {"component": "reveal", "heading": "The mindset", "source_slides": [1],
+   "reason": "Each line is a 'not this, but that' pair, so the reader can predict the second half before seeing it.",
+   "text": "The art of war teaches us to rely:",
+   "items": [
+    {"text": "not on the likelihood of the enemy's not coming,", "detail": "but on our own readiness to receive him;"},
+    {"text": "not on the chance of his not attacking,", "detail": "but rather on the fact that we have made our position unassailable."}
+   ],
+   "attribution": "The Art of War, Sun Tzu"},
+  {"component": "callout", "heading": "What is cybersecurity?", "source_slides": [2],
+   "reason": "This is the core definition of the chapter, so it stands alone.",
+   "text": "Cybersecurity is the protection of information that is stored, transmitted, and processed in a networked system of:"},
+  {"component": "cards", "heading": "", "source_slides": [2],
+   "reason": "The parts of the networked system are parallel items of the same kind.",
+   "items": [
+    {"title": "computers", "text": "other digital devices"},
+    {"title": "network devices", "text": "and transmission lines"},
+    {"title": "the Internet", "text": "including the Internet"}
+   ]},
+  {"component": "cards", "heading": "What protection encompasses", "source_slides": [2],
+   "reason": "Five parallel security goals, each a single term.",
+   "text": "Protection encompasses",
+   "items": [{"title": "confidentiality"}, {"title": "integrity"}, {"title": "availability"}, {"title": "authenticity"}, {"title": "accountability"}]},
+  {"component": "compare", "heading": "Methods of protection", "source_slides": [2],
+   "reason": "The slide contrasts two kinds of methods, organizational and technical.",
+   "text": "Methods of protection include",
+   "groups": [
+    {"label": "Organizational", "items": ["organizational policies", "procedures"]},
+    {"label": "Technical means", "items": ["as well as technical means such as encryption", "secure communications protocols"]}
+   ]}
+ ]
+}

@@ -1,0 +1,424 @@
+"""Read a PDF or PPTX deck into SlideIR objects plus one image per slide.
+
+This step is fully deterministic. No model is involved.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import zipfile
+from collections import Counter
+from pathlib import Path
+
+import pymupdf
+
+from . import config
+from .schemas import Deck, Paragraph, SlideElement, SlideIR, Theme
+
+RENDER_WIDTH = 1600
+_SOFFICE_PATHS = [
+    r"C:\Program Files\LibreOffice\program\soffice.exe",
+    r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+]
+
+# Opens the file read only in PowerPoint and saves a PDF copy (format 32).
+# PowerPoint is only closed if it had nothing else open, so a deck the user
+# is working on is never touched.
+_POWERPOINT_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$app = New-Object -ComObject PowerPoint.Application
+$before = $app.Presentations.Count
+$deck = $app.Presentations.Open($env:SLIDESHIFT_IN, $true, $false, $false)
+$deck.SaveAs($env:SLIDESHIFT_OUT, 32)
+$deck.Close()
+if ($before -eq 0 -and $app.Presentations.Count -eq 0) { $app.Quit() }
+"""
+
+
+def _clean(text: str) -> str:
+    return re.sub(r"[ \t]+", " ", text).strip()
+
+
+# --------------------------------------------------------------------- PDF
+# A PDF stores a slide as loose lines of text. The functions below rebuild the
+# paragraphs: they drop the bullet marks, join wrapped lines and work out which
+# bullets are sub-bullets from how far each one is indented.
+_BULLET_CHARS = "•◦▪▫■□●○‣⁃∙·▸►➢➤❖✓✔–-*"
+_BULLET_PREFIX = re.compile(r"^[" + re.escape(_BULLET_CHARS) + r"]\s+(?=\S)")
+_SYMBOL_FONTS = ("wingdings", "webdings", "symbol", "dingbat")
+
+
+def _is_marker(span: dict, following: dict | None) -> bool:
+    """True when a span holds nothing but a bullet mark."""
+    text = span["text"].strip()
+    if len(text) != 1:
+        return False
+    if text in _BULLET_CHARS or 0xE000 <= ord(text) <= 0xF8FF:
+        return True
+    font = span.get("font", "").lower()
+    if any(name in font for name in _SYMBOL_FONTS):
+        return True
+    # PowerPoint draws its hollow second level bullet as the letter "o" in another font.
+    return text == "o" and following is not None and following.get("font") != span.get("font")
+
+
+def _pdf_rows(page: pymupdf.Page) -> list[dict]:
+    """One entry per visual line of text, in the order the PDF stores them."""
+    lines: list[dict] = []
+    for block in page.get_text("dict").get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            spans = [span for span in line.get("spans", []) if span.get("text")]
+            if not any(span["text"].strip() for span in spans):
+                continue
+            x0, y0, x1, _ = line["bbox"]
+            last = lines[-1] if lines else None
+            if last and abs(y0 - last["y0"]) < 2 and x0 >= last["x1"] - 1:
+                # Justified text arrives as several pieces of the same line.
+                last["spans"] += [{"text": " "}] + spans
+                last["x1"] = x1
+            else:
+                lines.append({"spans": spans, "y0": y0, "x1": x1})
+
+    rows = []
+    for line in lines:
+        spans = line["spans"]
+        visible = [span for span in spans if span["text"].strip()]
+        first = visible[0]
+        following = visible[1] if len(visible) > 1 else None
+        bullet = _is_marker(first, following)
+        if bullet and following is None:
+            continue  # a bullet mark with no text after it
+        start = following if bullet else first
+        body = spans[spans.index(first) + 1:] if bullet else spans
+        text = _clean("".join(span["text"] for span in body))
+        if not bullet and _BULLET_PREFIX.match(text):
+            bullet, text = True, _BULLET_PREFIX.sub("", text)
+        word = start["text"].strip()
+        first_word = (start["bbox"][2] - start["bbox"][0]) * len(word.split()[0]) / len(word)
+        rows.append({
+            "text": text, "bullet": bullet, "x": first["bbox"][0], "text_x": start["bbox"][0],
+            "size": max(span["size"] for span in visible), "y": line["y0"], "x1": line["x1"],
+            "first_word": first_word,
+        })
+    return rows
+
+
+def _pdf_paragraphs(rows: list[dict], page_width: float) -> list[dict]:
+    paragraphs: list[dict] = []
+    for row in rows:
+        previous = paragraphs[-1] if paragraphs else None
+        if previous and not row["bullet"]:
+            size = previous["size"]
+            # The right edge of the text column this paragraph sits in.
+            edge = max(other["x1"] for other in rows if abs(other["text_x"] - previous["text_x"]) <= 90)
+            wrapped = (abs(row["text_x"] - previous["text_x"]) <= 0.25 * size
+                       and abs(row["size"] - size) <= 1
+                       and 0 < row["y"] - previous["bottom"] <= 1.6 * size
+                       and previous["x1"] + row["first_word"] > edge - 2)
+            if wrapped:
+                previous["text"] += " " + row["text"]
+                previous["bottom"], previous["x1"] = row["y"], row["x1"]
+                continue
+        paragraphs.append({**row, "top": row["y"], "bottom": row["y"], "level": 0})
+
+    # Indentation gives the level. A jump of a fifth of the page is a new column, not a deeper level.
+    indents: list[float] = []
+    for paragraph in paragraphs:
+        if not paragraph["bullet"]:
+            continue
+        x = paragraph["x"]
+        while indents and indents[-1] > x + 4:
+            indents.pop()
+        if indents and x > indents[-1] + 0.2 * page_width:
+            indents = []
+        if not indents or x > indents[-1] + 4:
+            indents.append(x)
+        paragraph["level"] = len(indents) - 1
+    return paragraphs
+
+
+def _pdf_slide(page: pymupdf.Page, number: int) -> SlideIR:
+    paragraphs = _pdf_paragraphs(_pdf_rows(page), page.rect.width)
+
+    # The title is the topmost paragraph in the biggest font, plus the lines right under it in that font.
+    title: list[int] = []
+    plain = [i for i, paragraph in enumerate(paragraphs) if not paragraph["bullet"]]
+    if plain:
+        top_size = max(paragraph["size"] for paragraph in paragraphs)
+        candidates = [i for i in plain if paragraphs[i]["size"] >= top_size - 0.5]
+        if candidates:
+            title = [min(candidates, key=lambda i: paragraphs[i]["top"])]
+            for i in range(title[0] + 1, len(paragraphs)):
+                last, current = paragraphs[title[-1]], paragraphs[i]
+                if (current["bullet"] or abs(current["size"] - last["size"]) > 0.5
+                        or not 0 < current["top"] - last["bottom"] <= 1.6 * last["size"]):
+                    break
+                title.append(i)
+            if sum(len(paragraphs[i]["text"]) for i in title) > 160:
+                title = []
+    title_text = " ".join(paragraphs[i]["text"] for i in title)
+
+    # Paragraphs that sit together form one element. A big gap or a new column starts the next one.
+    groups: list[list[dict]] = []
+    previous = None
+    for index, paragraph in enumerate(paragraphs):
+        if index in title:
+            previous = None
+            continue
+        if (previous is None or paragraph["top"] < previous["top"]
+                or paragraph["top"] - previous["bottom"] > 2.2 * previous["size"]):
+            groups.append([])
+        groups[-1].append(paragraph)
+        previous = paragraph
+
+    elements = []
+    if title_text:
+        elements.append(SlideElement(id=f"s{number}e1", kind="title", text=title_text,
+                                     paragraphs=[Paragraph(text=title_text)]))
+    for group in groups:
+        elements.append(SlideElement(
+            id=f"s{number}e{len(elements) + 1}", kind="text",
+            text="\n".join(paragraph["text"] for paragraph in group),
+            paragraphs=[Paragraph(text=p["text"], level=p["level"], bullet=p["bullet"]) for p in group]))
+    return SlideIR(number=number, title=title_text, elements=elements,
+                   pictures=len(page.get_images(full=True)))
+
+
+def _render_pdf_pages(pdf_path: Path, out_dir: Path) -> list[str]:
+    names = []
+    with pymupdf.open(pdf_path) as doc:
+        for index, page in enumerate(doc):
+            zoom = RENDER_WIDTH / max(page.rect.width, 1)
+            pixmap = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+            name = f"slide_{index + 1}.png"
+            pixmap.save(out_dir / name)
+            names.append(name)
+    return names
+
+
+# -------------------------------------------------------------------- PPTX
+def _pptx_bullet(shape, paragraph) -> bool:
+    """Best guess at whether a paragraph is shown with a bullet."""
+    from pptx.enum.shapes import PP_PLACEHOLDER
+    from pptx.oxml.ns import qn
+
+    properties = paragraph._p.pPr
+    if properties is not None:
+        if properties.find(qn("a:buNone")) is not None:
+            return False
+        if any(properties.find(qn(tag)) is not None for tag in ("a:buChar", "a:buAutoNum", "a:buBlip")):
+            return True
+    if paragraph.level > 0:
+        return True
+    # Body placeholders are bulleted by the slide layout unless the paragraph says otherwise.
+    return shape.is_placeholder and shape.placeholder_format.type in (PP_PLACEHOLDER.BODY, PP_PLACEHOLDER.OBJECT)
+
+
+def _pptx_slides(path: Path) -> list[SlideIR]:
+    from pptx import Presentation
+
+    slides = []
+    for number, slide in enumerate(Presentation(str(path)).slides, start=1):
+        elements: list[SlideElement] = []
+        title_shape = slide.shapes.title
+        title = _clean(title_shape.text_frame.text) if title_shape is not None and title_shape.has_text_frame else ""
+        pictures = 0
+
+        def walk(shapes):
+            nonlocal pictures
+            for shape in shapes:
+                if shape.shape_type == 6:  # group
+                    walk(shape.shapes)
+                    continue
+                if shape.shape_type == 13:  # picture
+                    pictures += 1
+                if getattr(shape, "has_table", False) and shape.has_table:
+                    rows = [" | ".join(_clean(cell.text) for cell in row.cells) for row in shape.table.rows]
+                    elements.append(SlideElement(id=f"s{number}e{len(elements) + 1}", kind="table",
+                                                 text="\n".join(rows)))
+                    continue
+                if not getattr(shape, "has_text_frame", False) or not shape.has_text_frame:
+                    continue
+                is_title = title_shape is not None and shape.shape_id == title_shape.shape_id
+                paragraphs = []
+                for p in shape.text_frame.paragraphs:
+                    line = _clean(p.text.replace("\v", " "))
+                    if line:
+                        paragraphs.append(Paragraph(text=line, level=p.level,
+                                                    bullet=not is_title and _pptx_bullet(shape, p)))
+                if not paragraphs:
+                    continue
+                elements.append(SlideElement(id=f"s{number}e{len(elements) + 1}",
+                                             kind="title" if is_title else "text",
+                                             text="\n".join(paragraph.text for paragraph in paragraphs),
+                                             paragraphs=paragraphs))
+
+        walk(slide.shapes)
+        notes = ""
+        if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
+            notes = _clean(slide.notes_slide.notes_text_frame.text)
+        slides.append(SlideIR(number=number, title=title, elements=elements, notes=notes, pictures=pictures))
+    return slides
+
+
+def _pptx_to_pdf(pptx_path: Path, pdf_path: Path) -> str:
+    """Convert with LibreOffice or PowerPoint. Returns '' on success or a reason."""
+    soffice = shutil.which("soffice") or next((p for p in _SOFFICE_PATHS if Path(p).exists()), None)
+    if soffice:
+        try:
+            subprocess.run([soffice, "--headless", "--convert-to", "pdf", "--outdir",
+                            str(pdf_path.parent), str(pptx_path)],
+                           check=True, capture_output=True, timeout=180)
+            produced = pdf_path.parent / (pptx_path.stem + ".pdf")
+            if produced.exists():
+                if produced != pdf_path:
+                    produced.replace(pdf_path)
+                return ""
+        except (subprocess.SubprocessError, OSError):
+            pass
+    powershell = shutil.which("powershell")
+    if powershell:
+        try:
+            # Paths travel as environment variables so spaces and quotes can not break the command.
+            env = dict(os.environ, SLIDESHIFT_IN=str(pptx_path), SLIDESHIFT_OUT=str(pdf_path))
+            result = subprocess.run(
+                [powershell, "-NoProfile", "-NonInteractive", "-Command", _POWERPOINT_SCRIPT],
+                capture_output=True, text=True, timeout=180, env=env)
+            if pdf_path.exists():
+                return ""
+            return "PowerPoint could not export the deck: " + (result.stderr or "").strip()[:200]
+        except (subprocess.SubprocessError, OSError) as error:
+            return f"PowerPoint could not export the deck: {error}"
+    return "Neither LibreOffice nor PowerPoint was found"
+
+
+def _pptx_theme_colors(path: Path) -> Theme | None:
+    """Read the color scheme stored inside the PPTX file."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = sorted(name for name in archive.namelist()
+                           if name.startswith("ppt/theme/theme") and name.endswith(".xml"))
+            if not names:
+                return None
+            xml = archive.read(names[0]).decode("utf-8", errors="ignore")
+    except (zipfile.BadZipFile, OSError):
+        return None
+    scheme: dict[str, str] = {}
+    for slot in ("dk1", "lt1", "accent1", "accent2"):
+        match = re.search(rf"<a:{slot}>.*?(?:srgbClr val|lastClr)=\"([0-9A-Fa-f]{{6}})\"", xml, re.DOTALL)
+        if match:
+            scheme[slot] = "#" + match.group(1).upper()
+    if len(scheme) < 4:
+        return None
+    return Theme(primary=scheme["accent1"], accent=scheme["accent2"],
+                 background=scheme["lt1"], text=scheme["dk1"])
+
+
+# ------------------------------------------------------------ theme guess
+def _luminance(rgb: tuple[int, int, int]) -> float:
+    return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255
+
+
+def _saturation(rgb: tuple[int, int, int]) -> float:
+    high, low = max(rgb), min(rgb)
+    return 0 if high == 0 else (high - low) / high
+
+
+def _hex(rgb: tuple[int, int, int]) -> str:
+    return "#{:02X}{:02X}{:02X}".format(*rgb)
+
+
+def suggest_theme_from_images(image_paths: list[Path]) -> Theme | None:
+    """Pick background, text, primary and accent from the most used exact colors."""
+    counts: Counter = Counter()
+    for path in image_paths[:40]:
+        try:
+            pixmap = pymupdf.Pixmap(str(path))
+            if pixmap.alpha:
+                pixmap = pymupdf.Pixmap(pixmap, 0)
+            if pixmap.n != 3:
+                pixmap = pymupdf.Pixmap(pymupdf.csRGB, pixmap)
+            step = max(1, pixmap.width // 200)
+            samples, width, height, stride = pixmap.samples, pixmap.width, pixmap.height, pixmap.stride
+            for y in range(0, height, step):
+                row = y * stride
+                for x in range(0, width, step):
+                    i = row + x * 3
+                    counts[(samples[i], samples[i + 1], samples[i + 2])] += 1
+        except Exception:  # noqa: BLE001 - a bad image only weakens the guess
+            continue
+    if not counts:
+        return None
+    common = [color for color, _ in counts.most_common(4000)]
+    background = common[0]
+    bg_lum = _luminance(background)
+
+    def far(a, b, gap=40):
+        return max(abs(a[i] - b[i]) for i in range(3)) >= gap
+
+    text = next((c for c in common if abs(_luminance(c) - bg_lum) > 0.5 and _saturation(c) < 0.35), None)
+    if text is None:
+        text = (26, 26, 26) if bg_lum > 0.5 else (255, 255, 255)
+    vivid = [c for c in common if _saturation(c) > 0.4 and far(c, background) and 0.08 < _luminance(c) < 0.92]
+    primary = vivid[0] if vivid else text
+    accent = next((c for c in vivid[1:] if far(c, primary, 60)), primary)
+    return Theme(primary=_hex(primary), accent=_hex(accent), background=_hex(background), text=_hex(text))
+
+
+# ------------------------------------------------------------------- entry
+def ingest(source: Path, deck_id: str, original_name: str) -> Deck:
+    """Parse `source` (already saved inside the deck folder) into a Deck."""
+    deck_dir = source.parent
+    kind = "pptx" if source.suffix.lower() == ".pptx" else "pdf"
+    warnings: list[str] = []
+    theme_source = ""
+    theme: Theme | None = None
+
+    if kind == "pdf":
+        with pymupdf.open(source) as doc:
+            if doc.page_count > config.MAX_SLIDES:
+                raise ValueError(f"This deck has {doc.page_count} pages. The lab accepts up to {config.MAX_SLIDES}.")
+            slides = [_pdf_slide(page, index + 1) for index, page in enumerate(doc)]
+        images = _render_pdf_pages(source, deck_dir)
+    else:
+        slides = _pptx_slides(source)
+        if len(slides) > config.MAX_SLIDES:
+            raise ValueError(f"This deck has {len(slides)} slides. The lab accepts up to {config.MAX_SLIDES}.")
+        pdf_copy = deck_dir / "converted.pdf"
+        problem = _pptx_to_pdf(source, pdf_copy)
+        if problem:
+            images = []
+            warnings.append(f"No slide images: {problem}. Text was still read. "
+                            "Export the deck to PDF in PowerPoint and upload that to get images.")
+        else:
+            images = _render_pdf_pages(pdf_copy, deck_dir)
+
+    for slide, image in zip(slides, images):
+        slide.image = image
+    if images and len(images) != len(slides):
+        warnings.append(f"The deck has {len(slides)} slides but {len(images)} images were produced "
+                        "(hidden slides are a common cause).")
+
+    empty = [slide.number for slide in slides if not slide.elements]
+    if empty:
+        shown = ", ".join(map(str, empty[:12])) + (" ..." if len(empty) > 12 else "")
+        warnings.append(f"No text could be read from slide(s) {shown}. They are probably scanned images. "
+                        "Use the 'image' or 'both' slide input with a vision model for those.")
+
+    if theme is None and images:
+        theme = suggest_theme_from_images([deck_dir / name for name in images])
+        if theme:
+            theme_source = "the most used colors in the slide images"
+    if theme is None and kind == "pptx":
+        # The stored scheme is often the Office default, so it is only a fallback.
+        theme = _pptx_theme_colors(source)
+        if theme:
+            theme_source = "the color scheme stored in the PPTX file"
+
+    return Deck(id=deck_id, name=original_name, kind=kind, slides=slides,
+                suggested_theme=theme or Theme(), theme_source=theme_source or "defaults",
+                warnings=warnings)

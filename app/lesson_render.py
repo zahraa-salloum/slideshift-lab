@@ -1,0 +1,316 @@
+"""Lesson page renderer: one responsive, self contained HTML page from a LessonPlan.
+
+The model chose the components. Everything visual is decided here, once:
+colors come only from the four theme colors (solid, or as a see through tint
+of one of them), spacing and type are fixed, and each component is built so
+that hidden parts can never be clipped when they open.
+
+Text is tagged with data-role so the checks know where it came from:
+"heading" and "ai" are model written, "ui" is ours, anything else must be
+slide text. While <html> has the class "checking", every hidden part is laid
+out in full, which lets the layout check measure all content at each width.
+"""
+from __future__ import annotations
+
+from html import escape
+from typing import Callable
+
+from .schemas import Theme
+
+AI_TAG = '<span class="tag" data-role="ui">AI added</span>'
+AI_ROLE = ' data-role="ai"'
+
+CSS = """
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--background);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:17px;line-height:1.6;
+  overflow-wrap:anywhere}
+.wrap{max-width:920px;margin:0 auto;padding:20px 16px 72px}
+h1,h2,h3,p,ul,ol,blockquote,figure{margin:0}
+ul,ol{padding:0;list-style:none}
+button{font:inherit;color:inherit;text-align:left;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.hero{background:var(--primary);color:var(--background);border-radius:20px;padding:clamp(28px,6vw,56px) clamp(20px,5vw,44px)}
+.hero h1{font-size:clamp(1.7rem,5.2vw,2.7rem);line-height:1.15}
+.hero .rule{width:88px;height:6px;border-radius:3px;background:var(--accent);margin:18px 0 0}
+.hero p{margin-top:16px;font-size:1.08rem}
+
+.sec{margin-top:40px}
+.sec>h2{display:flex;align-items:center;gap:12px;font-size:1.35rem;line-height:1.25;color:var(--primary);margin-bottom:14px}
+.sec>h2 .n{flex:none;display:inline-grid;place-items:center;width:32px;height:32px;border-radius:9px;
+  background:var(--accent);color:var(--text);font-size:1rem}
+.lead{margin-bottom:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3.5vw,24px)}
+.card p+p{margin-top:10px}
+.hint{font-size:14px;color:var(--muted);margin-top:10px}
+.credit{margin-top:10px;text-align:right;color:var(--muted);font-weight:600}
+.note{margin-top:14px;padding:12px 14px;border-left:4px solid var(--accent);background:var(--accent-soft);
+  border-radius:0 10px 10px 0;font-size:.96rem}
+.tag{display:inline-block;font-size:14px;line-height:1.3;padding:1px 9px;border-radius:99px;
+  border:1px solid var(--primary-line);color:var(--primary);background:var(--background);margin-left:6px;
+  font-weight:600;white-space:nowrap}
+
+.points>li{position:relative;padding-left:26px;margin-top:10px}
+.points>li:first-child{margin-top:0}
+.points>li::before{content:"";position:absolute;left:4px;top:.62em;width:9px;height:9px;border-radius:2px;background:var(--accent)}
+.points ul{margin-top:6px}
+.points ul li{position:relative;padding-left:20px;margin-top:4px;color:var(--muted)}
+.points ul li::before{content:"";position:absolute;left:2px;top:.72em;width:7px;height:2px;background:var(--primary)}
+
+.reveal{display:block;width:100%;background:var(--background);border:1px solid var(--line);border-radius:12px;
+  padding:14px 16px;margin-top:10px;transition:border-color .15s}
+.reveal:hover{border-color:var(--primary)}
+.reveal .q{display:flex;justify-content:space-between;gap:12px;font-weight:600}
+.reveal .q::after{content:"+";flex:none;color:var(--primary);font-weight:700}
+.reveal.open .q::after{content:"\\2212"}
+.reveal .a{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s}
+.reveal .a>div{overflow:hidden;min-height:0;color:var(--primary)}
+.reveal.open .a{grid-template-rows:1fr}
+.reveal.open .a>div{padding-top:8px}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+.chip{background:var(--background);border:1px solid var(--line);border-top:4px solid var(--accent);
+  border-radius:12px;padding:14px 16px}
+.chip b{display:block;color:var(--primary);margin-bottom:2px}
+
+.flip{display:block;width:100%;padding:0;border:0;background:none;perspective:1000px}
+.faces{display:grid;transition:transform .55s;transform-style:preserve-3d;min-height:150px}
+.face{grid-area:1/1;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:16px;
+  padding:18px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center}
+.front{background:var(--background);border:1px solid var(--line);border-bottom:4px solid var(--primary)}
+.front b{font-size:1.12rem;color:var(--primary)}
+.front .hint{margin-top:6px}
+.back{background:var(--primary);color:var(--background);transform:rotateY(180deg)}
+.back .tag{margin:10px 0 0}
+.flip.on .faces{transform:rotateY(180deg)}
+
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.tab{border:1px solid var(--primary-line);background:var(--background);color:var(--primary);
+  padding:8px 16px;border-radius:99px;font-weight:600}
+.tab.active{background:var(--primary);border-color:var(--primary);color:var(--background)}
+.pane{display:none}
+.pane.active{display:block}
+
+.timeline{position:relative}
+.timeline>li{position:relative;padding:0 0 18px 48px}
+.timeline>li:last-child{padding-bottom:0}
+.timeline>li::before{content:counter(step);counter-increment:step;position:absolute;left:0;top:0;
+  width:32px;height:32px;border-radius:50%;display:grid;place-items:center;
+  background:var(--primary);color:var(--background);font-weight:700;font-size:.95rem}
+.timeline>li::after{content:"";position:absolute;left:15px;top:36px;bottom:2px;width:2px;background:var(--primary-line)}
+.timeline>li:last-child::after{display:none}
+.timeline{counter-reset:step}
+.timeline b{display:block;color:var(--primary)}
+
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:14px}
+.col{background:var(--background);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.col h3{font-size:1.05rem;color:var(--primary);padding-bottom:8px;margin-bottom:10px;border-bottom:3px solid var(--accent)}
+
+table{border-collapse:collapse;width:100%;font-size:.96rem}
+th{background:var(--primary);color:var(--background);text-align:left;padding:10px 12px}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+@media (max-width:600px){
+  thead{display:none}
+  tr{display:block;border:1px solid var(--line);border-radius:10px;margin-bottom:10px;padding:6px 12px}
+  td{display:block;border:0;padding:5px 0}
+  td[data-label]::before{content:attr(data-label);display:block;font-size:14px;font-weight:700;color:var(--primary)}
+}
+
+.quote{border-left:6px solid var(--accent);padding:6px 0 6px 20px}
+.quote blockquote{font-size:1.2rem;font-style:italic;line-height:1.5}
+.quote figcaption{margin-top:10px;color:var(--muted);font-weight:600}
+.callout{background:var(--primary-soft);border:1px solid var(--primary-line);border-left:6px solid var(--primary);
+  border-radius:12px;padding:18px 20px;font-size:1.12rem;font-weight:600}
+
+.question{margin-top:22px}
+.question:first-child{margin-top:0}
+.question .ask{font-weight:700;margin-bottom:10px}
+.opt{display:block;width:100%;margin-top:8px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
+  background:var(--background)}
+.opt:hover:not(:disabled){border-color:var(--primary)}
+.opt:disabled{cursor:default}
+.opt.right{background:var(--primary);border-color:var(--primary);color:var(--background);font-weight:600}
+.opt.right::after{content:"  \\2713"}
+.opt.wrong{background:var(--accent-soft);border-color:var(--accent);text-decoration:line-through}
+.why{margin-top:8px;color:var(--muted);font-size:.96rem}
+.score{margin-top:20px;padding-top:14px;border-top:1px solid var(--line);font-weight:700;color:var(--primary)}
+
+/* Layout check mode: every hidden part is laid out in full so it can be measured. */
+.checking .reveal .a{grid-template-rows:1fr}
+.checking .faces{display:block;transform:none}
+.checking .face{transform:none;backface-visibility:visible;margin-bottom:6px}
+.checking .pane{display:block;margin-bottom:8px}
+.checking [hidden]{display:block}
+@media (prefers-reduced-motion:reduce){.faces,.reveal .a{transition:none}}
+"""
+
+SCRIPT = """
+document.querySelectorAll('.reveal').forEach(function(b){b.onclick=function(){
+  b.setAttribute('aria-expanded',b.classList.toggle('open'));};});
+document.querySelectorAll('.flip').forEach(function(b){b.onclick=function(){
+  b.setAttribute('aria-pressed',b.classList.toggle('on'));};});
+document.querySelectorAll('.tabset').forEach(function(s){
+  var tabs=s.querySelectorAll('.tab'),panes=s.querySelectorAll('.pane');
+  tabs.forEach(function(t,i){t.onclick=function(){tabs.forEach(function(x,j){
+    x.classList.toggle('active',i===j);x.setAttribute('aria-selected',i===j);
+    panes[j].classList.toggle('active',i===j);});};});});
+document.querySelectorAll('.quiz').forEach(function(q){
+  var score=0,questions=q.querySelectorAll('.question'),out=q.querySelector('.score span');
+  questions.forEach(function(x){var answer=+x.dataset.answer,options=x.querySelectorAll('.opt');
+    options.forEach(function(o,k){o.onclick=function(){
+      options.forEach(function(y){y.disabled=true;});options[answer].classList.add('right');
+      if(k===answer){score++;}else{o.classList.add('wrong');}
+      var why=x.querySelector('.why');if(why){why.hidden=false;}
+      out.textContent=score+' / '+questions.length;};});});});
+"""
+
+
+def _rgb(hex_color: str) -> tuple[int, int, int]:
+    return tuple(int(hex_color[i:i + 2], 16) for i in (1, 3, 5))  # type: ignore[return-value]
+
+
+def theme_variables(theme: Theme) -> str:
+    """The four theme colors plus see through tints of them. No other color exists on the page."""
+    p, a, t = _rgb(theme.primary), _rgb(theme.accent), _rgb(theme.text)
+    tint = lambda rgb, alpha: f"rgba({rgb[0]},{rgb[1]},{rgb[2]},{alpha})"  # noqa: E731
+    values = {
+        **{name: value for name, value in theme.colors().items()},
+        "surface": tint(p, 0.04), "primary-soft": tint(p, 0.08), "primary-line": tint(p, 0.3),
+        "accent-soft": tint(a, 0.16), "line": tint(t, 0.16), "muted": tint(t, 0.72),
+    }
+    return ";".join(f"--{name}:{value}" for name, value in values.items())
+
+
+def _p(text: str, cls: str = "") -> str:
+    """Paragraphs from text, one per line."""
+    attr = f' class="{cls}"' if cls else ""
+    return "".join(f"<p{attr}>{escape(line.strip())}</p>" for line in text.splitlines() if line.strip())
+
+
+def _ul(items: list[str]) -> str:
+    return "<ul class=\"points\">" + "".join(f"<li>{escape(item)}</li>" for item in items if item.strip()) + "</ul>"
+
+
+def _section_body(section, covers: Callable[[str], bool], allow_ai: bool) -> str:
+    kind = section.component
+    lead = _p(section.text, "lead") if section.text and kind in ("reveal", "cards", "tabs", "compare") else ""
+
+    if kind == "text":
+        return f'<div class="card">{_p(section.text)}</div>'
+
+    if kind == "key_points":
+        rows = []
+        for item in section.items:
+            sub = ("<ul>" + "".join(f"<li>{escape(entry)}</li>" for entry in item.sub) + "</ul>") if item.sub else ""
+            rows.append(f"<li>{escape(item.text)}{sub}</li>")
+        return f'<div class="card"><ul class="points">{"".join(rows)}</ul></div>'
+
+    if kind == "reveal":
+        buttons = "".join(
+            f'<button class="reveal" type="button" aria-expanded="false"><div class="q"><span>{escape(item.text)}</span></div>'
+            f'<div class="a"><div>{escape(item.detail)}</div></div></button>' for item in section.items)
+        return (f'<div class="card">{lead}{buttons}'
+                '<p class="hint" data-role="ui">Select a line to show the rest.</p></div>')
+
+    if kind == "cards":
+        chips = "".join(f'<div class="chip"><b>{escape(item.title)}</b>{escape(item.text)}</div>'
+                        for item in section.items)
+        return f'{lead}<div class="grid">{chips}</div>'
+
+    if kind == "flip_cards":
+        cards = []
+        for item in section.items:
+            ai = allow_ai and not covers(item.text)
+            back = (f'<div class="face back"{AI_ROLE if ai else ""}>'
+                    f'<span>{escape(item.text)}</span>{AI_TAG if ai else ""}</div>')
+            cards.append('<button class="flip" type="button" aria-pressed="false"><div class="faces">'
+                         f'<div class="face front"><b>{escape(item.title)}</b>'
+                         '<span class="hint" data-role="ui">select to flip</span></div>'
+                         f'{back}</div></button>')
+        return f'<div class="grid">{"".join(cards)}</div>'
+
+    if kind == "tabs":
+        tabs = "".join(
+            f'<button class="tab{" active" if index == 0 else ""}" type="button" role="tab" '
+            f'aria-selected="{"true" if index == 0 else "false"}" data-role="heading">{escape(group.label)}</button>'
+            for index, group in enumerate(section.groups))
+        panes = "".join(f'<div class="pane{" active" if index == 0 else ""}" role="tabpanel">{_ul(group.items)}</div>'
+                        for index, group in enumerate(section.groups))
+        return f'<div class="card tabset">{lead}<div class="tabs" role="tablist">{tabs}</div>{panes}</div>'
+
+    if kind == "steps":
+        rows = "".join(
+            "<li>" + (f"<b>{escape(item.title)}</b>" if item.title else "") + escape(item.text) + "</li>"
+            for item in section.items)
+        return f'<div class="card"><ol class="timeline">{rows}</ol></div>'
+
+    if kind == "compare":
+        columns = "".join(
+            f'<div class="col">' + (f'<h3 data-role="heading">{escape(group.label)}</h3>' if group.label else "")
+            + _ul(group.items) + "</div>" for group in section.groups)
+        return f'{lead}<div class="cols">{columns}</div>'
+
+    if kind == "table":
+        head = ""
+        if section.headers:
+            head = "<thead><tr>" + "".join(f'<th data-role="heading">{escape(cell)}</th>' for cell in section.headers) + "</tr></thead>"
+        body = ""
+        for row in section.rows:
+            cells = ""
+            for index, cell in enumerate(row):
+                label = section.headers[index] if index < len(section.headers) else ""
+                attr = f' data-label="{escape(label, quote=True)}"' if label else ""
+                cells += f"<td{attr}>{escape(cell)}</td>"
+            body += f"<tr>{cells}</tr>"
+        return f'<div class="card"><table>{head}<tbody>{body}</tbody></table></div>'
+
+    if kind == "quote":
+        caption = f"<figcaption>{escape(section.attribution)}</figcaption>" if section.attribution else ""
+        return f'<figure class="quote"><blockquote>{_p(section.text)}</blockquote>{caption}</figure>'
+
+    if kind == "callout":
+        return f'<div class="callout">{_p(section.text)}</div>'
+
+    # quiz: every word of it is written by the model
+    blocks = []
+    for question in section.questions:
+        options = "".join(f'<button class="opt" type="button">{escape(option)}</button>'
+                          for option in question.options)
+        why = f'<p class="why" hidden>{escape(question.explanation)}</p>' if question.explanation else ""
+        blocks.append(f'<div class="question" data-answer="{question.answer_index}">'
+                      f'<p class="ask">{escape(question.question)}</p>{options}{why}</div>')
+    return (f'<div class="card quiz" data-role="ai">{"".join(blocks)}'
+            f'<p class="score" data-role="ui">Score: <span>0 / {len(section.questions)}</span></p></div>')
+
+
+def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: bool) -> str:
+    """Build the page. `covers(text)` says whether a text comes from the slides."""
+    parts = ['<header class="hero">'
+             f'<h1 data-role="heading">{escape(plan.title or "Lesson")}</h1><div class="rule"></div>'
+             + (f'<p data-role="heading">{escape(plan.subtitle)}</p>' if plan.subtitle else "") + "</header>"]
+    number = 0
+    for section in plan.sections:
+        number += 1 if section.heading else 0       # a section with no heading continues the one above
+        tag = AI_TAG if section.component == "quiz" else ""
+        heading = (f'<h2><span class="n" data-role="ui">{number}</span>'
+                   f'<span data-role="heading">{escape(section.heading)}</span>{tag}</h2>') if section.heading else ""
+        note = ""
+        if section.note.strip():
+            ai = allow_ai and not covers(section.note)
+            note = (f'<p class="note"{AI_ROLE if ai else ""}>'
+                    f'{escape(section.note)}{AI_TAG if ai else ""}</p>')
+        credit = ""
+        if section.attribution.strip() and section.component != "quote":
+            credit = f'<p class="credit">{escape(section.attribution)}</p>'
+        parts.append(f'<section class="sec" data-component="{section.component}">{heading}'
+                     f'{_section_body(section, covers, allow_ai)}{credit}{note}</section>')
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{escape(plan.title or 'Lesson')}</title>"
+        f"<style>:root{{{theme_variables(theme)}}}{CSS}</style></head>"
+        f'<body><main class="wrap">{"".join(parts)}</main><script>{SCRIPT}</script></body></html>'
+    )

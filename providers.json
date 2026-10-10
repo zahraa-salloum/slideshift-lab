@@ -1,0 +1,90 @@
+{
+  "_help": [
+    "Each provider is one place the lab can send a prompt to.",
+    "type: 'openai' = any OpenAI compatible chat API, 'anthropic' = Claude through the Anthropic SDK, 'mock' = offline fake model.",
+    "Keys are never written here. api_key_env names a variable in the .env file.",
+    "A {NAME} inside base_url is replaced by the .env variable with that name.",
+    "models: optional shortlist shown in the UI. vision = can read slide images. input_price and output_price are USD per 1 million tokens (leave null if unknown).",
+    "The UI also has a 'Fetch model list' button and a free text model box, so this list does not have to be complete."
+  ],
+  "providers": [
+    {
+      "id": "mock",
+      "label": "Mock (offline, no key needed)",
+      "type": "mock",
+      "models": [
+        { "id": "mock-model", "vision": true, "input_price": 0, "output_price": 0 }
+      ]
+    },
+    {
+      "id": "cloudflare",
+      "label": "Cloudflare Workers AI",
+      "type": "openai",
+      "base_url": "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+      "api_key_env": "CLOUDFLARE_API_TOKEN",
+      "max_tokens_param": "max_tokens",
+      "models": [
+        { "id": "@cf/meta/llama-4-scout-17b-16e-instruct", "vision": true, "input_price": null, "output_price": null },
+        { "id": "@cf/meta/llama-3.2-11b-vision-instruct", "vision": true, "input_price": null, "output_price": null },
+        { "id": "@cf/mistralai/mistral-small-3.1-24b-instruct", "vision": true, "input_price": null, "output_price": null },
+        { "id": "@cf/openai/gpt-oss-120b", "vision": false, "input_price": null, "output_price": null }
+      ]
+    },
+    {
+      "id": "anthropic",
+      "label": "Anthropic Claude",
+      "type": "anthropic",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "models": [
+        { "id": "claude-opus-5-5", "vision": true, "input_price": 4.0, "output_price": 20.0 },
+        { "id": "claude-sonnet-5-5", "vision": true, "input_price": 2.0, "output_price": 10.0 },
+        { "id": "claude-haiku-5-5", "vision": true, "input_price": 0.1, "output_price": 0.5 }
+      ]
+    },
+    {
+      "id": "openai",
+      "label": "OpenAI",
+      "type": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "api_key_env": "OPENAI_API_KEY",
+      "max_tokens_param": "max_completion_tokens",
+      "models": []
+    },
+    {
+      "id": "gemini",
+      "label": "Google Gemini (OpenAI compatible endpoint)",
+      "type": "openai",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "api_key_env": "GEMINI_API_KEY",
+      "max_tokens_param": "max_tokens",
+      "models": []
+    },
+    {
+      "id": "openrouter",
+      "label": "OpenRouter",
+      "type": "openai",
+      "base_url": "https://openrouter.ai/api/v1",
+      "api_key_env": "OPENROUTER_API_KEY",
+      "max_tokens_param": "max_tokens",
+      "models": []
+    },
+    {
+      "id": "groq",
+      "label": "Groq",
+      "type": "openai",
+      "base_url": "https://api.groq.com/openai/v1",
+      "api_key_env": "GROQ_API_KEY",
+      "max_tokens_param": "max_tokens",
+      "models": []
+    },
+    {
+      "id": "ollama",
+      "label": "Ollama (local models on this computer)",
+      "type": "openai",
+      "base_url": "http://localhost:11434/v1",
+      "api_key_env": null,
+      "max_tokens_param": "max_tokens",
+      "models": []
+    }
+  ]
+}

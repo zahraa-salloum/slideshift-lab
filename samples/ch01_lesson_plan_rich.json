@@ -1,0 +1,144 @@
+{
+ "title": "Introduction to Cybersecurity",
+ "subtitle": "Chapter 1",
+ "sections": [
+  {
+   "component": "reveal",
+   "heading": "The mindset",
+   "source_slides": [
+    1
+   ],
+   "reason": "Each line is a 'not this, but that' pair, so the reader can predict the second half before seeing it.",
+   "text": "The art of war teaches us to rely:",
+   "items": [
+    {
+     "text": "not on the likelihood of the enemy's not coming,",
+     "detail": "but on our own readiness to receive him;"
+    },
+    {
+     "text": "not on the chance of his not attacking,",
+     "detail": "but rather on the fact that we have made our position unassailable."
+    }
+   ],
+   "attribution": "The Art of War, Sun Tzu"
+  },
+  {
+   "component": "callout",
+   "heading": "What is cybersecurity?",
+   "source_slides": [
+    2
+   ],
+   "reason": "This is the core definition of the chapter, so it stands alone.",
+   "text": "Cybersecurity is the protection of information that is stored, transmitted, and processed in a networked system of:"
+  },
+  {
+   "component": "cards",
+   "heading": "",
+   "source_slides": [
+    2
+   ],
+   "reason": "The parts of the networked system are parallel items of the same kind.",
+   "items": [
+    {
+     "title": "computers",
+     "text": "other digital devices"
+    },
+    {
+     "title": "network devices",
+     "text": "and transmission lines"
+    },
+    {
+     "title": "the Internet",
+     "text": "including the Internet"
+    }
+   ]
+  },
+  {
+   "component": "flip_cards",
+   "heading": "What protection encompasses",
+   "source_slides": [
+    2
+   ],
+   "reason": "Five terms a student must be able to define, so each term gets a card with its meaning on the back.",
+   "items": [
+    {
+     "title": "confidentiality",
+     "text": "Information is only available to those who are allowed to see it."
+    },
+    {
+     "title": "integrity",
+     "text": "Information stays accurate and is not altered without permission."
+    },
+    {
+     "title": "availability",
+     "text": "Systems and information can be reached when authorized users need them."
+    },
+    {
+     "title": "authenticity",
+     "text": "Users, data and sources are who or what they claim to be."
+    },
+    {
+     "title": "accountability",
+     "text": "Actions can be traced back to the party responsible for them."
+    }
+   ],
+   "note": "Protection encompasses these five goals."
+  },
+  {
+   "component": "compare",
+   "heading": "Methods of protection",
+   "source_slides": [
+    2
+   ],
+   "reason": "The slide contrasts two kinds of methods, organizational and technical.",
+   "text": "Methods of protection include",
+   "groups": [
+    {
+     "label": "Organizational",
+     "items": [
+      "organizational policies",
+      "procedures"
+     ]
+    },
+    {
+     "label": "Technical means",
+     "items": [
+      "as well as technical means such as encryption",
+      "secure communications protocols"
+     ]
+    }
+   ]
+  },
+  {
+   "component": "quiz",
+   "heading": "Check yourself",
+   "source_slides": [
+    1,
+    2
+   ],
+   "reason": "A short self test on the definition and the five goals.",
+   "questions": [
+    {
+     "question": "Cybersecurity protects information that is",
+     "answer_index": 1,
+     "options": [
+      "only stored on disk",
+      "stored, transmitted, and processed",
+      "only sent over the Internet"
+     ],
+     "explanation": "It covers information that is stored, transmitted, and processed in a networked system."
+    },
+    {
+     "question": "Encryption and secure communications protocols are examples of",
+     "answer_index": 2,
+     "options": [
+      "organizational policies",
+      "procedures",
+      "technical means"
+     ],
+     "explanation": "They are technical means of protection."
+    }
+   ]
+  }
+ ]
+}

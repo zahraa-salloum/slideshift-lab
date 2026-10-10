@@ -1,0 +1,191 @@
+"""Data shapes shared by the whole lab.
+
+SlideIR   what we extract from the original deck (the source of truth).
+SlideSpec what the model returns in template mode.
+Theme     the locked colors. Generated slides may use nothing else.
+"""
+from __future__ import annotations
+
+import re
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+class Theme(BaseModel):
+    primary: str = "#12355B"
+    accent: str = "#F2A541"
+    background: str = "#FFFFFF"
+    text: str = "#1A1A1A"
+
+    @field_validator("primary", "accent", "background", "text")
+    @classmethod
+    def _hex(cls, value: str) -> str:
+        value = value.strip()
+        if not HEX_COLOR.match(value):
+            raise ValueError("theme colors must look like #A1B2C3")
+        return value.upper()
+
+    def colors(self) -> dict[str, str]:
+        return {"primary": self.primary, "accent": self.accent,
+                "background": self.background, "text": self.text}
+
+
+class Paragraph(BaseModel):
+    """One paragraph of the source slide, with wrapped lines joined and the bullet mark removed."""
+    text: str
+    level: int = 0
+    bullet: bool = False
+
+
+class SlideElement(BaseModel):
+    id: str
+    kind: Literal["title", "text", "table", "notes"]
+    text: str
+    # Empty for tables and for decks uploaded before the structure was recorded.
+    paragraphs: list[Paragraph] = Field(default_factory=list)
+
+
+class SlideIR(BaseModel):
+    number: int
+    title: str = ""
+    elements: list[SlideElement] = Field(default_factory=list)
+    notes: str = ""
+    image: Optional[str] = None
+    pictures: int = 0
+
+    def source_texts(self, include_notes: bool) -> list[str]:
+        texts: list[str] = []
+        for element in self.elements:
+            if element.kind == "notes":
+                continue
+            if element.paragraphs:
+                texts += [paragraph.text for paragraph in element.paragraphs]
+            else:
+                texts.append(element.text)
+        if include_notes and self.notes:
+            texts.append(self.notes)
+        return [text for text in texts if text.strip()]
+
+    def outline(self) -> list[dict] | None:
+        """Body paragraphs as {"text", "sub", "bullet"} dicts. None when the deck has no structure recorded."""
+        return outline_of([element.model_dump() for element in self.elements])
+
+
+def outline_of(elements: list[dict]) -> list[dict] | None:
+    """Fold paragraph levels into main points and sub-points (the templates nest one level)."""
+    outline: list[dict] = []
+    known = any(element.get("paragraphs") for element in elements)
+    for element in elements:
+        if element.get("kind") in ("title", "notes"):
+            continue
+        parent = None
+        for paragraph in element.get("paragraphs") or []:
+            sub = bool(paragraph.get("level", 0) > 0 and parent is not None)
+            outline.append({"text": paragraph["text"], "sub": sub, "bullet": bool(paragraph.get("bullet"))})
+            if not sub:
+                parent = paragraph
+    return outline if known else None
+
+
+class Deck(BaseModel):
+    id: str
+    name: str
+    kind: Literal["pdf", "pptx"]
+    slides: list[SlideIR]
+    suggested_theme: Theme = Field(default_factory=Theme)
+    theme_source: str = ""
+    warnings: list[str] = Field(default_factory=list)
+
+
+def _plain(value: object) -> object:
+    """Models sometimes write {"text": "..."} where a plain string is expected."""
+    return value.get("text", "") if isinstance(value, dict) else value
+
+
+class Item(BaseModel):
+    """A list item. `sub` holds the sub-bullets shown under it. `bullet` false shows it as plain text."""
+    text: str = ""
+    sub: list[str] = Field(default_factory=list)
+    bullet: bool = True
+
+    model_config = {"extra": "ignore"}
+
+    @field_validator("sub", mode="before")
+    @classmethod
+    def _sub(cls, value: object) -> object:
+        return [_plain(entry) for entry in value] if isinstance(value, list) else value
+
+
+def _items(value: object) -> object:
+    """An item may be written as a plain string or as {"text": ..., "sub": [...]}."""
+    if isinstance(value, list):
+        return [{"text": entry} if isinstance(entry, str) else entry for entry in value]
+    return value
+
+
+class Column(BaseModel):
+    heading: str = ""
+    items: list[Item] = Field(default_factory=list)
+
+    @field_validator("items", mode="before")
+    @classmethod
+    def _coerce_items(cls, value: object) -> object:
+        return _items(value)
+
+
+Layout = Literal["title", "bullets", "steps", "two_column", "table", "callout", "quiz"]
+
+
+class SlideSpec(BaseModel):
+    """One slide as described by the model in template mode."""
+    layout: Layout
+    title: str = ""
+    subtitle: str = ""
+    text: str = ""
+    items: list[Item] = Field(default_factory=list)
+    left: Optional[Column] = None
+    right: Optional[Column] = None
+    headers: list[str] = Field(default_factory=list)
+    rows: list[list[str]] = Field(default_factory=list)
+    question: str = ""
+    options: list[str] = Field(default_factory=list)
+    answer_index: int = 0
+    explanation: str = ""
+
+    model_config = {"extra": "ignore"}
+
+    @field_validator("items", mode="before")
+    @classmethod
+    def _coerce_items(cls, value: object) -> object:
+        return _items(value)
+
+    def problems(self, allowed_layouts: list[str]) -> list[str]:
+        """Rules that the JSON types alone can not express."""
+        issues: list[str] = []
+        if self.layout not in allowed_layouts:
+            issues.append(f"layout '{self.layout}' is not in the allowed list {allowed_layouts}")
+        if self.layout in ("bullets", "steps") and not self.items:
+            issues.append(f"layout '{self.layout}' needs a non empty items list")
+        if self.layout == "two_column" and not (self.left and self.right):
+            issues.append("layout 'two_column' needs both left and right")
+        if self.layout == "table" and not self.rows:
+            issues.append("layout 'table' needs rows")
+        if self.layout == "quiz":
+            if not self.question or len(self.options) < 2:
+                issues.append("layout 'quiz' needs a question and at least two options")
+            elif not 0 <= self.answer_index < len(self.options):
+                issues.append("quiz answer_index does not point at an option")
+        return issues
+
+
+class RunRequest(BaseModel):
+    deck_id: str
+    slides: list[int] = Field(default_factory=list)
+    provider: str
+    model: str
+    theme: Theme
+    knobs: dict = Field(default_factory=dict)
+    label: str = ""

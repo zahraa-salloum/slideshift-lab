@@ -1,0 +1,185 @@
+"""Structure check: the bullets of the source slide keep their shape.
+
+The text checks only compare words, so a slide can pass them and still be
+wrong. This check catches three things they miss:
+
+bullet mark   a leftover "•" or "o" from the old slide shown as text
+flattened     a sub-bullet shown as a main bullet
+extra bullet  a line with no bullet in the source shown with one
+split         one source paragraph cut into several items
+"""
+from __future__ import annotations
+
+import re
+from html.parser import HTMLParser
+
+from .text_source import SKIP_TAGS, tokens, visible_segments
+
+_MARK = re.compile(r"^[•◦▪▫■□●○‣⁃∙·▸►➢➤❖–\-*]\s+\S")
+MATCH = 0.8          # share of a sub-bullet's words an output item needs to count as that sub-bullet
+LABEL = "Structure kept"
+
+
+class _ListCollector(HTMLParser):
+    """Collects every <li> with its own text (nested lists left out) and how deep its list is nested."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.items: list[dict] = []
+        self._open: list[dict] = []
+        self._lists = 0
+        self._skip_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in SKIP_TAGS:
+            self._skip_depth += 1
+        elif tag in ("ul", "ol"):
+            self._lists += 1
+        elif tag == "li":
+            classes = (dict(attrs).get("class") or "").split()
+            item = {"text": [], "depth": max(self._lists, 1), "plain": "plain" in classes}
+            self.items.append(item)
+            self._open.append(item)
+
+    def handle_endtag(self, tag):
+        if tag in SKIP_TAGS and self._skip_depth:
+            self._skip_depth -= 1
+        elif tag in ("ul", "ol") and self._lists:
+            self._lists -= 1
+            # an <li> may be left open; closing its list closes it too
+            while self._open and self._open[-1]["depth"] > self._lists:
+                self._open.pop()
+        elif tag == "li" and self._open:
+            self._open.pop()
+
+    def handle_data(self, data):
+        if self._open and not self._skip_depth:
+            self._open[-1]["text"].append(data)
+
+
+def list_items(html: str) -> list[tuple[list[str], int, bool]]:
+    """Return (words, list depth, plain) for every list item.
+
+    Depth 1 is a main bullet. Plain is true for an item the templates show with no bullet.
+    """
+    collector = _ListCollector()
+    try:
+        collector.feed(html)
+        collector.close()
+    except Exception:
+        pass
+    return [(tokens(" ".join(item["text"])), item["depth"], item["plain"]) for item in collector.items]
+
+
+def plain_lines(outline: list[dict]) -> list[bool]:
+    """For each source paragraph: is it plain text that must not get a bullet?
+
+    Only slides that also have real bullets are judged. On a slide with no bullet
+    marks at all (picture bullets, or none drawn) a missing mark proves nothing.
+    """
+    if not any(paragraph.get("bullet") for paragraph in outline):
+        return [False] * len(outline)
+    return [not paragraph["sub"] and not paragraph.get("bullet", True) for paragraph in outline]
+
+
+def nest_items(items: list, outline: list[dict]) -> tuple[int, int]:
+    """Give template items the bullet structure of the source slide.
+
+    Moves items that are sub-bullets in the source under the bullet before them,
+    and takes the bullet off items that are plain text in the source. `items`
+    (objects with .text, .sub and .bullet) are changed in place. An item is only
+    moved when the item before it is its own bullet in the source.
+    Returns (items moved, bullets removed).
+    """
+    sources = [tokens(paragraph["text"]) for paragraph in outline]
+    parents: list[int | None] = []
+    parent = None
+    for index, paragraph in enumerate(outline):
+        parents.append(parent if paragraph["sub"] else None)
+        if not paragraph["sub"]:
+            parent = index
+
+    def source_of(text: str) -> int | None:
+        words = set(tokens(text))
+        best, best_share = None, 0.0
+        for index, source in enumerate(sources):
+            share = sum(1 for token in source if token in words) / len(source) if source else 0.0
+            if share >= MATCH and share > best_share:
+                best, best_share = index, share
+        return best
+
+    plain = plain_lines(outline)
+    kept: list = []
+    kept_sources: list[int | None] = []
+    moved = unbulleted = 0
+    for item in items:
+        index = source_of(item.text)
+        if (index is not None and outline[index]["sub"] and not item.sub
+                and kept and kept_sources[-1] == parents[index]):
+            kept[-1].sub.append(item.text)
+            moved += 1
+            continue
+        if index is not None and item.bullet and plain[index]:
+            item.bullet = False
+            unbulleted += 1
+        kept.append(item)
+        kept_sources.append(index)
+    items[:] = kept
+    return moved, unbulleted
+
+
+def check_structure(html: str, outline: list[dict] | None) -> dict:
+    """`outline` is SlideIR.outline(): the source paragraphs as {"text", "sub", "bullet"} dicts."""
+    if outline is None:
+        return {"name": "structure", "label": LABEL, "status": "skipped",
+                "summary": "This deck was uploaded before bullet levels were recorded. Upload it again.",
+                "findings": []}
+    findings: list[dict] = []
+    segments = [text for text, _ in visible_segments(html)]
+    sources = [tokens(paragraph["text"]) for paragraph in outline]
+
+    for text in segments:
+        mark = bool(_MARK.match(text))
+        if not mark and text.startswith("o "):
+            rest = tokens(text[2:])
+            mark = any(source[:len(rest)] == rest and source[:1] != ["o"] for source in sources if rest)
+        if mark:
+            findings.append({"kind": "bullet_mark",
+                             "detail": f'"{text[:120]}" starts with a leftover bullet mark. Remove the mark.'})
+
+    items = list_items(html)
+    for paragraph, source, plain_line in zip(outline, sources, plain_lines(outline)):
+        if not source:
+            continue
+        best_depth, best_share, best_plain = 0, 0.0, False
+        for words, depth, plain in items:
+            share = sum(1 for token in source if token in words) / len(source)
+            if share >= MATCH and (share, depth) > (best_share, best_depth):
+                best_depth, best_share, best_plain = depth, share, plain
+        if paragraph["sub"] and best_depth == 1:
+            findings.append({"kind": "flattened",
+                             "detail": f'"{paragraph["text"][:120]}" is a sub-bullet in the source but is shown '
+                                       "as a main bullet. Put it under its bullet."})
+        elif plain_line and best_depth and not best_plain:
+            findings.append({"kind": "extra_bullet",
+                             "detail": f'"{paragraph["text"][:120]}" has no bullet in the source but is shown '
+                                       'with one. Show it as plain text ("bullet": false).'})
+
+    joined = [" ".join(tokens(text)) for text in segments]
+    everything = " ".join(part for part in joined if part)
+    for paragraph, source in zip(outline, sources):
+        if len(source) < 4:
+            continue
+        wanted = " ".join(source)
+        if wanted in everything and not any(wanted in part for part in joined):
+            findings.append({"kind": "split",
+                             "detail": f'"{paragraph["text"][:120]}" is one paragraph in the source but is split '
+                                       "across several items. Keep it in one item."})
+
+    counts: dict[str, int] = {}
+    for finding in findings:
+        counts[finding["kind"]] = counts.get(finding["kind"], 0) + 1
+    summary = ", ".join(f"{count} {kind.replace('_', ' ')}" for kind, count in counts.items())
+    return {"name": "structure", "label": LABEL, "status": "fail" if findings else "pass",
+            "summary": summary or "Bullets, sub-bullets and paragraphs match the source",
+            "findings": findings[:25]}
