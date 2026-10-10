@@ -1,6 +1,8 @@
 """Automatic checks run on every generated slide."""
 from __future__ import annotations
 
+import time
+
 from .colors import check_colors
 from .layout import LayoutChecker, check_layout, has_overflow
 from .structure import check_structure
@@ -11,11 +13,13 @@ __all__ = ["run_checks", "LayoutChecker", "has_overflow", "visible_text"]
 
 def run_checks(html: str, source_texts: list[str], theme: dict[str, str], knobs: dict,
                browser: LayoutChecker | None, outline: list[dict] | None = None,
-               ) -> tuple[list[dict], bytes | None]:
+               timings: dict | None = None) -> tuple[list[dict], bytes | None]:
     """Run every check on one slide. Returns (check results, screenshot or None).
 
     `outline` is SlideIR.outline(). Without it the structure check is skipped.
+    `timings`, when given, has the seconds spent added to its "browser" and "checks" keys.
     """
+    started = time.perf_counter()
     data = screenshot = None
     blocked: list[str] = []
     reason = "Browser check not available"
@@ -27,6 +31,7 @@ def run_checks(html: str, source_texts: list[str], theme: dict[str, str], knobs:
             except Exception as error:  # noqa: BLE001 - a broken page must not stop the run
                 reason = f"The browser could not load this slide: {str(error).splitlines()[0]}"
 
+    measured = time.perf_counter()
     ui_words = [word.strip() for word in str(knobs["ui_text"]).split(",")]
     results = [
         check_colors(html, theme, knobs["color_tolerance"], knobs["allow_neutrals"],
@@ -35,4 +40,7 @@ def run_checks(html: str, source_texts: list[str], theme: dict[str, str], knobs:
         check_structure(html, outline),
         check_layout(data, blocked, reason),
     ]
+    if timings is not None:
+        timings["browser"] = round(timings.get("browser", 0) + measured - started, 4)
+        timings["checks"] = round(timings.get("checks", 0) + time.perf_counter() - measured, 4)
     return results, screenshot

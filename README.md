@@ -1,11 +1,17 @@
 # SlideShift Lab
 
-A small test bench for the main feature of SlideShift: turning an old lecture
-slide into an interactive HTML slide without the wrong colors, added text or
+A small test bench for the main feature of SlideShift: turning old lecture
+slides into interactive HTML without the wrong colors, added text or
 overlaps. Upload a deck, pick four theme colors, change one setting, run, and
 read the automatic checks.
 
 It runs only on this computer (127.0.0.1). It is a lab, not the product.
+
+One rule runs through all of it: **the model decides what to show, our code
+decides how it looks.** The model never writes a color or a position unless
+you choose the raw HTML mode on purpose.
+
+For a full explanation of every setting, see [KNOBS_GUIDE.md](KNOBS_GUIDE.md).
 
 ## Start
 
@@ -21,11 +27,76 @@ Or from a terminal:
 Needs Python 3.11 or newer, and Edge or Chrome for the layout check.
 PowerPoint or LibreOffice is needed only to get slide images out of a PPTX.
 
+After any change to the code, close the lab and start it again.
+
+## What the lab does
+
+1. **Reads the deck** (PDF or PPTX) with plain code: text, which lines are
+   bullets and sub-bullets, tables, speaker notes and one image per slide.
+2. **Asks a model** for a description of the output. Which description
+   depends on the output mode below.
+3. **Builds the HTML** from that description, with the four theme colors.
+4. **Checks the result** automatically and shows what failed and where.
+5. **Repairs**: first with fixes that need no model call, then by sending
+   the findings back to the model.
+6. **Saves the run** with every setting it used, its tokens, cost and
+   timings, so runs can be compared.
+
+## Output modes
+
+| Mode | What the model returns | What you get |
+|---|---|---|
+| **Template** (default) | A small JSON description per slide | One fixed 1280 by 720 slide per original slide |
+| **Raw HTML** | A full HTML page per slide | The same, styled by the model |
+| **Lesson page** | One plan for all selected slides | One responsive web page |
+
+- **Template**: `app/render.py` builds the HTML from seven fixed layouts
+  (title, bullets, steps, two column, table, callout, quiz). Colors and
+  positions can not drift. A list item can carry one level of sub-bullets.
+- **Raw HTML**: the model writes the page itself. Use it to measure how often
+  the three known failures happen (wrong brand color, added footer text,
+  overlapping content).
+- **Lesson page**: described in the next section.
+
+## Lesson mode
+
+Set **Output mode** to *Lesson page*. The model then reads all the selected
+slides together and returns a plan: a list of sections, each naming the
+component that shows that content best, with a one line reason.
+`app/lesson_render.py` builds one responsive page from the plan. The structure
+follows the model's judgment. Colors, spacing and layout are fixed in code.
+
+The twelve components: text, key points, reveal (click to show the second
+half), cards, flip cards, tabs, steps (a timeline), compare, table, quote,
+callout and quiz.
+
+- **Components the model may choose** is a list of checkboxes. Untick what
+  you do not want. The quiz is unticked by default. A plan that uses an
+  unticked component is rejected.
+- **Allow AI written explanations** lets the model write flip card
+  definitions and short notes. They are labelled "AI added" on the page.
+- Text is sorted into four kinds: slide text (must match the slides),
+  headings (the model writes them, kept under 12 words), AI text (only where
+  you allowed it, listed for approval) and fixed interface words.
+- The layout check measures the page at phone, tablet and desktop width.
+- The result card shows the original slides, the page at three preview
+  widths, and a table of what the model chose and why.
+
+To see the page style without a model, open `samples/ch01_lesson.html` and
+`samples/ch01_lesson_rich.html`. They were built from two plans written by
+hand (`samples/ch01_lesson_plan.json` and `ch01_lesson_plan_rich.json`).
+Rebuild them with:
+
+```
+.venv\Scripts\python.exe samples\render_sample_lesson.py
+```
+
 ## Models
 
 The lab starts on the **Mock** provider, which needs no key. It is a fake
 model that gets sloppier as temperature rises, so you can watch every check
-work before spending anything.
+work before spending anything. In lesson mode the mock follows simple rules,
+so its component choices are much plainer than a real model's.
 
 For real models, copy `.env.example` to `.env`, fill in the keys you have,
 and press **Reload providers** in the page. Providers and their model
@@ -52,6 +123,31 @@ Free limits change often, so confirm on each provider's pricing page.
 On Gemini's free tier, Google may use what you send to improve its models,
 so only upload decks you are allowed to share.
 
+On Cloudflare, some of the largest models need the paid plan, and requests
+fail once the daily allowance is used up until it resets.
+
+### Provider differences the lab handles
+
+- **A setting the provider rejects.** The run shows the provider's own error
+  message. Switch that setting off. The newest Claude models reject
+  temperature, top p and top k.
+- **Streaming.** The lab asks for a streamed reply so it can time the model's
+  first words. A provider that refuses streaming, or the option that adds
+  token counts to a stream, is asked again in a simpler way. This is not
+  counted as a retry.
+- **Cloudflare streams values, not text.** Its streamed pieces arrive as
+  numbers and lists when they look like JSON (the piece `137` as a number,
+  `[]` as an empty list), which can not be put back together exactly. The lab
+  notices this, abandons the stream and asks for the whole reply in one
+  request. It remembers that until the lab is restarted. Cloudflare runs
+  therefore show total model time only, with no first words time.
+- **A reply that is an object.** When a whole reply is JSON, some providers
+  return it as an object and not as text. It is written back out as JSON.
+- **No token counts.** If a streamed reply carries no counts, they are
+  estimated from the text length and marked "tokens estimated".
+- **A reply that can not be read** fails that one model call with a clear
+  message. It does not stop the run.
+
 ## How to test a setting
 
 1. Upload a PDF or PPTX (or use `samples/sample_deck.pdf`).
@@ -68,82 +164,137 @@ sent at all and the provider default applies.
 Use **Repeats per slide** to measure stability: the same slide is generated
 several times and you get a consistency score.
 
+If a knob seems to do nothing, check the output mode first. Many knobs apply
+to one mode only. KNOBS_GUIDE.md has the full table.
+
 ## The checks
 
-| Check | What it catches |
-|---|---|
-| Valid output | Broken JSON, a cut off reply, an empty answer |
-| Only theme colors | Any color that is not one of the four theme colors, in the code and as rendered |
-| No added text | Text that is not in the source slide, such as an invented footer |
-| No lost text | Source text that is missing or changed |
-| Structure kept | A leftover bullet mark shown as text, a sub-bullet shown as a main bullet, a plain line shown with a bullet, one paragraph split into several items |
-| Layout | Content outside the 1280 by 720 slide, overlaps, clipped boxes, tiny text, external files |
+| Check | What it catches | Modes |
+|---|---|---|
+| Valid output | Broken JSON, a cut off reply, an empty answer, a component that is not ticked | all |
+| Only theme colors | Any color that is not one of the four theme colors, in the code and as rendered | all |
+| No added text | Text that is not in the source slides, such as an invented footer | all |
+| No lost text | Source text that is missing or changed | all |
+| Structure kept | A leftover bullet mark shown as text, a sub-bullet shown as a main bullet, a plain line shown with a bullet, one paragraph split into several items | template, raw HTML |
+| AI written text | Lists the headings the model wrote and any new AI text that needs lecturer approval. A warning, not a failure | lesson |
+| Layout | Content outside the slide, overlaps, clipped boxes, tiny text, external files. In lesson mode: measured at phone, tablet and desktop width, and sideways scrolling counts as a failure | all |
 
 When a check fails the lab first tries a fix with no model call (in template
 mode: moving a sub-bullet back under its bullet, taking the bullet off a plain
 line, and shrinking text), then sends the findings back to the model, up to the
-number of repair loops you set.
+number of repair loops you set. If a repair is worse than what it replaces,
+the earlier version is kept.
 
 The reading step records which lines are bullets and which are sub-bullets,
 and the structure check needs that. A deck uploaded before this was added
 shows "Structure kept: skipped". Upload it again to get the check.
 
-## Output modes
+### How text is compared in lesson mode
 
-- **Template**: the model returns a small JSON description and
-  `app/render.py` builds the HTML. Colors and positions can not drift.
-  A list item can carry one level of sub-bullets.
-- **Raw HTML**: the model writes the page itself. Use it to measure how often
-  the three known failures happen.
+A lesson regroups sentences, so the comparison is a little more forgiving
+than in the slide modes, without letting real changes through.
 
-## Lesson mode
+- Small joining words and plural endings are ignored ("encompasses" matches
+  "encompass").
+- Words that only introduce a list ("include", "as well as", "following") do
+  not count as lost when a sentence becomes a list or a set of cards.
+- A slide title that the model replaced with its own heading is reported as a
+  note under "No lost text". It does not fail the check.
+- A heading longer than 12 words fails, so content can not be hidden in one.
+- Real paraphrasing and invented sentences still fail.
 
-Set **Output mode** to *Lesson page*. The model then reads all the selected
-slides together and returns a plan: a list of sections, each naming the
-component that shows that content best (cards, flip cards, tabs, a timeline,
-a comparison, a quote and so on) with a one line reason. `app/lesson_render.py`
-builds one responsive page from the plan. The structure follows the model's
-judgment. Colors, spacing and layout are fixed in code.
+## Where the time goes
 
-- **Components the model may choose** is a list of checkboxes. Untick what
-  you do not want. The quiz is unticked by default.
-- **Allow AI written explanations** lets the model write flip card
-  definitions and short notes. They are labelled "AI added" on the page.
-- Text is sorted into four kinds: slide text (must match the slides),
-  headings (the model writes them, kept short), AI text (only where you
-  allowed it, listed for approval) and fixed interface words.
-- The layout check measures the page at phone, tablet and desktop width.
-- The result card shows the original slides, the page at three preview
-  widths, and a table of what the model chose and why.
+Every run records how its time was spent, shown under the result summary and
+in the CSV download.
 
-`samples/ch01_lesson_plan.json` is a plan written by hand for a two slide
-deck, to show what a good plan looks like. To use the feature in the main
-project copy `lesson.py`, `lesson_render.py` and `checks/lesson_text.py`
-along with the files listed below.
+- **Model time**, split into the wait for the first words and the generation
+  after that, with tokens per second. This needs a streamed reply, so it is
+  missing for providers that do not stream text (see Cloudflare above) and
+  for the mock.
+- **Our own steps** per attempt: building the HTML, measuring in the browser,
+  and the text and color checks.
+- **Starting the browser**, once per run, and **everything else** (saving
+  files, waits between retries).
+- **Reading the deck**, recorded when it is uploaded: text, PowerPoint export,
+  slide images and the theme guess.
+
+The parts add up to the run's total time. The browser measurement is the
+slowest step of our own code.
+
+## What is recorded for every run
+
+Shown in the page, saved in `data/runs/<id>/run.json`, and summarised in the
+CSV download.
+
+- Every setting, the model, the theme and the prompts that were used
+- Outputs that passed, and pass, fail and warning counts per check
+- Tokens in and out, number of model calls and retries
+- Cost and cost per passed output, when the model has a price in
+  `providers.json`
+- Consistency across repeats
+- The timings above
+- For each attempt: what the model wrote, the check results, tokens and time
+- The generated HTML and the screenshot the checks used
+
+Not recorded yet: a lecturer's rating of the result, and export to a tracing
+tool such as Langfuse.
+
+## Known limits
+
+- **No PowerPoint output.** Only HTML is built. A PPTX renderer from the same
+  lesson plan is the next piece.
+- **Pictures, diagrams and equations are not carried into the output.** The
+  model can be sent the slide image, but the output has no image or equation
+  component yet, so that content is lost or comes through as garbled text.
+- **Real models are lightly tested.** So far only Llama 4 Scout on Cloudflare
+  has been run for real. The Claude path and the other providers have only
+  been run against a fake provider in the tests.
+- **Small models plan plainly.** In the first real lesson run, Llama 4 Scout
+  used only text and key points even with every component ticked. Compare a
+  larger model before judging the feature.
+- **The theme suggestion is a guess** and can be a shade off the real brand
+  color.
+- **One theme, no dark mode.** A lesson page uses the four colors and see
+  through tints of them.
+- **Old runs** in the history lack the newer numbers (timings, lesson checks).
 
 ## Files
 
 ```
 app/
-  pipeline.py     prompt, model call, parse, render, check, repair
-  checks/         colors.py, text_source.py, structure.py, layout.py
-  render.py       the fixed templates
-  ingest.py       PDF and PPTX reading
-  llm.py          one call_llm() for every provider
-  mock.py         the offline fake model
-  knobs.py        every setting, its limits and its help text
-  prompts.py      default prompts
-  schemas.py      SlideIR, SlideSpec, Theme
-  main.py         the HTTP routes
-  static/         the page
-tests/            regression tests, starting with the instructor's three failures
-samples/          a synthetic deck (slide 5 contains a prompt injection on purpose)
-data/             uploaded decks and saved runs (not in git)
+  pipeline.py        prompt, model call, parse, render, check, repair
+  lesson.py          lesson mode: plan schema, components, prompts, checks, mock planner
+  lesson_render.py   builds the responsive lesson page from a plan
+  render.py          the fixed slide templates
+  checks/
+    colors.py        only theme colors
+    text_source.py   added and lost text (slide modes)
+    lesson_text.py   added, lost and AI written text (lesson mode)
+    structure.py     bullets keep their shape
+    layout.py        measures the page in a real browser
+  ingest.py          PDF and PPTX reading
+  llm.py             one call_llm() for every provider
+  mock.py            the offline fake model
+  knobs.py           every setting, its limits and its help text
+  prompts.py         default prompts for the slide modes
+  schemas.py         SlideIR, SlideSpec, Theme
+  main.py            the HTTP routes
+  static/            the page
+tests/
+  test_checks.py     the slide checks, starting with the instructor's three failures
+  test_lesson.py     lesson mode
+  test_llm_stream.py the model client against a fake provider
+samples/             sample decks, two hand written lesson plans and their pages
+data/                uploaded decks and saved runs (not in git)
+KNOBS_GUIDE.md       every setting explained
+providers.json       providers and model shortlists
 ```
 
-To move the feature into the main project, copy `pipeline.py`, `checks/`,
-`render.py`, `ingest.py`, `llm.py`, `prompts.py` and `schemas.py`. None of
-them depend on the lab page.
+To move the feature into the main project, copy `pipeline.py`, `lesson.py`,
+`lesson_render.py`, `checks/`, `render.py`, `ingest.py`, `llm.py`, `mock.py`,
+`knobs.py`, `prompts.py` and `schemas.py`. None of them depend on the lab
+page.
 
 ## Tests
 
@@ -151,13 +302,51 @@ them depend on the lab page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-When testing finds a new kind of failure, add it to `tests/test_checks.py`.
+64 tests. No test calls a real model. The model client is tested against a
+small fake provider that runs on this computer and behaves the way real
+providers do, including the awkward ways.
+
+When testing finds a new kind of failure, add it as a test first. Slide
+checks go in `tests/test_checks.py`, lesson behaviour in `tests/test_lesson.py`
+and provider behaviour in `tests/test_llm_stream.py`.
 
 ## Safety notes
 
 - Keys stay in `.env`, which git ignores. They are never sent to the page.
-- Generated slides are untrusted. They are shown in a sandboxed iframe with
-  no network access, and the layout check blocks all network requests.
+- Generated slides and pages are untrusted. They are shown in a sandboxed
+  iframe with no network access, and the layout check blocks all network
+  requests.
+- In template and lesson mode, everything from a deck or a model is escaped
+  before it reaches the HTML. In raw HTML mode the model's page is shown as
+  it is, which is why it only ever loads inside the sandbox.
 - Slide text is passed to the model as data. Slide 5 of the sample deck
   tests that an instruction hidden in a slide is not followed.
 - Only upload decks you are allowed to send to the provider you selected.
+
+## Change log
+
+**Lesson mode**
+- Added the lesson page mode: a planner step, twelve components, a
+  responsive renderer and its own text checks.
+- Added the "AI written text" check and the "AI added" label on the page.
+- Added the lesson result card with phone, tablet and full width previews and
+  the table of what the model chose and why.
+
+**Timings**
+- Added model time split into first words and generation, tokens per second,
+  the time of our own steps, browser start and deck reading.
+
+**Fixes after the first real runs on Cloudflare**
+- A run crashed with "expected str instance, int found" because a streamed
+  piece arrived as a number. A later run failed with "The JSON is not valid"
+  because `[]` arrived as an empty list and was dropped. The lab now abandons
+  such a stream and asks for the whole reply in one request.
+- An unreadable reply now fails one model call, not the whole run.
+- The lesson "No lost text" check failed on a replaced slide title and on a
+  sentence that lost only "include" and "as well as". Both now pass, and the
+  replaced title is still reported as a note.
+
+**Earlier**
+- Added the structure check and the automatic bullet structure fix.
+- The layout check only reports a page as too large when it can really
+  scroll.

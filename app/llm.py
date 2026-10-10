@@ -17,6 +17,7 @@ from . import mock
 TIMEOUT_SECONDS = 180
 MAX_ATTEMPTS = 3
 RETRY_STATUS = {408, 429, 500, 502, 503, 504}
+STREAM_REFUSED = {400, 404, 405, 415, 422, 501}     # answers that mean "ask without streaming"
 
 
 class LLMError(Exception):
@@ -32,6 +33,11 @@ class LLMResult:
     truncated: bool = False
     retries: int = 0
     sent: dict = field(default_factory=dict)
+    # Seconds from sending the request to the first piece of text, and from there to the end.
+    # None when the reply did not arrive as a stream.
+    first_token: float | None = None
+    generation: float | None = None
+    usage_estimated: bool = False     # the provider sent no token counts, so they were estimated
 
 
 def _extra(knobs: dict) -> dict:
@@ -55,13 +61,21 @@ def call_llm(provider: dict, model: str, system: str, user_text: str, images: li
             output_tokens=len(text) // 4,
             sent={key: knobs[key] for key in ("temperature", "seed") if knobs.get(key) is not None},
         )
-    elif kind == "anthropic":
-        result = _call_anthropic(provider, model, system, user_text, images, knobs)
-    elif kind == "openai":
-        result = _call_openai(provider, model, system, user_text, images, knobs)
+    elif kind in ("anthropic", "openai"):
+        try:
+            result = (_call_anthropic if kind == "anthropic" else _call_openai)(
+                provider, model, system, user_text, images, knobs)
+        except LLMError:
+            raise
+        except Exception as error:  # noqa: BLE001 - an odd reply must fail this call, not the whole run
+            raise LLMError(f"The reply from {provider['id']} could not be read "
+                           f"({type(error).__name__}: {error})") from error
     else:
         raise LLMError(f"Provider type '{kind}' is not supported. Use openai, anthropic or mock.")
     result.latency = round(time.perf_counter() - started, 3)
+    if result.first_token is not None:
+        result.first_token = round(result.first_token, 3)
+        result.generation = round(result.generation or 0.0, 3)
     return result
 
 
@@ -96,46 +110,166 @@ def _call_openai(provider: dict, model: str, system: str, user_text: str, images
         headers["Authorization"] = f"Bearer {provider['api_key']}"
     url = provider["base_url"] + "/chat/completions"
 
+    # A streamed reply lets us time the first piece of text. A provider that refuses
+    # streaming, or the usage option, is asked again in the next simpler way.
+    modes = ["plain"] if url in _NO_STREAM else ["stream_usage", "stream", "plain"]
+    prompt_chars = len(system) + len(user_text)
     last_error = ""
-    for attempt in range(MAX_ATTEMPTS):
+    attempt = 0
+    while attempt < MAX_ATTEMPTS:
         try:
-            response = httpx.post(url, json=body, headers=headers, timeout=TIMEOUT_SECONDS)
+            result, status, detail, wait = _openai_request(url, body, headers, modes[0], prompt_chars)
+        except _StreamNotText:
+            # This provider turns streamed pieces into numbers and lists, which can not be put
+            # back together exactly. Ask for the whole reply at once, now and for later calls.
+            _NO_STREAM.add(url)
+            modes = ["plain"]
+            continue
         except httpx.TimeoutException:
             last_error = f"No answer after {TIMEOUT_SECONDS} seconds"
         except httpx.TransportError as error:
             last_error = f"Could not reach {provider['base_url']} ({type(error).__name__})"
         else:
-            if response.status_code < 300:
-                return _parse_openai(response, params, attempt)
-            last_error = f"HTTP {response.status_code}: {response.text[:500]}"
-            if response.status_code not in RETRY_STATUS:
+            if result is not None:
+                result.retries = attempt
+                result.sent = params
+                return result
+            last_error = f"HTTP {status}: {detail}"
+            if len(modes) > 1 and status in STREAM_REFUSED:
+                modes.pop(0)
+                continue                      # a different way of asking, not a retry
+            if status not in RETRY_STATUS:
                 break
-            wait = response.headers.get("retry-after", "")
             if wait.isdigit() and int(wait) <= 20:
                 time.sleep(int(wait))
+                attempt += 1
                 continue
-        if attempt < MAX_ATTEMPTS - 1:
-            time.sleep(2 * (attempt + 1))
+        attempt += 1
+        if attempt < MAX_ATTEMPTS:
+            time.sleep(2 * attempt)
     raise LLMError(last_error)
 
 
-def _parse_openai(response: httpx.Response, params: dict, attempt: int) -> LLMResult:
+class _StreamNotText(Exception):
+    """A streamed piece arrived as a number, list or object instead of text."""
+
+
+_NO_STREAM: set[str] = set()      # endpoints found to stream values instead of text
+
+
+def _is_parts(content: object) -> bool:
+    """True for the standard list of parts form: [{"type": "text", "text": "..."}]."""
+    return (isinstance(content, list) and bool(content)
+            and all(isinstance(part, dict) and isinstance(part.get("text"), str) for part in content))
+
+
+def _as_text(content: object) -> str:
+    """The content of a whole (not streamed) reply as text.
+
+    Most providers send a string. Some send a list of parts. Cloudflare Workers AI sends
+    an object when the whole reply is JSON, and that is written back out as JSON text.
+    """
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if _is_parts(content):
+        return "".join(part["text"] for part in content)
+    return json.dumps(content, ensure_ascii=False)
+
+
+def _piece_text(content: object) -> str:
+    """One streamed piece as text. Raises _StreamNotText when it is not text.
+
+    Cloudflare Workers AI parses each piece that looks like JSON: "137" arrives as the number
+    137, " 1" loses its space and "[]" arrives as an empty list. Joining such pieces gives a
+    reply with characters missing, so the stream is abandoned instead of guessed at.
+    """
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if _is_parts(content):
+        return "".join(part["text"] for part in content)
+    raise _StreamNotText
+
+
+def _openai_request(url: str, body: dict, headers: dict, mode: str,
+                    prompt_chars: int) -> tuple[LLMResult | None, int, str, str]:
+    """One request. Returns (result, 200, "", "") or (None, status, error text, retry-after)."""
+    if mode == "plain":
+        response = httpx.post(url, json=body, headers=headers, timeout=TIMEOUT_SECONDS)
+        if response.status_code >= 300:
+            return None, response.status_code, response.text[:500], response.headers.get("retry-after", "")
+        return _parse_openai(response), 200, "", ""
+
+    payload = {**body, "stream": True}
+    if mode == "stream_usage":
+        payload["stream_options"] = {"include_usage": True}
+    started = time.perf_counter()
+    first: float | None = None
+    parts: list[str] = []
+    usage: dict = {}
+    finish = None
+    with httpx.stream("POST", url, json=payload, headers=headers, timeout=TIMEOUT_SECONDS) as response:
+        if response.status_code >= 300:
+            response.read()
+            return None, response.status_code, response.text[:500], response.headers.get("retry-after", "")
+        for line in response.iter_lines():
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            try:
+                chunk = json.loads(data)
+            except ValueError:
+                continue
+            if not isinstance(chunk, dict):
+                continue
+            if chunk.get("error"):
+                return None, 400, str(chunk["error"])[:500], ""
+            if isinstance(chunk.get("usage"), dict):
+                usage = chunk["usage"]
+            for choice in chunk.get("choices") or []:
+                piece = _piece_text((choice.get("delta") or {}).get("content"))
+                if piece:
+                    if first is None:
+                        first = time.perf_counter() - started
+                    parts.append(piece)
+                if choice.get("finish_reason"):
+                    finish = choice["finish_reason"]
+    ended = time.perf_counter()
+    text = "".join(parts)
+    if not text and finish is None:
+        return None, 422, "The provider did not send a streamed reply", ""
+    result = LLMResult(
+        text=text,
+        input_tokens=int(usage.get("prompt_tokens") or 0),
+        output_tokens=int(usage.get("completion_tokens") or 0),
+        truncated=finish == "length",
+        first_token=first,
+        generation=(ended - started - first) if first is not None else None,
+    )
+    if not usage:
+        result.input_tokens, result.output_tokens = prompt_chars // 4, len(text) // 4
+        result.usage_estimated = True
+    return result, 200, "", ""
+
+
+def _parse_openai(response: httpx.Response) -> LLMResult:
     try:
         data = response.json()
         choice = data["choices"][0]
-        text = choice["message"].get("content") or ""
-    except (ValueError, KeyError, IndexError, TypeError) as error:
+        text = _as_text(choice["message"].get("content"))
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
         raise LLMError(f"The provider returned an unexpected reply: {response.text[:300]}") from error
-    if isinstance(text, list):  # some providers return a list of parts
-        text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
     usage = data.get("usage") or {}
     return LLMResult(
         text=text,
         input_tokens=int(usage.get("prompt_tokens") or 0),
         output_tokens=int(usage.get("completion_tokens") or 0),
         truncated=choice.get("finish_reason") == "length",
-        retries=attempt,
-        sent=params,
     )
 
 
@@ -161,12 +295,18 @@ def _call_anthropic(provider: dict, model: str, system: str, user_text: str, ima
         params["output_config"] = {"effort": knobs["effort"]}
     extra = _extra(knobs)
 
+    request_started = time.perf_counter()
+    first: float | None = None
     try:
         with client.messages.stream(
             model=model, system=system, messages=[{"role": "user", "content": content}],
             extra_body=extra or None, timeout=TIMEOUT_SECONDS, **params,
         ) as stream:
+            for _ in stream.text_stream:
+                if first is None:
+                    first = time.perf_counter() - request_started
             message = stream.get_final_message()
+        ended = time.perf_counter()
     except anthropic.AuthenticationError as error:
         raise LLMError("Claude rejected the credentials. Check ANTHROPIC_API_KEY in the .env file.") from error
     except anthropic.BadRequestError as error:
@@ -191,6 +331,8 @@ def _call_anthropic(provider: dict, model: str, system: str, user_text: str, ima
         output_tokens=message.usage.output_tokens,
         truncated=message.stop_reason == "max_tokens",
         sent={**params, **extra},
+        first_token=first,
+        generation=(ended - request_started - first) if first is not None else None,
     )
 
 

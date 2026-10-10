@@ -303,7 +303,9 @@ function setDeck(deck, keepSelection) {
   state.deck = deck;
   if (!keepSelection) state.selected = new Set(deck.slides.map((s) => s.number));
   $("deckBody").hidden = false;
-  $("deckName").textContent = `${deck.name} (${deck.slides.length} slides)`;
+  const readSeconds = Object.values(deck.timings || {}).reduce((sum, value) => sum + value, 0);
+  $("deckName").textContent = `${deck.name} (${deck.slides.length} slides`
+    + (readSeconds ? `, read in ${readSeconds.toFixed(1)}s)` : ")");
   $("deckWarnings").replaceChildren(...deck.warnings.map((w) => h("li", { text: w })));
   $("useSuggested").hidden = false;
   $("themeSource").textContent = `Suggestion comes from ${deck.theme_source}. Please confirm it against the real brand color.`;
@@ -418,6 +420,23 @@ function fmtCost(value) {
   return "$" + (value < 0.01 ? value.toFixed(5) : value.toFixed(3));
 }
 
+/* One sentence on where the run's time went: model, our own steps, and the rest. */
+function timeLine(s) {
+  const parts = [["model", s.model_seconds], ["browser measuring", s.browser_seconds],
+    ["text and color checks", s.check_seconds], ["building the HTML", s.render_seconds],
+    ["starting the browser", s.browser_start_seconds], ["everything else", s.other_seconds]]
+    .filter(([, value]) => value !== undefined && value !== null);
+  if (parts.length < 2) return null;      // a run saved before timings were recorded
+  let text = "Where the time went: " + parts.map(([name, value]) => `${name} ${value}s`).join(", ") + ".";
+  if (s.first_token_mean !== null && s.first_token_mean !== undefined) {
+    text += ` The model's first words arrived after ${s.first_token_mean}s on average`;
+    text += s.tokens_per_second ? `, then it wrote ${s.tokens_per_second} tokens per second.` : ".";
+  }
+  if (s.tokens_estimated) text += " The provider sent no token counts, so tokens and cost are estimates.";
+  if (s.deck_read_seconds) text += ` Reading the deck took ${s.deck_read_seconds}s when it was uploaded.`;
+  return h("p", { class: "hint", text });
+}
+
 function renderSummary() {
   const run = state.run;
   const panel = $("summaryPanel");
@@ -446,7 +465,7 @@ function renderSummary() {
     ? `Layout measured in ${run.browser}.` : `Layout check skipped: ${run.browser}`;
   $("summary").replaceChildren(...[
     h("p", { class: "hint", text: `${run.provider} / ${run.model}, ${MODE_NAMES[run.knobs.output_mode] || run.knobs.output_mode} mode. ${browser}` }),
-    stats, ...rows,
+    stats, timeLine(s), ...rows,
     run.status !== "done" ? h("p", { class: "status error", text: run.error }) : null,
   ].filter(Boolean));
 }
@@ -543,7 +562,10 @@ function cardBody(number, result, base, rerender) {
       const name = a.kind === "generate" ? "first attempt" : a.kind === "auto_fit" ? "automatic fit"
         : a.kind === "auto_nest" ? "automatic bullet structure" : "repair";
       const fails = Object.values(a.checks).filter((v) => v === "fail").length;
-      const cost = a.kind === "auto_fit" || a.kind === "auto_nest" ? "no model call" : `${a.input_tokens} in, ${a.output_tokens} out, ${a.latency}s`;
+      const cost = a.kind === "auto_fit" || a.kind === "auto_nest" ? "no model call"
+        : `${a.input_tokens} in, ${a.output_tokens} out, ${a.latency}s`
+          + (a.first_token !== null && a.first_token !== undefined ? `, first words after ${a.first_token}s` : "")
+          + (a.usage_estimated ? ", tokens estimated" : "");
       return `${name} (${fails} failing, ${cost}${a.note ? ", " + a.note : ""})`;
     });
     body.append(h("div", { class: "attempts" }, h("b", { text: "Steps: " }), steps.join("  then  ")));

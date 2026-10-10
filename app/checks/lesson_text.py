@@ -24,7 +24,9 @@ from .text_source import BLOCK_TAGS, SKIP_TAGS, tokens
 STOPWORDS = frozenset(
     "a an the of and or to in on at by for with as is are was were be been it its this that these those "
     "from into such can may will not but if than then so also which who whose what when where how why "
-    "we you they he she his her their our your i do does did has have had".split())
+    "we you they he she his her their our your i do does did has have had "
+    # Words that only introduce a list. They disappear when a sentence becomes a list or a set of cards.
+    "include includes including well following follows namely like etc".split())
 VOID_TAGS = {"br", "img", "hr", "meta", "link", "input", "wbr"}
 
 
@@ -121,8 +123,13 @@ def role_segments(html: str) -> list[tuple[str, str]]:
 
 
 def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_words: list[str],
-                      max_heading_words: int) -> list[dict]:
-    """Return three check results: added text, lost text and AI written text."""
+                      max_heading_words: int, title_texts: list[str] | None = None) -> list[dict]:
+    """Return three check results: added text, lost text and AI written text.
+
+    `title_texts` are the slide titles. The model replaces them with its own headings, so a
+    title that did not survive is reported but does not fail the check.
+    """
+    titles = set(title_texts or [])
     source = Source(source_texts, strictness)
     allowed_ui = {" ".join(tokens(word)) for word in ui_words if word.strip()}
     added: list[dict] = []
@@ -157,6 +164,7 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
                                     "AI written text is allowed."})
 
     lost: list[dict] = []
+    retitled: list[dict] = []
     total = kept = 0
     for original in source_texts:
         words = content_words(original)
@@ -166,6 +174,11 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
         total += len(words)
         kept += present
         if present / len(words) < strictness:
+            if original in titles:
+                retitled.append({"kind": "title",
+                                 "detail": f'The slide title "{original[:160]}" was replaced by a heading '
+                                           "the model wrote. Check that nothing important was in it."})
+                continue
             lost.append({"kind": "lost_text",
                          "detail": f'"{original[:160]}" from the slides is missing or changed '
                                    f"({present / len(words):.0%} of its words survive)."})
@@ -184,8 +197,9 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
             "name": "lost_text", "label": "No lost text",
             "status": "fail" if lost else "pass",
             "summary": (f"{len(lost)} source block(s) missing or changed. " if lost else "")
-                       + f"{recall:.0%} of source words kept",
-            "findings": lost[:25], "recall": round(recall, 4),
+                       + f"{recall:.0%} of source words kept"
+                       + (f". {len(retitled)} slide title(s) replaced by new headings" if retitled else ""),
+            "findings": (lost + retitled)[:25], "recall": round(recall, 4),
         },
         {
             "name": "ai_text", "label": "AI written text",

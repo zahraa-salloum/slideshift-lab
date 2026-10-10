@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -377,25 +378,39 @@ def ingest(source: Path, deck_id: str, original_name: str) -> Deck:
     warnings: list[str] = []
     theme_source = ""
     theme: Theme | None = None
+    timings: dict[str, float] = {}
+    clock = time.perf_counter()
+
+    def lap(step: str) -> None:
+        """Book the time since the last lap under `step`."""
+        nonlocal clock
+        now = time.perf_counter()
+        timings[step] = round(timings.get(step, 0) + now - clock, 3)
+        clock = now
 
     if kind == "pdf":
         with pymupdf.open(source) as doc:
             if doc.page_count > config.MAX_SLIDES:
                 raise ValueError(f"This deck has {doc.page_count} pages. The lab accepts up to {config.MAX_SLIDES}.")
             slides = [_pdf_slide(page, index + 1) for index, page in enumerate(doc)]
+        lap("read_text")
         images = _render_pdf_pages(source, deck_dir)
+        lap("render_images")
     else:
         slides = _pptx_slides(source)
         if len(slides) > config.MAX_SLIDES:
             raise ValueError(f"This deck has {len(slides)} slides. The lab accepts up to {config.MAX_SLIDES}.")
+        lap("read_text")
         pdf_copy = deck_dir / "converted.pdf"
         problem = _pptx_to_pdf(source, pdf_copy)
+        lap("export_pptx")
         if problem:
             images = []
             warnings.append(f"No slide images: {problem}. Text was still read. "
                             "Export the deck to PDF in PowerPoint and upload that to get images.")
         else:
             images = _render_pdf_pages(pdf_copy, deck_dir)
+            lap("render_images")
 
     for slide, image in zip(slides, images):
         slide.image = image
@@ -419,6 +434,7 @@ def ingest(source: Path, deck_id: str, original_name: str) -> Deck:
         if theme:
             theme_source = "the color scheme stored in the PPTX file"
 
+    lap("suggest_theme")
     return Deck(id=deck_id, name=original_name, kind=kind, slides=slides,
                 suggested_theme=theme or Theme(), theme_source=theme_source or "defaults",
-                warnings=warnings)
+                warnings=warnings, timings=timings)

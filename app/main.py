@@ -138,7 +138,10 @@ def runs_csv() -> PlainTextResponse:
     writer.writerow(["run", "created", "label", "status", "deck", "provider", "model", *CSV_KNOBS,
                      "slides", "passed", "failed", "errors", "colors_fail", "added_text_fail",
                      "lost_text_fail", "structure_fail", "layout_fail", "format_fail", "consistency", "calls",
-                     "input_tokens", "output_tokens", "model_seconds", "cost_usd", "cost_per_pass_usd"])
+                     "input_tokens", "output_tokens", "model_seconds", "cost_usd", "cost_per_pass_usd",
+                     "first_token_mean_seconds", "tokens_per_second", "render_seconds", "browser_seconds",
+                     "check_seconds", "browser_start_seconds", "other_seconds", "wall_seconds",
+                     "deck_read_seconds"])
     for run in pipeline.list_runs():
         summary = run.get("summary") or {}
         checks = summary.get("checks") or {}
@@ -151,6 +154,9 @@ def runs_csv() -> PlainTextResponse:
             summary.get("consistency_mean"), summary.get("calls"), summary.get("input_tokens"),
             summary.get("output_tokens"), summary.get("model_seconds"), summary.get("cost"),
             summary.get("cost_per_pass"),
+            *[summary.get(key) for key in
+              ("first_token_mean", "tokens_per_second", "render_seconds", "browser_seconds", "check_seconds",
+               "browser_start_seconds", "other_seconds", "wall_seconds", "deck_read_seconds")],
         ])
     return PlainTextResponse(buffer.getvalue(), media_type="text/csv",
                              headers={"Content-Disposition": 'attachment; filename="slideshift_runs.csv"'})

@@ -1,0 +1,145 @@
+"""Tests for the OpenAI compatible client against a small fake provider.
+
+The fake runs on this computer and behaves in the four ways real providers do:
+it streams with token counts, streams without them, refuses the usage option,
+or refuses streaming altogether. No real model is called.
+"""
+import json
+import socket
+import threading
+import time
+
+import pytest
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from app import knobs as knob_defs
+from app.llm import LLMError, call_llm
+
+fake = FastAPI()
+CALLS = {"numbers_stream": 0, "numbers_plain": 0}
+PIECES = ["Hello", " from", " the", " fake", " model"]
+
+
+def _stream(with_usage: bool):
+    def body():
+        time.sleep(0.15)                       # the wait before the first words
+        for piece in PIECES:
+            yield "data: " + json.dumps({"choices": [{"delta": {"content": piece}}]}) + "\n\n"
+            time.sleep(0.02)
+        yield "data: " + json.dumps({"choices": [{"delta": {}, "finish_reason": "stop"}]}) + "\n\n"
+        if with_usage:
+            yield "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": 11, "completion_tokens": 5}}) + "\n\n"
+        yield "data: [DONE]\n\n"
+    return StreamingResponse(body(), media_type="text/event-stream")
+
+
+def _plain():
+    return {"choices": [{"message": {"content": "".join(PIECES)}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 5}}
+
+
+@fake.post("/{kind}/chat/completions")
+async def completions(kind: str, request: Request):
+    body = await request.json()
+    if kind == "full":
+        return _stream(with_usage="stream_options" in body) if body.get("stream") else _plain()
+    if kind == "no_usage_option":              # rejects stream_options, streams without counts
+        if "stream_options" in body:
+            return JSONResponse({"error": "unknown field stream_options"}, status_code=400)
+        return _stream(with_usage=False) if body.get("stream") else _plain()
+    if kind == "no_stream":
+        if body.get("stream"):
+            return JSONResponse({"error": "streaming is not supported"}, status_code=400)
+        return _plain()
+    if kind == "numbers":                      # like Cloudflare: a piece that looks like JSON arrives as a value
+        pieces = ['{"n": ', 137, ', "sub": ', [], ', "title": "Chapter', 1, '"}']
+
+        CALLS["numbers_stream" if body.get("stream") else "numbers_plain"] += 1
+        if not body.get("stream"):
+            return {"choices": [{"message": {"content": '{"n": 137, "sub": [], "title": "Chapter 1"}'},
+                                 "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 11, "completion_tokens": 9}}
+
+        def numbers():
+            for piece in pieces:
+                yield "data: " + json.dumps({"choices": [{"delta": {"content": piece}}]}) + "\n\n"
+            yield "data: " + json.dumps({"choices": [{"delta": {}, "finish_reason": "stop"}]}) + "\n\n"
+            yield "data: [DONE]\n\n"
+        return StreamingResponse(numbers(), media_type="text/event-stream")
+    if kind == "object":                       # plain reply whose content is an object, not a string
+        if body.get("stream"):
+            return JSONResponse({"error": "no stream"}, status_code=400)
+        return {"choices": [{"message": {"content": {"layout": "title"}}, "finish_reason": "stop"}]}
+    return JSONResponse({"error": "temperature is not supported by this model"}, status_code=400)
+
+
+@pytest.fixture(scope="module")
+def base_url():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(fake, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def ask(base_url: str, kind: str):
+    provider = {"id": "fake", "type": "openai", "base_url": f"{base_url}/{kind}", "api_key": "", "missing": []}
+    return call_llm(provider, "fake-model", "system", "user", [], knob_defs.defaults())
+
+
+def test_stream_gives_first_token_time_and_real_usage(base_url):
+    result = ask(base_url, "full")
+    assert result.text == "Hello from the fake model"
+    assert (result.input_tokens, result.output_tokens) == (11, 5)
+    assert not result.usage_estimated
+    assert result.first_token >= 0.14                       # the fake waits 0.15s before its first words
+    assert result.generation > 0
+    assert result.first_token + result.generation <= result.latency + 0.01
+
+
+def test_provider_without_usage_option_still_streams(base_url):
+    result = ask(base_url, "no_usage_option")
+    assert result.text == "Hello from the fake model"
+    assert result.first_token is not None
+    assert result.usage_estimated                           # counts are estimated and flagged as such
+    assert result.retries == 0                              # falling back is not counted as a retry
+
+
+def test_provider_without_streaming_falls_back_to_plain(base_url):
+    result = ask(base_url, "no_stream")
+    assert result.text == "Hello from the fake model"
+    assert result.first_token is None and result.generation is None
+    assert (result.input_tokens, result.output_tokens) == (11, 5)
+
+
+def test_stream_of_values_is_abandoned_for_a_plain_request(base_url):
+    # Two real failures from Cloudflare: the piece 137 arrived as a number, and the piece []
+    # arrived as an empty list, which left "sub":} in the reply. Such a stream can not be put
+    # back together (the space in "Chapter 1" is gone too), so the whole reply is asked for instead.
+    result = ask(base_url, "numbers")
+    assert json.loads(result.text) == {"n": 137, "sub": [], "title": "Chapter 1"}
+    assert result.first_token is None                       # no stream, so no first words time
+    assert (result.input_tokens, result.output_tokens) == (11, 9)
+    assert CALLS == {"numbers_stream": 1, "numbers_plain": 1}
+    ask(base_url, "numbers")                                # the endpoint is remembered
+    assert CALLS == {"numbers_stream": 1, "numbers_plain": 2}
+
+
+def test_plain_reply_with_an_object_as_content(base_url):
+    assert json.loads(ask(base_url, "object").text) == {"layout": "title"}
+
+
+def test_real_error_is_still_reported(base_url):
+    with pytest.raises(LLMError) as error:
+        ask(base_url, "always_fails")
+    assert "temperature is not supported" in str(error.value)

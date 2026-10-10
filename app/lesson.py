@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import time
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -300,14 +301,26 @@ def source_texts(slides: list[SlideIR], include_notes: bool) -> list[str]:
     return [text for slide in slides for text in slide.source_texts(include_notes)]
 
 
+def title_texts(slides: list[SlideIR]) -> list[str]:
+    """Slide titles, in the same form source_texts() returns them."""
+    titles: list[str] = []
+    for slide in slides:
+        for element in slide.elements:
+            if element.kind == "title":
+                titles += [paragraph.text for paragraph in element.paragraphs] or [element.text]
+    return titles
+
+
 def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict,
              browser: LayoutChecker | None, truncated: bool) -> dict:
     """Parse a plan, render the page and run every check. Same result shape as pipeline.evaluate."""
+    started = time.perf_counter()
+    timings: dict[str, float] = {}
     plan, problems = parse_plan(reply or "", knobs["lesson_components"])
     if truncated:
         problems = problems + ["The reply hit the max output tokens limit and was cut off."]
     outcome = {"html": None, "spec": plan.model_dump() if plan else None, "raw": reply or "",
-               "scale": 1.0, "screenshot": None}
+               "scale": 1.0, "screenshot": None, "timings": timings}
     if plan is None:
         outcome["checks"] = [_format_check(problems, fatal=True)]
         return outcome
@@ -316,6 +329,8 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
     source = Source(texts, knobs["text_match"])
     html = render_lesson(plan, theme, source.covers, knobs["ai_explanations"])
     outcome["html"] = html
+    rendered = time.perf_counter()
+    timings["render"] = round(rendered - started, 4)
 
     per_width: dict[str, dict] = {}
     blocked: list[str] = []
@@ -336,13 +351,16 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
                 per_width = {}
                 reason = f"The browser could not load the lesson: {str(error).splitlines()[0]}"
 
+    measured = time.perf_counter()
+    timings["browser"] = round(measured - rendered, 4)
     ui_words = [word.strip() for word in str(knobs["ui_text"]).split(",")]
     outcome["checks"] = [
         _format_check(problems, fatal=False),
         check_colors(html, theme.colors(), knobs["color_tolerance"], knobs["allow_neutrals"], computed=computed),
-        *check_lesson_text(html, texts, knobs["text_match"], ui_words, MAX_HEADING_WORDS),
+        *check_lesson_text(html, texts, knobs["text_match"], ui_words, MAX_HEADING_WORDS, title_texts(slides)),
         _layout_check(per_width, blocked, reason),
     ]
+    timings["checks"] = round(time.perf_counter() - measured, 4)
     return outcome
 
 

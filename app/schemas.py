@@ -98,6 +98,8 @@ class Deck(BaseModel):
     suggested_theme: Theme = Field(default_factory=Theme)
     theme_source: str = ""
     warnings: list[str] = Field(default_factory=list)
+    # Seconds spent reading the deck, by step. Empty for decks uploaded before this was recorded.
+    timings: dict[str, float] = Field(default_factory=dict)
 
 
 def _plain(value: object) -> object:

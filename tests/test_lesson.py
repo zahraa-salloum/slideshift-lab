@@ -166,6 +166,24 @@ def test_roles_and_regrouped_wording():
     assert segments == [("1", "ui"), ("Goals", "heading"), ("integrity", ""), ("new text", "ai")]
 
 
+def test_list_wording_and_replaced_titles_do_not_fail(browser):
+    # From the first real run: a sentence turned into a list lost only "include" and "as well as",
+    # and the slide title was replaced by the lesson title. Neither is lost content.
+    slides = [SlideIR(number=1, title="Chapter 1 Introduction", elements=[
+        SlideElement(id="a", kind="title", text="Chapter 1 Introduction"),
+        SlideElement(id="b", kind="text", text="Methods of protection include organizational policies and "
+                     "procedures, as well as technical means such as encryption and secure communications protocols."),
+    ])]
+    reply = plan({"component": "key_points", "heading": "Methods of Protection", "source_slides": [1], "reason": "x",
+                  "items": ["organizational policies and procedures",
+                            "technical means such as encryption and secure communications protocols"]},
+                 title="Cybersecurity")
+    outcome = lesson.evaluate(reply, slides, THEME, knob_defs.validate({}), browser, False)
+    lost = next(check for check in outcome["checks"] if check["name"] == "lost_text")
+    assert lost["status"] == "pass", lost
+    assert [finding["kind"] for finding in lost["findings"]] == ["title"]      # reported, not failed
+
+
 def test_mock_planner_gives_a_usable_plan(browser):
     import random
     context = {"slides": [slide.model_dump() for slide in SLIDES]}

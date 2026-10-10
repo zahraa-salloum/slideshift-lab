@@ -28,6 +28,7 @@ from .schemas import Deck, RunRequest, SlideElement, SlideIR, SlideSpec, Theme
 _MARKER = re.compile(r"^\s*=+\s*SLIDE\s+(\d+)\s*=+\s*$", re.IGNORECASE | re.MULTILINE)
 _FENCE = re.compile(r"^\s*```[a-zA-Z]*\s*\n?|\n?\s*```\s*$")
 MAX_CONSECUTIVE_ERRORS = 3
+TOOL_STEPS = ("render", "browser", "checks")     # the timed steps of our own code, per attempt
 
 RUNS: dict[str, dict] = {}
 _CANCELLED: set[str] = set()
@@ -249,6 +250,7 @@ def _format_check(problems: list[str], fatal: bool) -> dict:
 def evaluate(chunk: str | None, slide: SlideIR, total: int, theme: Theme, knobs: dict,
              browser: LayoutChecker | None, truncated: bool) -> dict:
     """Parse one slide's chunk, render it if needed and run every check."""
+    started = time.perf_counter()
     problems: list[str] = []
     spec = html = None
     if chunk is None or not chunk.strip():
@@ -262,13 +264,14 @@ def evaluate(chunk: str | None, slide: SlideIR, total: int, theme: Theme, knobs:
     if truncated:
         problems.append("The reply hit the max output tokens limit and was cut off.")
 
+    timings = {"render": round(time.perf_counter() - started, 4)}
     outcome = {"html": html, "spec": spec.model_dump() if spec else None, "raw": chunk or "",
-               "scale": 1.0, "screenshot": None}
+               "scale": 1.0, "screenshot": None, "timings": timings}
     if html is None:
         outcome["checks"] = [_format_check(problems, fatal=True)]
         return outcome
     checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
-                                    theme.colors(), knobs, browser, slide.outline())
+                                    theme.colors(), knobs, browser, slide.outline(), timings)
     outcome["checks"] = [_format_check(problems, fatal=False)] + checks
     outcome["screenshot"] = screenshot
     return outcome
@@ -295,11 +298,13 @@ def auto_nest(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: di
     note = "; ".join(part for part in (
         f"{moved} sub-bullet(s) moved under their bullet" if moved else "",
         f"bullet removed from {unbulleted} plain line(s)" if unbulleted else "") if part)
+    started = time.perf_counter()
     html = render_slide(spec, theme, slide.number, total, 1.0, knobs["min_font_px"])
+    timings = {"render": round(time.perf_counter() - started, 4)}
     checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
-                                    theme.colors(), knobs, browser, outline)
+                                    theme.colors(), knobs, browser, outline, timings)
     return {**outcome, "html": html, "spec": spec.model_dump(), "screenshot": screenshot,
-            "checks": [outcome["checks"][0]] + checks, "note": note}
+            "checks": [outcome["checks"][0]] + checks, "note": note, "timings": timings}
 
 
 def auto_fit(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: dict,
@@ -312,12 +317,15 @@ def auto_fit(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: dic
         return None
     spec = SlideSpec.model_validate(outcome["spec"])
     best = None
+    timings: dict[str, float] = {}
     for scale in fit_scales(knobs["min_font_px"])[1:]:
+        started = time.perf_counter()
         html = render_slide(spec, theme, slide.number, total, scale, knobs["min_font_px"])
+        timings["render"] = round(timings.get("render", 0) + time.perf_counter() - started, 4)
         checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
-                                        theme.colors(), knobs, browser, slide.outline())
-        best ={**outcome, "html": html, "scale": scale, "screenshot": screenshot,
-                "checks": [outcome["checks"][0]] + checks}
+                                        theme.colors(), knobs, browser, slide.outline(), timings)
+        best = {**outcome, "html": html, "scale": scale, "screenshot": screenshot,
+                "checks": [outcome["checks"][0]] + checks, "timings": timings}
         layout = next(check for check in checks if check["name"] == "layout")
         if not has_overflow(layout):
             break
@@ -338,8 +346,14 @@ def _attempt_record(kind: str, outcome: dict, result: LLMResult | None, share: f
         "input_tokens": round(result.input_tokens * share) if result else 0,
         "output_tokens": round(result.output_tokens * share) if result else 0,
         "latency": round(result.latency * share, 3) if result else 0.0,
+        # Model time split in two: waiting for the first piece of text, then generating the rest.
+        "first_token": result.first_token if result else None,
+        "generation": round(result.generation * share, 3) if result and result.generation is not None else None,
+        "usage_estimated": bool(result and result.usage_estimated),
         "retries": result.retries if result else 0,
         "sent": result.sent if result else {},
+        # Seconds our own code spent on this attempt: building the HTML, the browser, the other checks.
+        "timings": dict(outcome.get("timings") or {}),
     }
 
 
@@ -383,6 +397,7 @@ def start_run(request: RunRequest) -> dict:
         "progress": {"done": 0, "message": "Starting",
                      "total": knobs["repeats"] * (1 if knobs["output_mode"] == "lesson" else len(numbers))},
         "results": [], "summary": {}, "error": "", "browser": "",
+        "browser_start_seconds": 0.0, "deck_read_seconds": round(sum(deck.timings.values()), 3),
     }
     _run_dir(run_id).mkdir(parents=True, exist_ok=True)
     with _LOCK:
@@ -414,6 +429,8 @@ def _store_result(run: dict, slide: SlideIR, repeat: int, outcome: dict | None, 
         "output_tokens": sum(a["output_tokens"] for a in attempts),
         "latency": round(sum(a["latency"] for a in attempts), 3),
         "calls": sum(1 for a in attempts if a["kind"] in ("generate", "repair")),
+        "timings": {key: round(sum((a.get("timings") or {}).get(key, 0) for a in attempts), 3)
+                    for key in TOOL_STEPS},
         "text": visible_text(outcome["html"]) if has_html else "",
     }
     with _LOCK:
@@ -532,9 +549,11 @@ def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
     batches = [slides[i:i + size] for i in range(0, len(slides), size)]
     consecutive_errors = 0
     try:
+        browser_started = time.perf_counter()
         with LayoutChecker() as browser:
             with _LOCK:
                 run["browser"] = browser.browser_name if browser.available else browser.reason
+                run["browser_start_seconds"] = round(time.perf_counter() - browser_started, 3)
             for repeat in range(1, knobs["repeats"] + 1):
                 if knobs["output_mode"] == "lesson":
                     if run["id"] in _CANCELLED:
@@ -612,7 +631,23 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
             ratios = [difflib.SequenceMatcher(None, a, b).ratio() for a, b in combinations(texts, 2)]
             consistency[str(number)] = round(sum(ratios) / len(ratios), 4)
 
+    attempts = [attempt for entry in results for attempt in entry["attempts"]]
+    firsts = [attempt["first_token"] for attempt in attempts if attempt.get("first_token") is not None]
+    generation = sum(attempt["generation"] for attempt in attempts if attempt.get("generation"))
+    generated = sum(attempt["output_tokens"] for attempt in attempts if attempt.get("generation"))
+    tool = {key: round(sum((entry.get("timings") or {}).get(key, 0) for entry in results), 2) for key in TOOL_STEPS}
+    model_seconds = round(sum(entry["latency"] for entry in results), 2)
+    browser_start = run.get("browser_start_seconds") or 0.0
+
     return {
+        # Where the time went. "other" is what is left: saving files, waiting between retries and so on.
+        "first_token_mean": round(sum(firsts) / len(firsts), 3) if firsts else None,
+        "tokens_per_second": round(generated / generation, 1) if generation else None,
+        "render_seconds": tool["render"], "browser_seconds": tool["browser"], "check_seconds": tool["checks"],
+        "browser_start_seconds": browser_start,
+        "other_seconds": round(max(0.0, wall_seconds - model_seconds - sum(tool.values()) - browser_start), 2),
+        "deck_read_seconds": run.get("deck_read_seconds"),
+        "tokens_estimated": any(attempt.get("usage_estimated") for attempt in attempts),
         "slides": len(results), "passed": passed,
         "failed": sum(1 for entry in results if entry["status"] == "fail"),
         "errors": sum(1 for entry in results if entry["status"] == "error"),
@@ -620,7 +655,7 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
         "input_tokens": input_tokens, "output_tokens": output_tokens,
         "calls": sum(entry["calls"] for entry in results),
         "retries": sum(a["retries"] for entry in results for a in entry["attempts"]),
-        "model_seconds": round(sum(entry["latency"] for entry in results), 2),
+        "model_seconds": model_seconds,
         "wall_seconds": round(wall_seconds, 2),
         "cost": cost,
         "cost_per_pass": round(cost / passed, 6) if cost is not None and passed else None,

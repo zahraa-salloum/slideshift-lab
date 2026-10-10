@@ -274,5 +274,10 @@ shade off, so type the real brand color when you know it.
 | The provider returns an error about a parameter | That provider does not accept the setting | Switch the setting off |
 | Only theme colors: fail on a gray | A neutral color that is not in the theme | Fix the output, or allow neutrals if grays are acceptable |
 | No lost text: fail on a reworded sentence | The model paraphrased | Keep strictness and let repair fix it, or lower strictness slightly |
+| No "first words" time in the summary | The provider does not stream plain text (Cloudflare), or it is the mock | Nothing to do. Total model time is still recorded |
+| "tokens estimated" next to the numbers | The provider sent no token counts with a streamed reply | Treat tokens and cost for that run as approximate |
+| "No lost text" passes but lists a slide title | Lesson mode: the model replaced the title with its own heading | Read the note and check nothing important was in the title |
+| The lesson uses only text and key points | The model played safe | Try a larger model, or untick text and key points to force other choices |
+| A change to the code has no effect | The lab is still running the old code | Close the lab and start it again |
 | Layout: skipped | No browser was found for measuring | Install Edge or Chrome |
 | Cost shows "unknown" | No price for this model in `providers.json` | Add input_price and output_price there |
