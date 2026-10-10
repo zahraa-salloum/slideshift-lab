@@ -79,6 +79,18 @@ callout and quiz.
   headings (the model writes them, kept under 12 words), AI text (only where
   you allowed it, listed for approval) and fixed interface words.
 - The layout check measures the page at phone, tablet and desktop width.
+- **Page style** chooses how the HTML is read: one scrolling page, or slides
+  shown one screen at a time. Slides move with the Space bar, the arrow keys,
+  a swipe or the Previous and Next buttons, and print one screen per page.
+  If the script does not run, the screens are simply stacked, so the page
+  still works. Space on a focused button presses that button, so after
+  clicking a card use the arrow keys.
+- **Slide structure** chooses how closely the lesson follows the original.
+  With *AI may regroup and expand* the model groups content as it sees fit,
+  so the number of screens can differ from the deck. With *Keep the original
+  slides* there is one screen for each original slide, in the same order,
+  each holding only its own content. The model still picks the component
+  inside each slide.
 - The result card shows the original slides, the page at three preview
   widths, and a table of what the model chose and why.
 
@@ -198,7 +210,8 @@ to one mode only. KNOBS_GUIDE.md has the full table.
 | No lost text | Source text that is missing or changed | all |
 | Structure kept | A leftover bullet mark shown as text, a sub-bullet shown as a main bullet, a plain line shown with a bullet, one paragraph split into several items | template, raw HTML |
 | AI written text | Lists the headings the model wrote and any new AI text that needs lecturer approval. A warning, not a failure | lesson |
-| Layout | Content outside the slide, overlaps, clipped boxes, tiny text, external files. In lesson mode: measured at phone, tablet and desktop width, and sideways scrolling counts as a failure | all |
+| Original slides kept | With "Keep the original slides": a section built from more than one slide, slides out of order, a slide with no section. Text is then also compared slide by slide, so content moved to another slide shows as added there and lost here | lesson |
+| Layout | Content outside the slide, overlaps, clipped boxes, tiny text, external files. In lesson mode: measured at phone, tablet and desktop width, and sideways scrolling counts as a failure. With the slides page style, a screen too tall to fit is reported: it fails when the model is free to split it, and is only noted when the slides are kept | all |
 
 When a check fails the lab first tries a fix with no model call (in template
 mode: moving a sub-bullet back under its bullet, taking the bullet off a plain
@@ -305,6 +318,7 @@ app/
 tests/
   test_checks.py     the slide checks, starting with the instructor's three failures
   test_lesson.py     lesson mode
+  test_lesson_layout.py  page style and slide structure
   test_llm_stream.py the model client against a fake provider
 samples/             sample decks, two hand written lesson plans and their pages
 data/                uploaded decks and saved runs (not in git)
@@ -323,7 +337,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-64 tests. No test calls a real model. The model client is tested against a
+76 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
@@ -345,6 +359,13 @@ and provider behaviour in `tests/test_llm_stream.py`.
 - Only upload decks you are allowed to send to the provider you selected.
 
 ## Change log
+
+**Page style and slide structure**
+- Added "Page style": one scrolling page, or slides moved with Space and the
+  arrow keys.
+- Added "Slide structure": let the model regroup and expand, or keep one
+  screen for each original slide with only that slide's content.
+- Added the "Original slides kept" check and the slide by slide text check.
 
 **Lesson mode**
 - Added the lesson page mode: a planner step, twelve components, a

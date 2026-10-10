@@ -632,6 +632,9 @@ function renderLessonCard(variants) {
         type: "button", class: "ghost" + (w === width ? " on" : ""), text: w ? `${label} (${w} px)` : label,
         onclick: () => { state.lessonWidth = w; rerender(); } })),
       h("a", { href: base + "/html", target: "_blank", rel: "noopener", text: "Open in a new tab" })));
+    if (run.knobs.lesson_layout === "slides") {
+      view.append(h("p", { class: "hint", text: "Shown as slides. Click inside the page, then press Space or the arrow keys, or use Previous and Next." }));
+    }
     view.append(h("iframe", { class: "lessonframe", src: base + "/html", title: "Generated lesson page",
       sandbox: "allow-scripts", style: width ? `width:${width}px` : "" }));
   } else {

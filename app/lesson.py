@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from .checks.colors import check_colors
 from .checks.layout import LayoutChecker
 from .checks.lesson_text import Source, check_lesson_text
-from .lesson_render import render_lesson
+from .lesson_render import render_fragments, render_lesson
 from .schemas import SlideIR, Theme
 
 WIDTHS = {"phone": 390, "tablet": 768, "desktop": 1280}
@@ -86,8 +86,26 @@ EXPLANATIONS_OFF = ('Do not write explanations of your own. Use flip_cards only 
                     'definition for each term. Do not use the section "note" field.')
 
 USER_LESSON = """Plan one lesson from the following {count} slide(s).
-
+{rules}
 {slides}"""
+
+# Added to the user message (not the editable system prompt), so the two structure settings
+# reach the model even when the system prompt was changed in the UI.
+RULE_KEEP = ('Keep the original slides. This replaces the general instruction about regrouping. Go through '
+             'the slides in order and plan each slide on its own: every section takes its content from exactly '
+             'one slide and lists only that slide in "source_slides". Do not move content from one slide to '
+             'another, do not merge slides and do not skip a slide. A slide may still become more than one '
+             'section, and you still choose the best component for its content.')
+RULE_SLIDES_FREE = ('The lesson is shown as slides, one screen at a time. Every section that has a heading '
+                    'starts a new screen, and a section with an empty heading stays on the screen above it. '
+                    'Keep each screen short enough to fit without scrolling, and use more screens rather than '
+                    'crowded ones.')
+RULE_SLIDES_KEEP = ('The lesson is shown as slides, with one screen for each original slide, so keep the '
+                    'sections of a slide compact.')
+# Reads each screen as the reader sees it: [content height, screen height], in screen order.
+SCREEN_PROBE = """() => Array.from(document.querySelectorAll('.screen')).map(s => {
+  const shown = s.classList.contains('active'); s.classList.add('active');
+  const size = [s.scrollHeight, s.clientHeight]; if (!shown) s.classList.remove('active'); return size; })"""
 
 REPAIR_LESSON = """Your previous lesson plan failed these automatic checks:
 
@@ -98,7 +116,7 @@ Source slides:
 
 Your previous plan:
 {previous}
-
+{rules}
 Return the corrected plan as one JSON object in exactly the same format. Change only what is needed to pass the checks."""
 
 
@@ -224,6 +242,15 @@ def component_docs(allowed: list[str]) -> str:
     return "\n".join(f"- {name}: {COMPONENTS[name][0]}\n  {COMPONENTS[name][1]}" for name in allowed)
 
 
+def structure_rules(knobs: dict) -> str:
+    """The lines added to the user message for the page style and slide structure settings."""
+    keep = knobs["lesson_structure"] == "keep"
+    rules = [RULE_KEEP] if keep else []
+    if knobs["lesson_layout"] == "slides":
+        rules.append(RULE_SLIDES_KEEP if keep else RULE_SLIDES_FREE)
+    return ("\n" + "\n".join(rules) + "\n") if rules else ""
+
+
 def prompt_values(knobs: dict) -> dict[str, str]:
     return {
         "components": component_docs(knobs["lesson_components"]),
@@ -258,7 +285,10 @@ def parse_plan(reply: str, allowed: list[str]) -> tuple[LessonPlan | None, list[
 
 
 # ------------------------------------------------------------------- checks
-def _layout_check(per_width: dict[str, dict], blocked: list[str], reason: str) -> dict:
+def _layout_check(per_width: dict[str, dict], blocked: list[str], reason: str,
+                  tall_screens: list[str] | None = None, tall_fails: bool = True) -> dict:
+    """`tall_screens` lists the screens of a slides page that do not fit one screen. They fail the
+    check when the model is free to split a screen, and are only noted when the slides are kept."""
     label = "Responsive layout, nothing overlaps"
     if not per_width:
         return {"name": "layout", "label": label, "status": "skipped",
@@ -277,15 +307,96 @@ def _layout_check(per_width: dict[str, dict], blocked: list[str], reason: str) -
         findings += [{"kind": "small_text", "detail": f"{at} text is too small: {item}"}
                      for item in data["small"][:5]]
     findings += [{"kind": "external", "detail": f"Tried to load an external file: {url}"} for url in blocked[:10]]
+    findings += [{"kind": "tall_screen" if tall_fails else "note", "detail": detail}
+                 for detail in (tall_screens or [])[:10]]
     counts: dict[str, int] = {}
     for finding in findings:
         counts[finding["kind"]] = counts.get(finding["kind"], 0) + 1
+    failed = any(finding["kind"] != "note" for finding in findings)
     return {
-        "name": "layout", "label": label, "status": "fail" if findings else "pass",
+        "name": "layout", "label": label, "status": "fail" if failed else "pass",
         "summary": ", ".join(f"{count} {kind.replace('_', ' ')}" for kind, count in counts.items())
                    or "Fits on phone, tablet and desktop with no overlaps",
         "findings": findings,
     }
+
+
+def _tall_screens(sizes: list | None) -> list[str]:
+    """Screens of a slides page whose content is taller than the screen, measured on a desktop."""
+    tall = []
+    for position, size in enumerate(sizes or [], start=1):
+        content, screen = size
+        if content > screen + 4:
+            tall.append(f"Screen {position} is {content} px tall but a screen shows {screen} px, so the reader "
+                        "has to scroll inside it. Put less on this screen.")
+    return tall
+
+
+def _kept_check(plan: "LessonPlan", slides: list[SlideIR], include_notes: bool) -> dict:
+    """Keep the original slides: every section comes from exactly one slide, in slide order."""
+    numbers = [slide.number for slide in slides]
+    findings: list[str] = []
+    used: set[int] = set()
+    furthest = -1
+    for position, section in enumerate(plan.sections, start=1):
+        where = f"Section {position} ({section.component})"
+        own = [number for number in section.source_slides if number in numbers]
+        if len(section.source_slides) != 1 or len(own) != 1:
+            findings.append(f"{where} lists source slides {section.source_slides}. Every section must come "
+                            f"from exactly one of the selected slides {numbers}.")
+            continue
+        used.add(own[0])
+        index = numbers.index(own[0])
+        if index < furthest:
+            findings.append(f"{where} goes back to slide {own[0]} after slide {numbers[furthest]}. "
+                            "Sections must follow the order of the slides.")
+        furthest = max(furthest, index)
+    for slide in slides:
+        if slide.number not in used and slide.source_texts(include_notes):
+            findings.append(f"Slide {slide.number} has no section, so its screen would be empty.")
+    return {
+        "name": "slides_kept", "label": "Original slides kept",
+        "status": "fail" if findings else "pass",
+        "summary": f"{len(findings)} problem(s) with the slide structure" if findings
+                   else f"{len(numbers)} slide(s) in, {len(numbers)} out, in the same order",
+        "findings": [{"kind": "slides_kept", "detail": detail} for detail in findings[:20]],
+    }
+
+
+def _kept_text_checks(plan: "LessonPlan", slides: list[SlideIR], html: str, source: Source, knobs: dict,
+                      ui_words: list[str]) -> list[dict]:
+    """Text checks for kept slides: each slide's sections are compared with that slide only,
+    so content moved from one slide to another shows up as added on one and lost on the other."""
+    fragments = render_fragments(plan, source.covers, knobs["ai_explanations"], [slide.number for slide in slides])
+    added: list[dict] = []
+    lost: list[dict] = []
+    words = kept = 0.0
+    for slide in slides:
+        texts = slide.source_texts(knobs["include_notes"])
+        slide_added, slide_lost, _ = check_lesson_text(fragments[slide.number], texts, knobs["text_match"],
+                                                       ui_words, MAX_HEADING_WORDS, title_texts([slide]))
+        for finding in slide_added["findings"]:
+            added.append({**finding, "detail": f"Slide {slide.number}: {finding['detail']}"})
+        for finding in slide_lost["findings"]:
+            lost.append({**finding, "detail": f"Slide {slide.number}: {finding['detail']}"})
+        weight = sum(len(text.split()) for text in texts)
+        words += weight
+        kept += weight * slide_lost.get("recall", 1.0)
+    recall = kept / words if words else 1.0
+    really_lost = [finding for finding in lost if finding["kind"] == "lost_text"]
+    whole_page = check_lesson_text(html, source.texts, knobs["text_match"], ui_words, MAX_HEADING_WORDS,
+                                   title_texts(slides))
+    return [
+        {"name": "added_text", "label": "No unapproved added text", "status": "fail" if added else "pass",
+         "summary": f"{len(added)} piece(s) of text that do not come from their own slide" if added
+                    else "All content text comes from its own slide",
+         "findings": added[:25]},
+        {"name": "lost_text", "label": "No lost text", "status": "fail" if really_lost else "pass",
+         "summary": (f"{len(really_lost)} source block(s) missing from their own slide. " if really_lost else "")
+                    + f"About {recall:.0%} of source words kept, slide by slide",
+         "findings": lost[:25], "recall": round(recall, 4)},
+        whole_page[2],
+    ]
 
 
 def _format_check(problems: list[str], fatal: bool) -> dict:
@@ -327,7 +438,10 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
 
     texts = source_texts(slides, knobs["include_notes"])
     source = Source(texts, knobs["text_match"])
-    html = render_lesson(plan, theme, source.covers, knobs["ai_explanations"])
+    as_slides = knobs["lesson_layout"] == "slides"
+    keep = knobs["lesson_structure"] == "keep"
+    html = render_lesson(plan, theme, source.covers, knobs["ai_explanations"],
+                         layout=knobs["lesson_layout"], keep_slides=[slide.number for slide in slides] if keep else None)
     outcome["html"] = html
     rendered = time.perf_counter()
     timings["render"] = round(rendered - started, 4)
@@ -335,18 +449,20 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
     per_width: dict[str, dict] = {}
     blocked: list[str] = []
     computed = None
+    screen_sizes = None
     reason = "Browser check not available"
     if browser is not None:
         reason = browser.reason
         if browser.available:
             try:
                 for name, width in WIDTHS.items():
-                    data, shot, seen = browser.measure(html, knobs["min_font_px"], width=width,
-                                                       free_height=True, mark=CHECKING_CLASS)
+                    data, shot, seen = browser.measure(
+                        html, knobs["min_font_px"], width=width, free_height=True, mark=CHECKING_CLASS,
+                        probe=SCREEN_PROBE if as_slides and name == "desktop" else "")
                     per_width[name] = data
                     blocked += [url for url in seen if url not in blocked]
                     if name == "desktop":
-                        outcome["screenshot"], computed = shot, data["colors"]
+                        outcome["screenshot"], computed, screen_sizes = shot, data["colors"], data.get("probe")
             except Exception as error:  # noqa: BLE001 - a broken page must not stop the run
                 per_width = {}
                 reason = f"The browser could not load the lesson: {str(error).splitlines()[0]}"
@@ -354,11 +470,15 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
     measured = time.perf_counter()
     timings["browser"] = round(measured - rendered, 4)
     ui_words = [word.strip() for word in str(knobs["ui_text"]).split(",")]
+    text_checks = (_kept_text_checks(plan, slides, html, source, knobs, ui_words) if keep else
+                   check_lesson_text(html, texts, knobs["text_match"], ui_words, MAX_HEADING_WORDS,
+                                     title_texts(slides)))
     outcome["checks"] = [
         _format_check(problems, fatal=False),
         check_colors(html, theme.colors(), knobs["color_tolerance"], knobs["allow_neutrals"], computed=computed),
-        *check_lesson_text(html, texts, knobs["text_match"], ui_words, MAX_HEADING_WORDS, title_texts(slides)),
-        _layout_check(per_width, blocked, reason),
+        *text_checks,
+        *([_kept_check(plan, slides, knobs["include_notes"])] if keep else []),
+        _layout_check(per_width, blocked, reason, _tall_screens(screen_sizes), tall_fails=not keep),
     ]
     timings["checks"] = round(time.perf_counter() - measured, 4)
     return outcome
@@ -419,7 +539,9 @@ def mock_plan(context: dict, knobs: dict, sloppy: float, rng: random.Random) -> 
     if "quiz" in allowed and sections:
         lines = [item["text"] for section in sections for item in section.get("items", []) if item.get("text")]
         if len(lines) >= 2:
-            sections.append({"component": "quiz", "heading": "Check yourself", "source_slides": [],
+            # With kept slides a quiz must belong to one slide, so it goes on the last one.
+            sections.append({"component": "quiz", "heading": "Check yourself",
+                             "source_slides": [slides[-1]["number"]] if knobs["lesson_structure"] == "keep" else [],
                              "reason": "A quick self test at the end.",
                              "questions": [{"question": "Which of these lines is from this lesson?",
                                             "options": [lines[0], "None of the lines in this lesson"],

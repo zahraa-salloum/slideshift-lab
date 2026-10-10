@@ -42,6 +42,8 @@ the most confusion, so check it first when a knob seems to do nothing.
 | Repeats | yes | yes | yes (repeats the whole lesson) |
 | Components the model may choose | no | no | yes |
 | Allow AI written explanations | no | no | yes |
+| Page style | no | no | yes |
+| Slide structure | no | no | yes |
 | Automatic fit | yes | no | no |
 | Automatic bullet structure | yes | no | no |
 | Repair loops | yes | yes | yes |
@@ -153,6 +155,35 @@ These two only work when Output mode is **Lesson page**.
 |---|---|---|
 | **Components the model may choose** | all except quiz | The visual building blocks the model can pick from |
 | **Allow AI written explanations** | off | Lets the model write flip card definitions and short section notes |
+| **Page style** | one scrolling page | How the finished HTML is read: a scrolling page, or slides one screen at a time |
+| **Slide structure** | AI may regroup and expand | Whether the lesson may be reorganised, or must keep the original slides one for one |
+
+**Page style**
+
+* **One scrolling page** reads like an article. It suits phones and reading at
+  home.
+* **Slides** shows one screen at a time, like a presentation. The Space bar,
+  the arrow keys, a swipe or the Previous and Next buttons move between
+  screens. Space on a focused button presses that button, so after clicking a
+  card use the arrow keys. In the lab preview, click inside the page first.
+* With slides, the layout check reports any screen that is too tall to fit
+  and has to scroll.
+
+**Slide structure**
+
+* **AI may regroup and expand**: one slide may become several screens and
+  several slides may become one. The number of screens can differ from the
+  original. A screen that is too tall fails the layout check, and the repair
+  loop asks the model to split it.
+* **Keep the original slides**: the same number of slides, in the same order,
+  each with only its own content. The model still chooses the component
+  inside each slide. Two things enforce it: the "Original slides kept" check,
+  and text compared slide by slide. A quiz must belong to one slide. A screen
+  that is too tall is only noted, because the model is not allowed to split
+  it.
+* The two settings combine. Kept slides shown as slides have no separate
+  title screen, so the count matches the original exactly. Kept slides on a
+  scrolling page keep the title header and mark each slide with a dashed line.
 
 The components:
 

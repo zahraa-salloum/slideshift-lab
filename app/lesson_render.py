@@ -19,6 +19,10 @@ from .schemas import Theme
 
 AI_TAG = '<span class="tag" data-role="ui">AI added</span>'
 AI_ROLE = ' data-role="ai"'
+EMPTY_SLIDE = '<p class="hint" data-role="ui">No text could be read from this slide.</p>'
+NAV = ('<nav class="nav" data-role="ui" aria-label="Slides">'
+       '<button id="prev" type="button">Previous</button><span class="count" id="count"></span>'
+       '<button id="next" type="button">Next</button></nav><div class="bar" id="bar"></div>')
 
 CSS = """
 *{box-sizing:border-box}
@@ -137,6 +141,37 @@ td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 .why{margin-top:8px;color:var(--muted);font-size:.96rem}
 .score{margin-top:20px;padding-top:14px;border-top:1px solid var(--line);font-weight:700;color:var(--primary)}
 
+/* Kept slides on a scrolling page: a quiet line marks where each original slide starts. */
+.kept .screen+.screen{margin-top:40px;padding-top:4px;border-top:2px dashed var(--line)}
+
+/* Slides page style. Without script every screen is simply stacked, so the page still works. */
+.nav,.bar{display:none}
+.slides.js body{overflow:hidden}
+.slides.js .wrap{max-width:none;padding:0;height:100vh;height:100dvh}
+.slides.js .screen{display:none;height:100%;overflow-y:auto;margin:0;border:0;padding:28px 16px 88px}
+.slides.js .screen.active{display:block}
+.slides.js .inner{max-width:920px;min-height:100%;margin:0 auto;display:flex;flex-direction:column;justify-content:center}
+.slides.js .inner>.sec:first-child{margin-top:0}
+.slides.js .nav{display:flex;position:fixed;left:0;right:0;bottom:0;align-items:center;justify-content:center;gap:12px;
+  padding:10px 16px;background:var(--background);border-top:1px solid var(--line)}
+.nav button{border:1px solid var(--primary-line);background:var(--background);color:var(--primary);
+  padding:8px 20px;border-radius:99px;font-weight:600}
+.nav button:disabled{opacity:.4;cursor:default}
+.nav .count{min-width:72px;text-align:center;color:var(--muted);font-size:15px}
+.slides.js .bar{display:block;position:fixed;left:0;top:0;height:4px;width:0;background:var(--accent);transition:width .25s}
+.checking.slides.js body{overflow:visible}
+.checking.slides.js .wrap{height:auto}
+.checking.slides.js .screen{display:block;height:auto;overflow:visible;padding-bottom:28px}
+.checking.slides.js .inner{min-height:0;display:block}
+.checking.slides.js .nav{position:static}
+.checking.slides.js .bar{display:none}
+@media print{
+  .slides.js body{overflow:visible}
+  .slides.js .wrap{height:auto}
+  .slides.js .screen{display:block;height:auto;overflow:visible;break-after:page}
+  .slides.js .nav,.slides.js .bar{display:none}
+}
+
 /* Layout check mode: every hidden part is laid out in full so it can be measured. */
 .checking .reveal .a{grid-template-rows:1fr}
 .checking .faces{display:block;transform:none}
@@ -164,6 +199,39 @@ document.querySelectorAll('.quiz').forEach(function(q){
       if(k===answer){score++;}else{o.classList.add('wrong');}
       var why=x.querySelector('.why');if(why){why.hidden=false;}
       out.textContent=score+' / '+questions.length;};});});});
+(function(){
+  var root=document.documentElement,screens=document.querySelectorAll('.screen');
+  if(!root.classList.contains('slides')||!screens.length){return;}
+  root.classList.add('js');
+  var at=0,prev=document.getElementById('prev'),next=document.getElementById('next'),
+      count=document.getElementById('count'),bar=document.getElementById('bar');
+  function show(i){
+    at=Math.max(0,Math.min(screens.length-1,i));
+    screens.forEach(function(s,k){s.classList.toggle('active',k===at);});
+    prev.disabled=at===0;next.disabled=at===screens.length-1;
+    count.textContent=(at+1)+' / '+screens.length;
+    bar.style.width=(100*(at+1)/screens.length)+'%';
+    screens[at].scrollTop=0;
+  }
+  prev.onclick=function(){show(at-1);};
+  next.onclick=function(){show(at+1);};
+  document.addEventListener('keydown',function(e){
+    /* Space on a focused button presses that button, as everywhere on the web. Arrow keys always move. */
+    var onControl=e.target&&e.target.closest&&e.target.closest('button,input,select,textarea');
+    if(e.key==='ArrowRight'||e.key==='PageDown'||(e.key===' '&&!e.shiftKey&&!onControl)){e.preventDefault();show(at+1);}
+    else if(e.key==='ArrowLeft'||e.key==='PageUp'||(e.key===' '&&e.shiftKey&&!onControl)){e.preventDefault();show(at-1);}
+    else if(e.key==='Home'){show(0);}
+    else if(e.key==='End'){show(screens.length-1);}
+  });
+  var startX=null;
+  document.addEventListener('touchstart',function(e){startX=e.touches[0].clientX;},{passive:true});
+  document.addEventListener('touchend',function(e){
+    if(startX===null){return;}
+    var moved=e.changedTouches[0].clientX-startX;startX=null;
+    if(Math.abs(moved)>60){show(at+(moved<0?1:-1));}
+  },{passive:true});
+  show(0);
+})();
 """
 
 
@@ -285,32 +353,91 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool) -> str
             f'<p class="score" data-role="ui">Score: <span>0 / {len(section.questions)}</span></p></div>')
 
 
-def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: bool) -> str:
-    """Build the page. `covers(text)` says whether a text comes from the slides."""
-    parts = ['<header class="hero">'
-             f'<h1 data-role="heading">{escape(plan.title or "Lesson")}</h1><div class="rule"></div>'
-             + (f'<p data-role="heading">{escape(plan.subtitle)}</p>' if plan.subtitle else "") + "</header>"]
-    number = 0
-    for section in plan.sections:
-        number += 1 if section.heading else 0       # a section with no heading continues the one above
-        tag = AI_TAG if section.component == "quiz" else ""
-        heading = (f'<h2><span class="n" data-role="ui">{number}</span>'
-                   f'<span data-role="heading">{escape(section.heading)}</span>{tag}</h2>') if section.heading else ""
-        note = ""
-        if section.note.strip():
-            ai = allow_ai and not covers(section.note)
-            note = (f'<p class="note"{AI_ROLE if ai else ""}>'
-                    f'{escape(section.note)}{AI_TAG if ai else ""}</p>')
-        credit = ""
-        if section.attribution.strip() and section.component != "quote":
-            credit = f'<p class="credit">{escape(section.attribution)}</p>'
-        parts.append(f'<section class="sec" data-component="{section.component}">{heading}'
-                     f'{_section_body(section, covers, allow_ai)}{credit}{note}</section>')
+def _section_html(section, number: int, covers: Callable[[str], bool], allow_ai: bool) -> str:
+    tag = AI_TAG if section.component == "quiz" else ""
+    heading = (f'<h2><span class="n" data-role="ui">{number}</span>'
+               f'<span data-role="heading">{escape(section.heading)}</span>{tag}</h2>') if section.heading else ""
+    note = ""
+    if section.note.strip():
+        ai = allow_ai and not covers(section.note)
+        note = (f'<p class="note"{AI_ROLE if ai else ""}>'
+                f'{escape(section.note)}{AI_TAG if ai else ""}</p>')
+    credit = ""
+    if section.attribution.strip() and section.component != "quote":
+        credit = f'<p class="credit">{escape(section.attribution)}</p>'
+    return (f'<section class="sec" data-component="{section.component}">{heading}'
+            f'{_section_body(section, covers, allow_ai)}{credit}{note}</section>')
+
+
+def group_by_slide(sections: list, slide_numbers: list[int]) -> dict[int, list]:
+    """The sections of each original slide, in slide order.
+
+    A section belongs to the first of its source slides that was selected. One that names
+    no selected slide stays with the section before it, so nothing is dropped from the page.
+    """
+    groups: dict[int, list] = {number: [] for number in slide_numbers}
+    current = slide_numbers[0] if slide_numbers else None
+    for section in sections:
+        own = next((number for number in section.source_slides if number in groups), None)
+        if own is not None:
+            current = own
+        if current is not None:
+            groups[current].append(section)
+    return groups
+
+
+def render_fragments(plan, covers: Callable[[str], bool], allow_ai: bool,
+                     slide_numbers: list[int]) -> dict[int, str]:
+    """The HTML of each original slide's sections on its own, for checking a slide against itself."""
+    return {number: "".join(_section_html(section, 0, covers, allow_ai) for section in sections)
+            for number, sections in group_by_slide(plan.sections, slide_numbers).items()}
+
+
+def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: bool,
+                  layout: str = "scroll", keep_slides: list[int] | None = None) -> str:
+    """Build the page. `covers(text)` says whether a text comes from the slides.
+
+    layout       "scroll" is one long page. "slides" shows one screen at a time, moved with
+                 the Space bar, the arrow keys, a swipe or the buttons.
+    keep_slides  the selected slide numbers when the original slides must be kept: one screen
+                 for each, in order. Without it the model's own grouping decides, and every
+                 section that has a heading starts a new screen.
+    """
+    hero = ('<header class="hero">'
+            f'<h1 data-role="heading">{escape(plan.title or "Lesson")}</h1><div class="rule"></div>'
+            + (f'<p data-role="heading">{escape(plan.subtitle)}</p>' if plan.subtitle else "") + "</header>")
+    count = 0
+
+    def numbered(section) -> str:
+        nonlocal count
+        count += 1 if section.heading else 0        # a section with no heading continues the one above
+        return _section_html(section, count, covers, allow_ai)
+
+    screens: list[tuple[str, str]] = []             # (attributes, inner html)
+    if keep_slides:
+        if layout != "slides":                      # as slides, the screens must match the original count
+            screens.append(("", hero))
+        for slide_number, sections in group_by_slide(plan.sections, keep_slides).items():
+            body = "".join(numbered(section) for section in sections) or EMPTY_SLIDE
+            screens.append((f' data-slide="{slide_number}"', body))
+    else:
+        screens.append(("", hero))
+        for section in plan.sections:
+            if section.heading:
+                screens.append(("", ""))
+            attributes, body = screens[-1]
+            screens[-1] = (attributes, body + numbered(section))
+
+    body = "".join(f'<div class="screen"{attributes}><div class="inner">{inner}</div></div>'
+                   for attributes, inner in screens)
+    classes = " ".join(name for name, on in (("slides", layout == "slides"), ("kept", bool(keep_slides))) if on)
+    class_attribute = f' class="{classes}"' if classes else ""
     return (
         "<!DOCTYPE html>\n"
-        '<html lang="en"><head><meta charset="utf-8">'
+        f'<html lang="en"{class_attribute}><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{escape(plan.title or 'Lesson')}</title>"
         f"<style>:root{{{theme_variables(theme)}}}{CSS}</style></head>"
-        f'<body><main class="wrap">{"".join(parts)}</main><script>{SCRIPT}</script></body></html>'
+        f'<body><main class="wrap">{body}</main>{NAV if layout == "slides" else ""}'
+        f"<script>{SCRIPT}</script></body></html>"
     )

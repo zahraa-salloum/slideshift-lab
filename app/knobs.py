@@ -243,6 +243,28 @@ KNOBS: list[dict[str, Any]] = [
             ["on", "Richer study material. New sentences appear that the lecturer did not write, so they must be reviewed."],
         ],
     },
+    {
+        "key": "lesson_layout", "group": "Lesson page", "label": "Page style",
+        "type": "select", "default": "scroll",
+        "options": [["scroll", "One scrolling page"], ["slides", "Slides, one screen at a time"]],
+        "help": "Lesson mode only. How the finished HTML is read.",
+        "expect": [
+            ["scroll", "One long page that the reader scrolls, like an article. Good on phones and for reading at home."],
+            ["slides", "One screen at a time, like a presentation. The Space bar, the arrow keys, a swipe or the Previous and Next buttons move between screens. The layout check also reports any screen that is too tall to fit."],
+        ],
+        "note": "In the lab preview, click inside the page first so it receives the keys. Space on a focused button presses that button, so use the arrow keys after clicking a card.",
+    },
+    {
+        "key": "lesson_structure", "group": "Lesson page", "label": "Slide structure",
+        "type": "select", "default": "free",
+        "options": [["free", "AI may regroup and expand"], ["keep", "Keep the original slides"]],
+        "help": "Lesson mode only. Whether the lesson follows the original slide by slide.",
+        "expect": [
+            ["free", "The model groups content as it sees fit. One slide may become several screens and several slides may become one, so the number of screens can differ from the original."],
+            ["keep", "The same number of slides as the original, in the same order, each with only its own content. The model still picks the best component inside each slide. Two extra checks enforce it: Original slides kept, and text compared slide by slide."],
+        ],
+        "note": "With kept slides shown as slides there is no separate title screen, so the count matches the original exactly.",
+    },
     # --------------------------------------------------------------- checks
     {
         "key": "auto_fit", "group": "Checks and repair", "label": "Automatic fit (no model call)",

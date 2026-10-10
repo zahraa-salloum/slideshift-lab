@@ -197,13 +197,14 @@ class LayoutChecker:
             pass
 
     def measure(self, html: str, min_font_px: int, width: int | None = None, free_height: bool = False,
-                mark: str = "") -> tuple[dict | None, bytes | None, list[str]]:
+                mark: str = "", probe: str = "") -> tuple[dict | None, bytes | None, list[str]]:
         """Return (measurements, screenshot png, blocked urls).
 
         The defaults measure a fixed 1280 by 720 slide. A lesson page passes its own
         `width`, `free_height=True` (the page may be as tall as it likes, only sideways
         overflow counts) and `mark`, a class set on <html> before measuring so the page
-        can lay out its hidden parts.
+        can lay out its hidden parts. `probe` is a JavaScript function run on the page as
+        a reader sees it, before `mark` is set. Its result is returned as data["probe"].
         """
         if not self.available:
             return None, None, []
@@ -213,10 +214,12 @@ class LayoutChecker:
         self._page.set_content(html, wait_until="load", timeout=15000)
         self._page.wait_for_timeout(120)
         shot = self._page.screenshot(type="png", full_page=free_height)
+        probed = self._page.evaluate(probe) if probe else None
         if mark:
             self._page.evaluate("name => document.documentElement.classList.add(name)", mark)
         height = 10_000_000 if free_height else config.SLIDE_HEIGHT
         data = self._page.evaluate(MEASURE_JS, [width, height, min_font_px])
+        data["probe"] = probed
         return data, shot, list(dict.fromkeys(self.blocked))
 
 

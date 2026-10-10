@@ -542,7 +542,8 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
                "include_notes": knobs["include_notes"], "repeat": repeat, "repair": False, "attempt": 0}
     try:
         result = call_llm(provider, run["model"], system,
-                          prompts.fill(lesson.USER_LESSON, {"count": str(len(slides)), "slides": slides_text}),
+                          prompts.fill(lesson.USER_LESSON, {"count": str(len(slides)), "slides": slides_text,
+                                                            "rules": lesson.structure_rules(knobs)}),
                           images, knobs, context)
     except LLMError as error:
         _store_result(run, LESSON_SLIDE, repeat, None, [], error=str(error))
@@ -555,7 +556,8 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
         attempt_number = knobs["repair_loops"] - loops
         with _LOCK:
             run["progress"]["message"] = f"Repairing the lesson (attempt {attempt_number})"
-        values = {"findings": _findings_text(best["checks"]), "slides": slides_text, "previous": best["raw"][:20000]}
+        values = {"findings": _findings_text(best["checks"]), "slides": slides_text,
+                  "previous": best["raw"][:20000], "rules": lesson.structure_rules(knobs)}
         try:
             repaired = call_llm(provider, run["model"], system, prompts.fill(lesson.REPAIR_LESSON, values),
                                 images, knobs, {**context, "repair": True, "attempt": attempt_number})
