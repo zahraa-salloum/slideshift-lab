@@ -420,6 +420,20 @@ function fmtCost(value) {
   return "$" + (value < 0.01 ? value.toFixed(5) : value.toFixed(3));
 }
 
+/* For a provider that bills in its own unit (Cloudflare Neurons): units used and share of the free allowance. */
+function usageLine(s) {
+  if (s.usage_units === null || s.usage_units === undefined) return null;
+  let text = `This run used about ${s.usage_units} ${s.usage_unit_name}`;
+  if (s.usage_free_per_day) {
+    const share = 100 * s.usage_units / s.usage_free_per_day;
+    text += `, which is ${share < 0.1 ? "under 0.1" : share.toFixed(1)}% of the free ${s.usage_free_per_day} per day`
+      + ` (roughly ${Math.floor(s.usage_free_per_day / Math.max(s.usage_units, 0.1))} runs like this one)`;
+  }
+  text += ". The cost shown is what it would be at the paid rate. It is worked out from the token counts"
+    + " and the prices in providers.json, so treat it as an estimate.";
+  return h("p", { class: "hint", text });
+}
+
 /* One sentence on where the run's time went: model, our own steps, and the rest. */
 function timeLine(s) {
   const parts = [["model", s.model_seconds], ["browser measuring", s.browser_seconds],
@@ -465,7 +479,7 @@ function renderSummary() {
     ? `Layout measured in ${run.browser}.` : `Layout check skipped: ${run.browser}`;
   $("summary").replaceChildren(...[
     h("p", { class: "hint", text: `${run.provider} / ${run.model}, ${MODE_NAMES[run.knobs.output_mode] || run.knobs.output_mode} mode. ${browser}` }),
-    stats, timeLine(s), ...rows,
+    stats, usageLine(s), timeLine(s), ...rows,
     run.status !== "done" ? h("p", { class: "status error", text: run.error }) : null,
   ].filter(Boolean));
 }

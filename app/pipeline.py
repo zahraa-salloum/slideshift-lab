@@ -56,19 +56,50 @@ def _save(run: dict) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def get_run(run_id: str) -> dict | None:
+def cost_fields(provider: dict, model: str, input_tokens: int, output_tokens: int, passed: int) -> dict:
+    """Cost of a run in USD and, for a provider with its own billing unit, in that unit."""
+    in_price, out_price = _price(provider, model)
+    fields = {"cost": None, "cost_per_pass": None, "usage_units": None, "usage_unit_name": None,
+              "usage_free_per_day": None}
+    if in_price is None or out_price is None:
+        return fields
+    cost = (input_tokens * in_price + output_tokens * out_price) / 1_000_000
+    fields["cost"] = round(cost, 6)
+    fields["cost_per_pass"] = round(cost / passed, 6) if passed else None
+    unit = provider.get("usage_unit") or {}
+    if unit.get("usd_per_unit"):
+        fields.update(usage_units=round(cost / unit["usd_per_unit"], 1), usage_unit_name=unit.get("name", "units"),
+                      usage_free_per_day=unit.get("free_per_day"))
+    return fields
+
+
+def _with_cost(run: dict, providers: dict[str, dict] | None = None) -> dict:
+    """Fill in the cost of a finished run that was saved before its model had a price."""
+    summary = run.get("summary") or {}
+    if not summary.get("slides") or summary.get("cost") is not None:
+        return run
+    try:
+        provider = (providers or {}).get(run["provider"]) or config.get_provider(run["provider"])
+    except KeyError:
+        return run
+    summary.update(cost_fields(provider, run["model"], summary.get("input_tokens", 0),
+                               summary.get("output_tokens", 0), summary.get("passed", 0)))
+    return run
+
+
+def get_run(run_id: str, providers: dict[str, dict] | None = None) -> dict | None:
     if not config.ID_PATTERN.match(run_id):
         return None
     with _LOCK:
         if run_id in RUNS:
-            return json.loads(json.dumps(RUNS[run_id]))
+            return _with_cost(json.loads(json.dumps(RUNS[run_id])), providers)
     path = _run_dir(run_id) / "run.json"
     if path.exists():
         run = json.loads(path.read_text(encoding="utf-8"))
         if run.get("status") == "running":      # the server was restarted in the middle of it
             run["status"] = "error"
             run["error"] = "The server stopped before this run finished."
-        return run
+        return _with_cost(run, providers)
     return None
 
 
@@ -77,8 +108,9 @@ def list_runs() -> list[dict]:
     rows = []
     if not config.RUNS_DIR.exists():
         return rows
+    providers = {provider["id"]: provider for provider in config.load_providers()}
     for folder in config.RUNS_DIR.iterdir():
-        run = get_run(folder.name) if folder.is_dir() else None
+        run = get_run(folder.name, providers) if folder.is_dir() else None
         if not run:
             continue
         rows.append({key: run.get(key) for key in
@@ -616,10 +648,7 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
     input_tokens = sum(entry["input_tokens"] for entry in results)
     output_tokens = sum(entry["output_tokens"] for entry in results)
     passed = sum(1 for entry in results if entry["status"] == "pass")
-    in_price, out_price = _price(provider, run["model"])
-    cost = None
-    if in_price is not None and out_price is not None:
-        cost = round((input_tokens * in_price + output_tokens * out_price) / 1_000_000, 6)
+    money = cost_fields(provider, run["model"], input_tokens, output_tokens, passed)
 
     consistency: dict[str, float] = {}
     by_slide: dict[int, list[dict]] = {}
@@ -657,8 +686,7 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
         "retries": sum(a["retries"] for entry in results for a in entry["attempts"]),
         "model_seconds": model_seconds,
         "wall_seconds": round(wall_seconds, 2),
-        "cost": cost,
-        "cost_per_pass": round(cost / passed, 6) if cost is not None and passed else None,
+        **money,
         "consistency": consistency,
         "consistency_mean": round(sum(consistency.values()) / len(consistency), 4) if consistency else None,
     }

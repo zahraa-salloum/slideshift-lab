@@ -5,7 +5,8 @@
     "Keys are never written here. api_key_env names a variable in the .env file.",
     "A {NAME} inside base_url is replaced by the .env variable with that name.",
     "models: optional shortlist shown in the UI. vision = can read slide images. input_price and output_price are USD per 1 million tokens (leave null if unknown).",
-    "The UI also has a 'Fetch model list' button and a free text model box, so this list does not have to be complete."
+    "The UI also has a 'Fetch model list' button and a free text model box, so this list does not have to be complete.",
+    "usage_unit: optional, for a provider that bills in its own unit. name, usd_per_unit and free_per_day let the lab show how many units a run used and what share of the free daily allowance that is."
   ],
   "providers": [
     {
@@ -13,7 +14,12 @@
       "label": "Mock (offline, no key needed)",
       "type": "mock",
       "models": [
-        { "id": "mock-model", "vision": true, "input_price": 0, "output_price": 0 }
+        {
+          "id": "mock-model",
+          "vision": true,
+          "input_price": 0,
+          "output_price": 0
+        }
       ]
     },
     {
@@ -24,11 +30,37 @@
       "api_key_env": "CLOUDFLARE_API_TOKEN",
       "max_tokens_param": "max_tokens",
       "models": [
-        { "id": "@cf/meta/llama-4-scout-17b-16e-instruct", "vision": true, "input_price": null, "output_price": null },
-        { "id": "@cf/meta/llama-3.2-11b-vision-instruct", "vision": true, "input_price": null, "output_price": null },
-        { "id": "@cf/mistralai/mistral-small-3.1-24b-instruct", "vision": true, "input_price": null, "output_price": null },
-        { "id": "@cf/openai/gpt-oss-120b", "vision": false, "input_price": null, "output_price": null }
-      ]
+        {
+          "id": "@cf/meta/llama-4-scout-17b-16e-instruct",
+          "vision": true,
+          "input_price": 0.27,
+          "output_price": 0.85
+        },
+        {
+          "id": "@cf/meta/llama-3.2-11b-vision-instruct",
+          "vision": true,
+          "input_price": 0.049,
+          "output_price": 0.676
+        },
+        {
+          "id": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+          "vision": true,
+          "input_price": 0.351,
+          "output_price": 0.555
+        },
+        {
+          "id": "@cf/openai/gpt-oss-120b",
+          "vision": false,
+          "input_price": 0.35,
+          "output_price": 0.75
+        }
+      ],
+      "usage_unit": {
+        "name": "Neurons",
+        "usd_per_unit": 1.1e-05,
+        "free_per_day": 10000
+      },
+      "prices_checked": "2026-10-10, developers.cloudflare.com/workers-ai/platform/pricing"
     },
     {
       "id": "anthropic",
@@ -36,9 +68,24 @@
       "type": "anthropic",
       "api_key_env": "ANTHROPIC_API_KEY",
       "models": [
-        { "id": "claude-opus-5-5", "vision": true, "input_price": 4.0, "output_price": 20.0 },
-        { "id": "claude-sonnet-5-5", "vision": true, "input_price": 2.0, "output_price": 10.0 },
-        { "id": "claude-haiku-5-5", "vision": true, "input_price": 0.1, "output_price": 0.5 }
+        {
+          "id": "claude-opus-5-5",
+          "vision": true,
+          "input_price": 4.0,
+          "output_price": 20.0
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "vision": true,
+          "input_price": 2.0,
+          "output_price": 10.0
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "vision": true,
+          "input_price": 0.1,
+          "output_price": 0.5
+        }
       ]
     },
     {

@@ -126,6 +126,27 @@ so only upload decks you are allowed to share.
 On Cloudflare, some of the largest models need the paid plan, and requests
 fail once the daily allowance is used up until it resets.
 
+### Cost on Cloudflare
+
+Cloudflare bills in Neurons, not tokens. `providers.json` holds the price per
+million tokens for the four shortlisted Cloudflare models (taken from
+Cloudflare's pricing page on 2026-10-10) and a `usage_unit` entry with the
+price of one Neuron and the free daily allowance. With those the lab shows,
+for every Cloudflare run:
+
+- the cost at the paid rate, even while you are on the free plan
+- about how many Neurons the run used
+- what share of the free 10,000 per day that is, and roughly how many runs
+  like it fit in a day
+
+These are estimates worked out from the token counts. The Cloudflare
+dashboard is the real record. Prices change, so check the page again before
+quoting them in a report. Runs saved before the prices were added show their
+cost too, because cost is filled in when a run is opened.
+
+Any other provider with its own billing unit can be given a `usage_unit` the
+same way.
+
 ### Provider differences the lab handles
 
 - **A setting the provider rejects.** The run shows the provider's own error
