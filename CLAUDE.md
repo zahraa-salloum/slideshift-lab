@@ -1,0 +1,101 @@
+# SlideShift Lab
+
+Test bench for SlideShift, a semester project (course 503N / 798S Agentic
+Systems, Dr. Ammar Mohanna, Fall 2026) by Zahraa Salloum and Razan Al
+Moughrabi. SlideShift converts outdated university lecture slides (PDF, PPTX)
+into interactive HTML.
+
+Read `README.md` for the full picture and `KNOBS_GUIDE.md` for every setting.
+This file is the short version.
+
+## The design rule
+
+**The model decides what to show. Code decides how it looks.** The model
+returns a small JSON description (a slide spec or a lesson plan). Code builds
+the HTML from fixed templates and four locked theme colors, then checks it.
+Do not add a path where the model writes colors, positions or raw HTML into
+the output, except the existing raw HTML mode, which exists to measure how
+badly that goes.
+
+## What the instructor cares about
+
+He does not care about the number of features. He cares that the main
+feature works well, with evidence. He showed three failures on his own
+generated deck, and these are the first regression tests:
+
+1. The brand red was not the right red.
+2. Text appeared in the footer that was not on the slide.
+3. Diagrams overlapped.
+
+Favour reliability, checks and measurable evidence over new features.
+
+## Run and test
+
+```
+run.bat                                   start the lab at http://127.0.0.1:8765
+.venv\Scripts\python.exe -m pytest        run the tests (76, none call a real model)
+```
+
+The lab loads code once. After any code change it must be restarted.
+Windows machine. Edge is used for the layout check, PowerPoint for PPTX images.
+
+## Layout
+
+```
+app/pipeline.py        prompt, model call, parse, render, check, repair
+app/lesson.py          lesson mode: plan schema, components, prompts, checks, mock planner
+app/lesson_render.py   builds the responsive lesson page
+app/render.py          fixed slide templates (template mode)
+app/checks/            colors, text_source, lesson_text, structure, layout
+app/ingest.py          PDF and PPTX reading
+app/llm.py             one call_llm() for every provider
+app/knobs.py           every setting, defined once, used by the UI and the server
+app/static/            the single page UI (plain JavaScript, no build step)
+providers.json         providers, model shortlists, prices
+tests/                 regression tests
+```
+
+Three output modes: template (one fixed slide per slide), raw HTML, and
+lesson page (the model plans sections with components, code renders one
+responsive page, as a scrolling page or as slides, with the original slide
+structure kept or free).
+
+## Conventions
+
+- A new setting goes in `app/knobs.py` with help text and what to expect from
+  its values. The UI builds itself from that list.
+- A new failure found in testing becomes a test first.
+- Everything from a deck or a model is escaped before it reaches HTML.
+  Generated pages only load in a sandboxed iframe.
+- Keys live in `.env`. Never print, log or commit them.
+- Text on a generated page is tagged with `data-role` (`heading`, `ai`, `ui`,
+  or none for slide text). The text checks rely on it.
+- Cloudflare streams values instead of text, so the client falls back to a
+  plain request for it. Do not rebuild a reply from non text stream pieces.
+
+## Known gaps
+
+- No PPTX output yet, only HTML.
+- Pictures, diagrams and equations are not carried into the output.
+- Only Llama 4 Scout on Cloudflare has been run for real. It planned plainly
+  (text and key points only).
+- Not built: petal diagram component, equation component, lecturer rating,
+  export to a tracing tool.
+
+## Main project (not in this folder)
+
+Angular frontend, FastAPI backend, PostgreSQL. The pipeline files here are
+meant to be copied into that backend. Angular replaces only `app/static/`.
+The lab exposes every setting. The product hides them and ships with the
+values the lab showed work best.
+
+## Writing for Zahraa
+
+Text she will submit or share as her own (Jira, reports, emails) must contain
+no hyphens, no dashes and no semicolons. Use the
+`anthropic-skills:zahraa-writing-style` skill when it is available. Jira
+descriptions: short bold labels with `*` bullets under each.
+
+Keep chat answers short and plain. She often asks questions that need an
+answer only, not a code change. Ask before making changes she did not
+request.
