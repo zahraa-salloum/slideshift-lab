@@ -5,3 +5,4 @@ __pycache__/
 .pytest_cache/
 *.pyc
 samples/_work/
+BEFORE_MAIN_PROJECT.md
