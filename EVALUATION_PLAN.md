@@ -1,0 +1,72 @@
+# Evaluation Plan
+
+How we show, with evidence, that the main feature works. Based on the
+project announcement (pages 3 and 4) and the instructor's three failures.
+
+## Success criteria
+
+* **Correct colors**: every page passes the colors check
+* **No added text**: no text on the page that was not on the slide,
+  except tagged AI explanations when allowed
+* **No lost text**: everything on the slide reaches the page
+* **No overlap**: every page passes the layout check
+* **Cost**: cost per passed slide stays under a limit we set after the
+  first runs
+
+## Metrics
+
+Most of these are already in the runs CSV (`/api/runs.csv`).
+
+| Metric | Asked for by the course | In the lab |
+|---|---|---|
+| Pass rate (task success) | yes | yes |
+| Fails per check | yes (agent errors) | yes |
+| Errors by type | yes (tool failures) | yes, one `errors_` column per type |
+| Retries | yes | yes |
+| Repair calls | yes | yes, as `calls` |
+| Input and output tokens | yes | yes |
+| Cost and cost per passed slide | yes | yes |
+| Model, render, browser and check time | yes (latency) | yes |
+| Total time per run | yes | yes |
+| Closeness to the source | no | yes |
+| Consistency between repeats | no | yes |
+| Schema valid on first try | no | not yet |
+| Repair success rate | no | not yet |
+| Lecturer rating from 1 to 5 | no | not yet |
+
+## Baselines
+
+* **Raw HTML mode**: the model writes the whole page. This is the "before"
+  that shows why the design rule matters.
+* **Template mode**: one fixed slide per slide.
+* **Lesson mode**: our main feature.
+
+Run all three on the same decks with the same model and compare pass rate,
+fails per check and cost.
+
+## Test deck set
+
+* Collect 10 to 15 real lecture decks with public or authorised content.
+  Note where each one came from.
+* Mix them: text heavy, tables, lists with sub bullets, PDF and PPTX,
+  short and long.
+* **Development set**: two thirds of the decks. Use them to tune prompts and
+  settings.
+* **Held out set**: one third. Do not look at it until the settings are
+  fixed. The final numbers come only from this set.
+
+## Models
+
+* Run the same decks on two or three models (Llama 4 Scout plus one or two
+  more).
+* Pick a default and a fallback from pass rate and cost per passed slide.
+
+## Repeats
+
+* Run each setting at least 3 times to see how stable it is.
+* Report the mean and the spread, not the best run.
+
+## Where results are kept
+
+* Each run is saved by the lab and listed in the runs CSV.
+* Save the CSV after each round of runs with the date in the file name.

@@ -66,6 +66,11 @@ structure kept or free).
 - A new setting goes in `app/knobs.py` with help text and what to expect from
   its values. The UI builds itself from that list.
 - A new failure found in testing becomes a test first.
+- `FAILURE_MATRIX.md`, `THREAT_MODEL.md` and `EVALUATION_PLAN.md` are course
+  deliverables and are updated as we go, not at the end. A new or fixed
+  failure updates the matrix, a feature that adds a risk (images, for
+  example) updates the threat model, and new decks or results update the
+  evaluation plan.
 - Everything from a deck or a model is escaped before it reaches HTML.
   Generated pages only load in a sandboxed iframe.
 - Keys live in `.env`. Never print, log or commit them.
