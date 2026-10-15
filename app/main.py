@@ -143,7 +143,7 @@ def runs_csv() -> PlainTextResponse:
                      "first_token_mean_seconds", "tokens_per_second", "render_seconds", "browser_seconds",
                      "check_seconds", "browser_start_seconds", "other_seconds", "wall_seconds",
                      "deck_read_seconds", "usage_units", "usage_unit_name",
-                     *[f"errors_{kind}" for kind in errors.LABELS]])
+                     *[f"errors_{kind}" for kind in errors.LABELS], "slides_with_image"])
     for run in pipeline.list_runs():
         summary = run.get("summary") or {}
         checks = summary.get("checks") or {}
@@ -161,6 +161,7 @@ def runs_csv() -> PlainTextResponse:
                "browser_start_seconds", "other_seconds", "wall_seconds", "deck_read_seconds",
                "usage_units", "usage_unit_name")],
             *[((summary.get("error_types") or {}).get(kind) or {}).get("count", 0) for kind in errors.LABELS],
+            sum(1 for value in (run.get("slide_input") or {}).values() if value != "text"),
         ])
     return PlainTextResponse(buffer.getvalue(), media_type="text/csv",
                              headers={"Content-Disposition": 'attachment; filename="slideshift_runs.csv"'})

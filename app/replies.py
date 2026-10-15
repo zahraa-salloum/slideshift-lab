@@ -1,0 +1,30 @@
+"""Reading the JSON object out of a model reply.
+
+A model sometimes writes something after a complete JSON object: a stray closing
+brace, or a sentence. The object itself is whole, so it is used and the extra text is
+reported as a warning. A reply that was cut off never forms a complete object, so it
+still fails.
+"""
+from __future__ import annotations
+
+import json
+
+EXTRA_TEXT = "Extra text after the JSON was ignored"      # errors.py counts this as "extra_text"
+POINTS_MOVED = "Points written as text were turned into a list by code"     # and this as "points_moved"
+
+
+def read_object(text: str) -> tuple[object, str]:
+    """The first JSON value that starts at the first "{", and the text left after it.
+
+    Raises ValueError when there is no "{" and json.JSONDecodeError when the JSON is broken.
+    """
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("no JSON object")
+    data, end = json.JSONDecoder().raw_decode(text, start)
+    return data, text[end:].strip()
+
+
+def extra_note(rest: str) -> list[str]:
+    """The warning for the text after the object, or nothing when there is none."""
+    return [f'{EXTRA_TEXT}: "{rest[:60]}"'] if rest else []

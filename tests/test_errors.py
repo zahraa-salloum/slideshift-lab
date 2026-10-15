@@ -80,3 +80,33 @@ def test_summary_counts_errors_by_type():
     counts = {kind: bucket["count"] for kind, bucket in summarise(run, {}, 1.0)["error_types"].items()}
     assert counts == {"rate_limit": 2, "truncated": 1, "bad_json": 1, "timeout": 1}
     assert summarise(run, {}, 1.0)["error_types"]["rate_limit"]["label"] == errors.LABELS["rate_limit"]
+
+
+# ------------------------------------------- a complete object with extra text after it
+# Llama 4 Scout's repair in run 1643ea583b66 ended with "]}}": a complete lesson plan and one
+# closing brace too many. The plan was thrown away as invalid JSON and no page was built.
+SCOUT_ENDING = '{"title": "Sorting", "subtitle": "", "sections": [\n  ' + \
+    '{"component": "key_points", "heading": "Sorting", "items": ' + \
+    '["Bubble sort compares neighbours and swaps them"], "reason": "Points.", "source_slides": [1]}\n]}}'
+
+
+def test_a_stray_brace_after_a_complete_lesson_plan_is_ignored_with_a_warning():
+    knobs = knob_defs.validate({})
+    outcome = lesson.evaluate(SCOUT_ENDING, [SLIDE], THEME, knobs, None, False)
+    assert outcome["html"] is not None
+    format_check = outcome["checks"][0]
+    assert format_check["status"] == "warn" and '"}"' in format_check["summary"]
+    assert types(outcome) == ["extra_text"]
+
+
+def test_a_sentence_after_a_complete_slide_spec_is_ignored_with_a_warning():
+    knobs = knob_defs.validate({})
+    outcome = evaluate(GOOD_SPEC + "\nI hope this helps!", SLIDE, 1, THEME, knobs, None, False)
+    assert outcome["html"] is not None and outcome["checks"][0]["status"] == "warn"
+    assert types(outcome) == ["extra_text"]
+
+
+def test_a_cut_off_plan_still_fails():
+    knobs = knob_defs.validate({})
+    outcome = lesson.evaluate(SCOUT_ENDING[:-40], [SLIDE], THEME, knobs, None, False)
+    assert outcome["html"] is None and types(outcome) == ["bad_json"]

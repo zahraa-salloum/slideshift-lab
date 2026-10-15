@@ -266,7 +266,7 @@ function updateModelHint() {
   const model = currentModel();
   state.model = model;
   const known = provider.models.find((m) => m.id === model);
-  const wantsImage = ["image", "both"].includes(state.values.input_mode);
+  const wantsImage = ["image", "both", "auto"].includes(state.values.input_mode);
   const parts = [];
   if (known) {
     parts.push(known.vision ? "Can read slide images." : "Text only model.");
@@ -275,7 +275,11 @@ function updateModelHint() {
     } else {
       parts.push("No price set in providers.json, so cost will show as unknown.");
     }
-    if (wantsImage && !known.vision) parts.push("Warning: slide input includes images but this model can not see them.");
+    if (wantsImage && !known.vision) {
+      parts.push(state.values.input_mode === "auto"
+        ? "Warning: auto sends images for scanned slides and drawn diagrams, but this model can not see them."
+        : "Warning: slide input includes images but this model can not see them.");
+    }
   } else if (model) {
     parts.push("Not in providers.json, so the lab does not know its price or whether it reads images.");
   }
@@ -454,6 +458,15 @@ function timeLine(s) {
   return h("p", { class: "hint", text });
 }
 
+/* With "auto" slide input, which slides were also sent as an image. */
+function inputLine(run) {
+  if (run.knobs.input_mode !== "auto" || !run.slide_input) return null;
+  const withImage = Object.entries(run.slide_input).filter(([, value]) => value !== "text").map(([n]) => n);
+  return h("p", { class: "hint", text: withImage.length
+    ? `Slide input auto: slide image sent for slide${withImage.length > 1 ? "s" : ""} ${withImage.join(", ")}, text only for the rest.`
+    : "Slide input auto: every slide was sent as text only." });
+}
+
 /* Failed calls and unusable replies, counted by type (app/errors.py). */
 function errorLine(s) {
   const types = Object.values(s.error_types || {});
@@ -494,7 +507,7 @@ function renderSummary() {
     ? `Layout measured in ${run.browser}.` : `Layout check skipped: ${run.browser}`;
   $("summary").replaceChildren(...[
     h("p", { class: "hint", text: `${run.provider} / ${run.model}, ${MODE_NAMES[run.knobs.output_mode] || run.knobs.output_mode} mode. ${browser}` }),
-    stats, usageLine(s), timeLine(s), errorLine(s), ...rows,
+    stats, usageLine(s), timeLine(s), inputLine(run), errorLine(s), ...rows,
     run.status !== "done" ? h("p", { class: "status error", text: run.error }) : null,
   ].filter(Boolean));
 }

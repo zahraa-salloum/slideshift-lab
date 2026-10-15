@@ -65,6 +65,8 @@ class SlideIR(BaseModel):
     pictures: int = 0
     # Empty for decks uploaded before figures were cropped.
     figures: list[Figure] = Field(default_factory=list)
+    # Lines and shapes drawn on the slide, such as a diagram or a table drawn with lines (figures.count_shapes).
+    shapes: int = 0
 
     def source_texts(self, include_notes: bool) -> list[str]:
         texts: list[str] = []

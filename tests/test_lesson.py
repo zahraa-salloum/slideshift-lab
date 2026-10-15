@@ -224,3 +224,36 @@ def test_mock_planner_gives_a_usable_plan(browser):
     reply = lesson.mock_plan(context, knobs, sloppy=0.0, rng=random.Random(1))
     outcome = lesson.evaluate(reply, SLIDES, THEME, knobs, browser, False)
     assert all(check["status"] in ("pass", "skipped") for check in outcome["checks"]), outcome["checks"]
+
+
+# ---------------------------------------- points written as text (Llama 4 Scout, run 94662eaf6e7e)
+SCOUT_POINTS_AS_TEXT = plan(
+    {"component": "key_points", "heading": "Sorting", "source_slides": [1], "reason": "Points.",
+     "text": "- A stable sort keeps equal elements in their original order\n"
+             "- Bubble sort compares neighbours\nand swaps them\n"
+             "  - Merge sort splits the list and merges the halves"})
+
+
+def test_points_written_as_text_become_items_and_pass(browser):
+    parsed, notes = lesson.parse_plan(SCOUT_POINTS_AS_TEXT, ALL)
+    assert parsed is not None and notes == ["Points written as text were turned into a list by code in section(s) 1."]
+    items = parsed.sections[0].items
+    assert [item.text for item in items] == ["A stable sort keeps equal elements in their original order",
+                                             "Bubble sort compares neighbours and swaps them"]
+    assert items[1].sub == ["Merge sort splits the list and merges the halves"]
+    checks = run(SCOUT_POINTS_AS_TEXT, browser)
+    assert checks["format"]["status"] == "warn"
+    assert all(checks[name]["status"] == "pass" for name in ("colors", "added_text", "lost_text", "layout"))
+
+
+def test_numbered_lines_keep_their_number_when_points_are_moved():
+    items = lesson.points_from_text("1. Confidentiality\n- Data Confidentiality: assures that\n\u25aa Privacy")
+    assert [item["text"] for item in items] == ["1. Confidentiality", "Data Confidentiality: assures that", "Privacy"]
+
+
+def test_the_repair_message_says_where_the_points_went():
+    # Cards are not rebuilt by code (each needs a title), so the model is told what to change.
+    reply = plan({"component": "cards", "heading": "Sorts", "source_slides": [1], "reason": "Two sorts.",
+                  "text": "- Bubble sort: compares neighbours\n- Merge sort: splits the list"})
+    parsed, problems = lesson.parse_plan(reply, ALL)
+    assert parsed is None and "written in 'text' instead" in problems[0] and "'items'" in problems[0]

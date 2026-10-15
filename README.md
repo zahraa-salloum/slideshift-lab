@@ -366,6 +366,7 @@ app/
   ingest.py          PDF and PPTX reading
   llm.py             one call_llm() for every provider
   figures.py         crops pictures at upload, places them by id, the figures check
+  replies.py         reads the JSON object out of a model reply
   errors.py          error types, so every failure in a run is counted by kind
   mock.py            the offline fake model
   knobs.py           every setting, its limits and its help text
@@ -380,6 +381,7 @@ tests/
   test_llm_stream.py the model client against a fake provider
   test_errors.py     every unusable reply and failed call gets its error type
   test_figures.py    pictures and charts reach the page and are checked (samples/ch01_images.pdf)
+  test_slide_input.py the auto slide input rule and the drawn shape count
 samples/             sample decks, two hand written lesson plans and their pages
 data/                uploaded decks and saved runs (not in git)
 KNOBS_GUIDE.md       every setting explained
@@ -397,7 +399,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-126 tests. No test calls a real model. The model client is tested against a
+141 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 

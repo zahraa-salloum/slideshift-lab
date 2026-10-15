@@ -55,6 +55,21 @@ fails per check and cost.
 * **Held out set**: one third. Do not look at it until the settings are
   fixed. The final numbers come only from this set.
 
+## Slide input: text, auto or both
+
+* **Question:** does sending the slide image only where the rule says it helps
+  (auto) give plans as good as always sending it (both), at close to the cost
+  of text only?
+* Run the same decks with the same model three times each with text, auto and
+  both.
+* Compare pass rate, cost per passed slide, time and the components chosen.
+  The CSV column `slides_with_image` shows how many slides each run sent as an
+  image.
+* If auto is about as good as both, the main project ships with auto.
+* **First observation, one run each, not yet evidence:** on slides 6 to 13 of
+  ch01 with Llama 4 Scout, text and image used 35,542 input tokens against
+  5,106 for auto (about 7 times more), and the plan was not better.
+
 ## Models
 
 * Run the same decks on two or three models (Llama 4 Scout plus one or two

@@ -18,7 +18,7 @@ from pathlib import Path
 import pymupdf
 from pydantic import ValidationError
 
-from . import config, errors, figures as figure_tools, knobs as knob_defs, lesson, prompts
+from . import config, errors, figures as figure_tools, knobs as knob_defs, lesson, prompts, replies
 from .checks import LayoutChecker, has_overflow, run_checks, visible_text
 from .checks.structure import nest_items
 from .llm import LLMError, LLMResult, call_llm
@@ -29,6 +29,7 @@ _MARKER = re.compile(r"^\s*=+\s*SLIDE\s+(\d+)\s*=+\s*$", re.IGNORECASE | re.MULT
 _FENCE = re.compile(r"^\s*```[a-zA-Z]*\s*\n?|\n?\s*```\s*$")
 MAX_CONSECUTIVE_ERRORS = 3
 TOOL_STEPS = ("render", "browser", "checks")     # the timed steps of our own code, per attempt
+SHAPES_FOR_IMAGE = 4      # with "auto" input, a slide with this many drawn shapes is also sent as an image
 
 RUNS: dict[str, dict] = {}
 _CANCELLED: set[str] = set()
@@ -115,7 +116,7 @@ def list_runs() -> list[dict]:
             continue
         rows.append({key: run.get(key) for key in
                      ("id", "created", "status", "label", "deck_id", "deck_name", "provider", "model",
-                      "knobs", "theme", "slides", "summary", "error")})
+                      "knobs", "theme", "slides", "summary", "error", "slide_input")})
     rows.sort(key=lambda row: row["created"], reverse=True)
     return rows
 
@@ -180,20 +181,37 @@ def _slide_image(deck: Deck, slide: SlideIR, width: int) -> bytes | None:
     return pixmap.tobytes("png")
 
 
+def slide_input(slide: SlideIR, mode: str) -> str:
+    """What the model sees of one slide: "text", "image" or "both".
+
+    With "auto" a fixed rule decides. A slide with no text (scanned) is sent as an image. A slide
+    with drawn shapes (a diagram, or a table drawn with lines) gets its image as well, because the
+    text alone loses how the words are connected. Every other slide is text only: figures are
+    placed by id, so the model does not need to see them.
+    """
+    if mode != "auto":
+        return mode
+    if not slide.elements:
+        return "image"
+    if slide.shapes >= SHAPES_FOR_IMAGE:
+        return "both"
+    return "text"
+
+
 def slides_block(deck: Deck, slides: list[SlideIR], knobs: dict) -> tuple[str, list[bytes]]:
     """The slides as the model sees them: (text for the {slides} placeholder, images)."""
-    mode = knobs["input_mode"]
     images: list[bytes] = []
     blocks = []
     text_shown = False
     for slide in slides:
-        image = _slide_image(deck, slide, knobs["image_width"]) if mode in ("image", "both") else None
+        choice = slide_input(slide, knobs["input_mode"])
+        image = _slide_image(deck, slide, knobs["image_width"]) if choice in ("image", "both") else None
         index = None
         if image is not None:
             images.append(image)
             index = len(images)
         # With no image available we always fall back to text, so the model is never sent nothing.
-        text_visible = mode in ("text", "both") or image is None
+        text_visible = choice in ("text", "both") or image is None
         text_shown = text_shown or text_visible
         blocks.append(format_slide(slide, knobs["include_notes"], text_visible, index, places_figures(knobs)))
     text = "\n\n".join(blocks)
@@ -245,21 +263,20 @@ def _strip_fences(text: str) -> str:
 
 
 def parse_template(chunk: str, allowed: list[str]) -> tuple[SlideSpec | None, list[str]]:
-    text = _strip_fences(chunk)
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        return None, ["The reply does not contain a JSON object."]
+    """The slide spec in one slide's reply. With a spec, the list holds warnings, without one, the problems."""
     try:
-        data = json.loads(text[start:end + 1])
+        data, rest = replies.read_object(_strip_fences(chunk))
     except json.JSONDecodeError as error:
         return None, [f"The JSON is not valid: {error.msg} at character {error.pos}."]
+    except ValueError:
+        return None, ["The reply does not contain a JSON object."]
     try:
         spec = SlideSpec.model_validate(data)
     except ValidationError as error:
         problems = [f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}" for item in error.errors()[:6]]
         return None, ["The JSON does not match the slide schema. " + "; ".join(problems)]
     problems = spec.problems(allowed)
-    return (None, problems) if problems else (spec, [])
+    return (None, problems) if problems else (spec, replies.extra_note(rest))
 
 
 def parse_raw_html(chunk: str) -> tuple[str | None, list[str]]:
@@ -456,6 +473,9 @@ def start_run(request: RunRequest) -> dict:
                      "total": knobs["repeats"] * (1 if knobs["output_mode"] == "lesson" else len(numbers))},
         "results": [], "summary": {}, "error": "", "browser": "",
         "browser_start_seconds": 0.0, "deck_read_seconds": round(sum(deck.timings.values()), 3),
+        # What the model sees of each slide ("text", "image" or "both"), decided by slide_input().
+        "slide_input": {str(slide.number): slide_input(slide, knobs["input_mode"])
+                        for slide in deck.slides if slide.number in numbers},
     }
     _run_dir(run_id).mkdir(parents=True, exist_ok=True)
     with _LOCK:

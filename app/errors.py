@@ -5,6 +5,8 @@ format check. A browser problem is tagged on the layout check. summarise() count
 """
 from __future__ import annotations
 
+from .replies import EXTRA_TEXT, POINTS_MOVED
+
 LABELS = {
     # The model call failed, so there is no reply.
     "rate_limit": "Rate limit or daily allowance used up",
@@ -19,6 +21,8 @@ LABELS = {
     "bad_json": "Reply is not valid JSON",
     "bad_schema": "Reply does not fit the plan or spec",
     "bad_html": "Reply is not a complete HTML page",
+    "extra_text": "Extra text after the JSON (ignored, the plan was used)",
+    "points_moved": "Points written as text, turned into a list by code",
     # Our own tools.
     "browser": "Browser could not render the page",
 }
@@ -33,6 +37,8 @@ _REPLY_STARTS = (
     ("The JSON is not valid", "bad_json"),
     ("The reply does not contain HTML", "bad_html"),
     ("The HTML document has no closing", "bad_html"),
+    (EXTRA_TEXT, "extra_text"),
+    (POINTS_MOVED, "points_moved"),
 )
 
 

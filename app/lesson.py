@@ -18,7 +18,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import errors, figures as figure_tools
+from . import errors, figures as figure_tools, replies
 from .checks.colors import check_colors
 from .checks.layout import LayoutChecker
 from .checks.lesson_text import Source, check_lesson_text
@@ -205,7 +205,10 @@ class Section(BaseModel):
             issues.append(f"{where}: this component is not in the allowed list {allowed}.")
         needs_items = {"key_points": 1, "reveal": 1, "cards": 2, "flip_cards": 2, "steps": 2}
         if self.component in needs_items and len(self.items) < needs_items[self.component]:
-            issues.append(f"{where}: needs at least {needs_items[self.component]} item(s).")
+            hint = (" The points were written in 'text' instead. Move each point into 'items'."
+                    if self.text.strip() else "")
+            issues.append(f"{where}: needs at least {needs_items[self.component]} item(s) in 'items', a list "
+                          f'such as ["first point", "second point"].{hint}')
         if self.component == "reveal" and any(not item.detail.strip() for item in self.items):
             issues.append(f"{where}: every item needs a 'detail' to reveal.")
         if self.component in ("cards", "flip_cards") and any(not item.title.strip() for item in self.items):
@@ -277,26 +280,75 @@ def prompt_values(knobs: dict) -> dict[str, str]:
 _FENCE = re.compile(r"^\s*```[a-zA-Z]*\s*\n?|\n?\s*```\s*$")
 
 
+LIST_COMPONENTS = ("key_points", "steps")
+_MARK = re.compile(r"^(\s*)[-*•▪➢]\s+")       # a bullet mark: - * and the round, square and arrow bullets
+
+
+def points_from_text(text: str) -> list[dict]:
+    """A list written as lines of text, as items: {"text", "sub"}.
+
+    A line that starts with a bullet mark is a point, and an indented one is a sub point of the
+    point above. The mark is removed, since it is not slide text. A line with no mark that starts
+    with a lower case letter continues the line above (a sentence broken across lines). Any other
+    line is a point of its own, so numbered lines such as "1. Confidentiality" keep their number.
+    """
+    items: list[dict] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        mark = _MARK.match(line)
+        words = line[mark.end():].strip() if mark else line.strip()
+        if not mark and items and words[:1].islower():
+            target = items[-1]["sub"] if items[-1]["sub"] else None
+            if target:
+                target[-1] += " " + words
+            else:
+                items[-1]["text"] += " " + words
+        elif mark and len(mark.group(1).expandtabs(4)) >= 2 and items:
+            items[-1]["sub"].append(words)
+        else:
+            items.append({"text": words, "sub": []})
+    return items
+
+
+def _move_points(data: object) -> list[str]:
+    """Code fixes one common mistake: a key points or steps section with no "items" whose points
+    were written in "text" as lines. The lines become items, and the checks then run on them."""
+    sections = data.get("sections") if isinstance(data, dict) else None
+    moved = []
+    for position, section in enumerate(sections if isinstance(sections, list) else [], start=1):
+        if not (isinstance(section, dict) and section.get("component") in LIST_COMPONENTS):
+            continue
+        text = section.get("text")
+        if section.get("items") or not isinstance(text, str) or len(text.strip().splitlines()) < 2:
+            continue
+        section["items"] = points_from_text(text)
+        section["text"] = ""
+        moved.append(str(position))
+    return [f"{replies.POINTS_MOVED} in section(s) {', '.join(moved)}."] if moved else []
+
+
 def parse_plan(reply: str, allowed: list[str]) -> tuple[LessonPlan | None, list[str]]:
+    """The lesson plan in a reply. With a plan, the list holds warnings, without one, the problems."""
     text = (reply or "").strip()
     previous = None
     while previous != text:
         previous = text
         text = _FENCE.sub("", text).strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        return None, ["The reply does not contain a JSON object."]
     try:
-        data = json.loads(text[start:end + 1])
+        data, rest = replies.read_object(text)
     except json.JSONDecodeError as error:
         return None, [f"The JSON is not valid: {error.msg} at character {error.pos}."]
+    except ValueError:
+        return None, ["The reply does not contain a JSON object."]
+    notes = _move_points(data)
     try:
         plan = LessonPlan.model_validate(data)
     except ValidationError as error:
         problems = [f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}" for item in error.errors()[:6]]
         return None, ["The JSON does not match the lesson schema. " + "; ".join(problems)]
     problems = plan.problems(allowed)
-    return (None, problems) if problems else (plan, [])
+    return (None, problems) if problems else (plan, notes + replies.extra_note(rest))
 
 
 # ------------------------------------------------------------------- checks

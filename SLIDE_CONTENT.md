@@ -84,7 +84,7 @@ scope for now (state it clearly in the report).
 | Watermarks | Could be read as text | Remove with the repeated content rule above | 2 |
 | Animations and builds | Lost | Read the build order from PowerPoint and use it as a hint for the steps or reveal component | 3 |
 | Transitions | Lost | Out of scope. They do not carry teaching content. | 3 |
-| Scanned slides | No text, so the model only gets the slide image | Detect a slide with no text layer and show a clear warning. OCR is a later option. | 1 (warning), 3 (OCR) |
+| Scanned slides | A warning after upload. With the auto slide input, the model is sent the slide image. | OCR is a later option. | 1 (warning), 3 (OCR) |
 | Handwriting and annotations | Lost or read badly | Out of scope. Say so in the report. | 3 |
 | Text inside images | Lost, but kept visually once images are cropped | Covered by images. OCR is a later option. | 3 |
 | Mixed languages and right to left text | Not tested | Test with an Arabic deck. Make the page set the text direction for Arabic. | 2 |

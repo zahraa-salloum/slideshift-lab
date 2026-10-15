@@ -25,6 +25,7 @@ MIN_AREA = 0.02           # share of the page a picture must cover to count as a
 MAX_AREA = 0.9            # a picture covering more than this is a background or a scan
 REPEAT_SHARE = 0.5        # a picture on more than this share of the pages is a logo
 MAX_WIDTH_PX = 1400       # figures are saved at most this wide
+MIN_SHAPE_PT = 20         # a drawn shape shorter than this on both sides is a bullet mark, not part of a diagram
 
 _SHOWN = re.compile(r'data-figure="([^"]+)"')
 
@@ -77,10 +78,27 @@ def find_areas(doc: pymupdf.Document) -> list[list[tuple[pymupdf.Rect, int]]]:
     return areas
 
 
+def count_shapes(page: pymupdf.Page) -> int:
+    """The lines and shapes drawn on the page, leaving out bullet marks and full page backgrounds.
+
+    A diagram built from PowerPoint shapes, or a table drawn with lines, gives a high count.
+    A slide whose charts are pictures gives none.
+    """
+    page_area = page.rect.width * page.rect.height
+    count = 0
+    for drawing in page.get_drawings():
+        rect = drawing["rect"]
+        if max(rect.width, rect.height) >= MIN_SHAPE_PT and rect.width * rect.height < MAX_AREA * page_area:
+            count += 1
+    return count
+
+
 def extract(pdf_path: Path, slides: list[SlideIR], out_dir: Path) -> None:
-    """Crop every figure of every page and record it on its slide (pages and slides in the same order)."""
+    """Crop every figure of every page and record it on its slide, with the number of drawn
+    shapes (pages and slides in the same order)."""
     with pymupdf.open(pdf_path) as doc:
         for slide, page, areas in zip(slides, doc, find_areas(doc)):
+            slide.shapes = count_shapes(page)
             slide.figures = []
             for index, (rect, pixel_width) in enumerate(areas, start=1):
                 # One pixel under the target, because the crop is rounded outwards to whole pixels.

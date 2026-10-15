@@ -116,6 +116,14 @@ What to expect:
   diagrams, pictures or layout. **Image** needs a vision model and risks
   misread words and numbers. **Both** is usually the most accurate and costs
   the most.
+* **Auto** decides per slide with a fixed rule. Text only, or text with
+  figures: text (figures are placed by id, so the model does not need to see
+  them). No text, such as a scanned slide: the image. Four or more lines or
+  shapes drawn on the slide, such as a diagram built from shapes or a table
+  drawn with lines: text and image. The run summary lists the slides that got
+  an image, and the CSV counts them (`slides_with_image`). On the 70 slides of
+  ch01 only the two drawn tables (slides 16 and 17) get an image. Text inside
+  a picture is not detected, since that needs OCR.
 * For scanned slides with no text layer, use image or both. The lab warns you
   after upload when a slide has no readable text.
 * **Image width 512** is cheap but small text becomes unreadable. Use 1600 or

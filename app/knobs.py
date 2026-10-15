@@ -132,9 +132,11 @@ KNOBS: list[dict[str, Any]] = [
     {
         "key": "input_mode", "group": "What the model sees", "label": "Slide input",
         "type": "select", "default": "text",
-        "options": [["text", "Extracted text only"], ["image", "Slide image only"], ["both", "Text and image"]],
+        "options": [["text", "Extracted text only"], ["image", "Slide image only"], ["both", "Text and image"],
+                    ["auto", "Auto: the image only where the text is not enough"]],
         "help": "What is sent to the model for each slide.",
         "expect": [
+            ["auto", "A fixed rule chooses per slide. Text only, or text with figures: text. No text (a scanned slide): the image. Lines and shapes drawn on the slide (a diagram, or a table drawn with lines): text and image. Most slides cost text price. The summary says which slides got an image."],
             ["text", "Cheapest and works with every model. The model can not see diagrams, layout or pictures."],
             ["image", "The model reads the slide like a person would. Needs a vision model. Risk of misread words and numbers."],
             ["both", "Usually the most accurate. The text keeps wording exact and the image shows structure. Costs the most."],
