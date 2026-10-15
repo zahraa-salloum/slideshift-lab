@@ -283,6 +283,10 @@ CSV download.
 - Every setting, the model, the theme and the prompts that were used
 - Outputs that passed, and pass, fail and warning counts per check
 - Tokens in and out, number of model calls and retries
+- Errors by type: failed calls (rate limit, timeout, no connection, provider
+  error, wrong key, refusal), unusable replies (empty, cut off, not valid
+  JSON, not fitting the spec or plan, not HTML) and a browser that did not
+  measure the page. One CSV column per type. Runs saved before this show 0.
 - Cost and cost per passed output, when the model has a price in
   `providers.json`
 - Consistency across repeats
@@ -329,6 +333,7 @@ app/
     layout.py        measures the page in a real browser
   ingest.py          PDF and PPTX reading
   llm.py             one call_llm() for every provider
+  errors.py          error types, so every failure in a run is counted by kind
   mock.py            the offline fake model
   knobs.py           every setting, its limits and its help text
   prompts.py         default prompts for the slide modes
@@ -340,6 +345,7 @@ tests/
   test_lesson.py     lesson mode
   test_lesson_layout.py  page style and slide structure
   test_llm_stream.py the model client against a fake provider
+  test_errors.py     every unusable reply and failed call gets its error type
 samples/             sample decks, two hand written lesson plans and their pages
 data/                uploaded decks and saved runs (not in git)
 KNOBS_GUIDE.md       every setting explained
@@ -347,7 +353,7 @@ providers.json       providers and model shortlists
 ```
 
 To move the feature into the main project, copy `pipeline.py`, `lesson.py`,
-`lesson_render.py`, `checks/`, `render.py`, `ingest.py`, `llm.py`, `mock.py`,
+`lesson_render.py`, `checks/`, `render.py`, `ingest.py`, `llm.py`, `errors.py`, `mock.py`,
 `knobs.py`, `prompts.py` and `schemas.py`. None of them depend on the lab
 page.
 
@@ -357,13 +363,14 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-87 tests. No test calls a real model. The model client is tested against a
+106 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
 When testing finds a new kind of failure, add it as a test first. Slide
 checks go in `tests/test_checks.py`, lesson behaviour in `tests/test_lesson.py`
-and provider behaviour in `tests/test_llm_stream.py`.
+and provider behaviour in `tests/test_llm_stream.py`. A new kind of error gets a
+type in `app/errors.py` and a test in `tests/test_errors.py`.
 
 ## Safety notes
 

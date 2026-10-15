@@ -11,7 +11,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, ingest, knobs, llm, pipeline
+from . import config, errors, ingest, knobs, llm, pipeline
 from .schemas import RunRequest
 
 config.ensure_dirs()
@@ -142,7 +142,8 @@ def runs_csv() -> PlainTextResponse:
                      "input_tokens", "output_tokens", "model_seconds", "cost_usd", "cost_per_pass_usd",
                      "first_token_mean_seconds", "tokens_per_second", "render_seconds", "browser_seconds",
                      "check_seconds", "browser_start_seconds", "other_seconds", "wall_seconds",
-                     "deck_read_seconds", "usage_units", "usage_unit_name"])
+                     "deck_read_seconds", "usage_units", "usage_unit_name",
+                     *[f"errors_{kind}" for kind in errors.LABELS]])
     for run in pipeline.list_runs():
         summary = run.get("summary") or {}
         checks = summary.get("checks") or {}
@@ -159,6 +160,7 @@ def runs_csv() -> PlainTextResponse:
               ("first_token_mean", "tokens_per_second", "render_seconds", "browser_seconds", "check_seconds",
                "browser_start_seconds", "other_seconds", "wall_seconds", "deck_read_seconds",
                "usage_units", "usage_unit_name")],
+            *[((summary.get("error_types") or {}).get(kind) or {}).get("count", 0) for kind in errors.LABELS],
         ])
     return PlainTextResponse(buffer.getvalue(), media_type="text/csv",
                              headers={"Content-Disposition": 'attachment; filename="slideshift_runs.csv"'})

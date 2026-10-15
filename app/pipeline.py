@@ -18,7 +18,7 @@ from pathlib import Path
 import pymupdf
 from pydantic import ValidationError
 
-from . import config, knobs as knob_defs, lesson, prompts
+from . import config, errors, knobs as knob_defs, lesson, prompts
 from .checks import LayoutChecker, has_overflow, run_checks, visible_text
 from .checks.structure import nest_items
 from .llm import LLMError, LLMResult, call_llm
@@ -275,7 +275,8 @@ def _format_check(problems: list[str], fatal: bool) -> dict:
         "name": "format", "label": "Valid output",
         "status": "fail" if problems and fatal else ("warn" if problems else "pass"),
         "summary": problems[0] if problems else "The reply could be read",
-        "findings": [{"kind": "format", "detail": problem} for problem in problems],
+        "findings": [{"kind": "format", "detail": problem, "error_type": errors.reply_type(problem)}
+                     for problem in problems],
     }
 
 
@@ -383,6 +384,8 @@ def _attempt_record(kind: str, outcome: dict, result: LLMResult | None, share: f
         "generation": round(result.generation * share, 3) if result and result.generation is not None else None,
         "usage_estimated": bool(result and result.usage_estimated),
         "retries": result.retries if result else 0,
+        # What went wrong in this model call, counted by summarise(). Steps without a call add nothing.
+        "errors": errors.from_checks(outcome["checks"]) if result else [],
         "sent": result.sent if result else {},
         # Seconds our own code spent on this attempt: building the HTML, the browser, the other checks.
         "timings": dict(outcome.get("timings") or {}),
@@ -439,8 +442,15 @@ def start_run(request: RunRequest) -> dict:
     return get_run(run_id)
 
 
+def _failed_call(error: LLMError) -> dict:
+    """The attempt record of a repair call that got no reply."""
+    return {"kind": "repair", "note": f"Repair call failed: {error}", "raw": "", "checks": {}, "scale": 1.0,
+            "input_tokens": 0, "output_tokens": 0, "latency": 0.0, "retries": 0, "sent": {},
+            "errors": [error.error_type]}
+
+
 def _store_result(run: dict, slide: SlideIR, repeat: int, outcome: dict | None, attempts: list[dict],
-                  error: str = "") -> None:
+                  error: LLMError | None = None) -> None:
     name = f"s{slide.number}_r{repeat}"
     folder = _run_dir(run["id"])
     has_html = bool(outcome and outcome.get("html"))
@@ -451,7 +461,8 @@ def _store_result(run: dict, slide: SlideIR, repeat: int, outcome: dict | None, 
     checks = outcome["checks"] if outcome else []
     status = "error" if error else ("fail" if fail_count(checks) else "pass")
     entry = {
-        "slide": slide.number, "repeat": repeat, "status": status, "error": error,
+        "slide": slide.number, "repeat": repeat, "status": status, "error": str(error) if error else "",
+        "error_type": error.error_type if error else "",
         "has_html": has_html, "has_screenshot": bool(outcome and outcome.get("screenshot")),
         "spec": outcome.get("spec") if outcome else None,
         "raw": (outcome.get("raw") if outcome else "")[:20000],
@@ -512,9 +523,7 @@ def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: S
             repaired = call_llm(provider, run["model"], system,
                                 prompts.fill(knobs["repair_prompt"], values), images, knobs, context)
         except LLMError as error:
-            attempts.append({"kind": "repair", "note": f"Repair call failed: {error}", "checks": {},
-                             "scale": 1.0, "input_tokens": 0, "output_tokens": 0, "latency": 0.0,
-                             "retries": 0, "sent": {}})
+            attempts.append(_failed_call(error))
             break
         new_chunk = split_reply(repaired.text, [slide.number]).get(slide.number, repaired.text)
         candidate = consider(evaluate(new_chunk, slide, total, theme, knobs, browser, repaired.truncated),
@@ -546,7 +555,7 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
                                                             "rules": lesson.structure_rules(knobs)}),
                           images, knobs, context)
     except LLMError as error:
-        _store_result(run, LESSON_SLIDE, repeat, None, [], error=str(error))
+        _store_result(run, LESSON_SLIDE, repeat, None, [], error=error)
         return
     best = lesson.evaluate(result.text, slides, theme, knobs, browser, result.truncated)
     attempts = [_attempt_record("generate", best, result)]
@@ -562,9 +571,7 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
             repaired = call_llm(provider, run["model"], system, prompts.fill(lesson.REPAIR_LESSON, values),
                                 images, knobs, {**context, "repair": True, "attempt": attempt_number})
         except LLMError as error:
-            attempts.append({"kind": "repair", "note": f"Repair call failed: {error}", "raw": "", "checks": {},
-                             "scale": 1.0, "input_tokens": 0, "output_tokens": 0, "latency": 0.0,
-                             "retries": 0, "sent": {}})
+            attempts.append(_failed_call(error))
             break
         candidate = lesson.evaluate(repaired.text, slides, theme, knobs, browser, repaired.truncated)
         attempts.append(_attempt_record("repair", candidate, repaired))
@@ -614,7 +621,7 @@ def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
                     except LLMError as error:
                         consecutive_errors += 1
                         for slide in batch:
-                            _store_result(run, slide, repeat, None, [], error=str(error))
+                            _store_result(run, slide, repeat, None, [], error=error)
                         _save(run)
                         if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
                             raise RuntimeError(f"Stopped after {MAX_CONSECUTIVE_ERRORS} failed model calls "
@@ -662,6 +669,13 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
             ratios = [difflib.SequenceMatcher(None, a, b).ratio() for a, b in combinations(texts, 2)]
             consistency[str(number)] = round(sum(ratios) / len(ratios), 4)
 
+    error_types: dict[str, dict] = {}
+    found = [entry["error_type"] for entry in results if entry.get("error_type")]
+    found += [kind for entry in results for attempt in entry["attempts"] for kind in attempt.get("errors", [])]
+    for kind in found:
+        bucket = error_types.setdefault(kind, {"label": errors.LABELS.get(kind, kind), "count": 0})
+        bucket["count"] += 1
+
     scores = [check["closeness"]["score"] for entry in results for check in entry["checks"]
               if check.get("closeness")]
 
@@ -686,6 +700,8 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
         "failed": sum(1 for entry in results if entry["status"] == "fail"),
         "errors": sum(1 for entry in results if entry["status"] == "error"),
         "checks": checks,
+        # Failed calls and unusable replies by type, across every attempt (see errors.py).
+        "error_types": error_types,
         "input_tokens": input_tokens, "output_tokens": output_tokens,
         "calls": sum(entry["calls"] for entry in results),
         "retries": sum(a["retries"] for entry in results for a in entry["attempts"]),

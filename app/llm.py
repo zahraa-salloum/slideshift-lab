@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from . import mock
+from .errors import status_type
 
 TIMEOUT_SECONDS = 180
 MAX_ATTEMPTS = 3
@@ -22,7 +23,11 @@ STREAM_REFUSED = {400, 404, 405, 415, 422, 501}     # answers that mean "ask wit
 
 
 class LLMError(Exception):
-    """A model call failed in a way the user should read."""
+    """A model call failed in a way the user should read. `error_type` is a key of errors.LABELS."""
+
+    def __init__(self, message: str, error_type: str = "provider_error"):
+        super().__init__(message)
+        self.error_type = error_type
 
 
 @dataclass
@@ -85,7 +90,7 @@ def _call_openai(provider: dict, model: str, system: str, user_text: str, images
                  knobs: dict) -> LLMResult:
     if provider.get("missing"):
         raise LLMError(f"Provider '{provider['id']}' is not set up. Add {', '.join(provider['missing'])} "
-                       "to the .env file, then press Reload providers.")
+                       "to the .env file, then press Reload providers.", "auth")
     content: object = user_text
     if images:
         content = [{"type": "text", "text": user_text}] + [
@@ -115,7 +120,7 @@ def _call_openai(provider: dict, model: str, system: str, user_text: str, images
     # streaming, or the usage option, is asked again in the next simpler way.
     modes = ["plain"] if url in _NO_STREAM else ["stream_usage", "stream", "plain"]
     prompt_chars = len(system) + len(user_text)
-    last_error = ""
+    last_error, last_type = "", "provider_error"
     attempt = 0
     while attempt < MAX_ATTEMPTS:
         try:
@@ -127,15 +132,15 @@ def _call_openai(provider: dict, model: str, system: str, user_text: str, images
             modes = ["plain"]
             continue
         except httpx.TimeoutException:
-            last_error = f"No answer after {TIMEOUT_SECONDS} seconds"
+            last_error, last_type = f"No answer after {TIMEOUT_SECONDS} seconds", "timeout"
         except httpx.TransportError as error:
-            last_error = f"Could not reach {provider['base_url']} ({type(error).__name__})"
+            last_error, last_type = f"Could not reach {provider['base_url']} ({type(error).__name__})", "connection"
         else:
             if result is not None:
                 result.retries = attempt
                 result.sent = params
                 return result
-            last_error = f"HTTP {status}: {detail}"
+            last_error, last_type = f"HTTP {status}: {detail}", status_type(status)
             if len(modes) > 1 and status in STREAM_REFUSED:
                 modes.pop(0)
                 continue                      # a different way of asking, not a retry
@@ -148,7 +153,7 @@ def _call_openai(provider: dict, model: str, system: str, user_text: str, images
         attempt += 1
         if attempt < MAX_ATTEMPTS:
             time.sleep(2 * attempt)
-    raise LLMError(last_error)
+    raise LLMError(last_error, last_type)
 
 
 class _StreamNotText(Exception):
@@ -309,7 +314,7 @@ def _call_anthropic(provider: dict, model: str, system: str, user_text: str, ima
             message = stream.get_final_message()
         ended = time.perf_counter()
     except anthropic.AuthenticationError as error:
-        raise LLMError("Claude rejected the credentials. Check ANTHROPIC_API_KEY in the .env file.") from error
+        raise LLMError("Claude rejected the credentials. Check ANTHROPIC_API_KEY in the .env file.", "auth") from error
     except anthropic.BadRequestError as error:
         hint = ""
         if any(knobs.get(key) is not None for key in ("temperature", "top_p", "top_k")):
@@ -317,14 +322,17 @@ def _call_anthropic(provider: dict, model: str, system: str, user_text: str, ima
                     "Switch those off and use Reasoning effort instead.")
         raise LLMError(f"Claude refused the request: {error.message}.{hint}") from error
     except anthropic.RateLimitError as error:
-        raise LLMError("Claude rate limit reached. Wait a little and run again.") from error
+        raise LLMError("Claude rate limit reached. Wait a little and run again.", "rate_limit") from error
     except anthropic.APIStatusError as error:
-        raise LLMError(f"Claude returned an error ({error.status_code}): {error.message}") from error
+        raise LLMError(f"Claude returned an error ({error.status_code}): {error.message}",
+                       status_type(error.status_code)) from error
+    except anthropic.APITimeoutError as error:
+        raise LLMError(f"No answer from Claude after {TIMEOUT_SECONDS} seconds", "timeout") from error
     except anthropic.APIConnectionError as error:
-        raise LLMError("Could not reach the Anthropic API. Check the internet connection.") from error
+        raise LLMError("Could not reach the Anthropic API. Check the internet connection.", "connection") from error
 
     if message.stop_reason == "refusal":
-        raise LLMError("Claude declined to answer this request (stop reason: refusal).")
+        raise LLMError("Claude declined to answer this request (stop reason: refusal).", "refused")
     text = "".join(block.text for block in message.content if block.type == "text")
     return LLMResult(
         text=text,

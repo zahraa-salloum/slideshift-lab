@@ -18,6 +18,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from . import errors
 from .checks.colors import check_colors
 from .checks.layout import LayoutChecker
 from .checks.lesson_text import Source, check_lesson_text
@@ -424,7 +425,8 @@ def _format_check(problems: list[str], fatal: bool) -> dict:
         "name": "format", "label": "Valid output",
         "status": "fail" if problems and fatal else ("warn" if problems else "pass"),
         "summary": problems[0] if problems else "The plan could be read",
-        "findings": [{"kind": "format", "detail": problem} for problem in problems],
+        "findings": [{"kind": "format", "detail": problem, "error_type": errors.reply_type(problem)}
+                     for problem in problems],
     }
 
 
@@ -448,6 +450,8 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
     started = time.perf_counter()
     timings: dict[str, float] = {}
     plan, problems = parse_plan(reply or "", knobs["lesson_components"])
+    if not (reply or "").strip():
+        problems = ["The model returned nothing for this lesson."]
     if truncated:
         problems = problems + ["The reply hit the max output tokens limit and was cut off."]
     outcome = {"html": None, "spec": plan.model_dump() if plan else None, "raw": reply or "",
@@ -501,6 +505,8 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
         *([_kept_check(plan, slides, knobs["include_notes"])] if keep else []),
         _layout_check(per_width, blocked, reason, _tall_screens(screen_sizes), tall_fails=not keep),
     ]
+    if browser is not None and not per_width:
+        outcome["checks"][-1]["error_type"] = "browser"      # a browser was wanted but did not measure the page
     timings["checks"] = round(time.perf_counter() - measured, 4)
     return outcome
 

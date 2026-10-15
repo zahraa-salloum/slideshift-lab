@@ -451,6 +451,18 @@ function timeLine(s) {
   return h("p", { class: "hint", text });
 }
 
+/* Failed calls and unusable replies, counted by type (app/errors.py). */
+function errorLine(s) {
+  const types = Object.values(s.error_types || {});
+  if (!types.length) return null;
+  return h("p", { class: "hint", text: "Errors by type: " + types.map((t) => `${t.label} ${t.count}`).join(", ") + "." });
+}
+
+function errorName(key) {
+  const known = state.run.summary && state.run.summary.error_types && state.run.summary.error_types[key];
+  return known ? known.label : key.replace(/_/g, " ");
+}
+
 function renderSummary() {
   const run = state.run;
   const panel = $("summaryPanel");
@@ -479,7 +491,7 @@ function renderSummary() {
     ? `Layout measured in ${run.browser}.` : `Layout check skipped: ${run.browser}`;
   $("summary").replaceChildren(...[
     h("p", { class: "hint", text: `${run.provider} / ${run.model}, ${MODE_NAMES[run.knobs.output_mode] || run.knobs.output_mode} mode. ${browser}` }),
-    stats, usageLine(s), timeLine(s), ...rows,
+    stats, usageLine(s), timeLine(s), errorLine(s), ...rows,
     run.status !== "done" ? h("p", { class: "status error", text: run.error }) : null,
   ].filter(Boolean));
 }
@@ -543,7 +555,9 @@ function renderCard(number, variants) {
     generated.append(iframe);
     scaleFrame(generated, iframe);
   } else {
-    generated.append(h("div", { class: "empty", text: result.error || "No slide could be built from the model reply." }));
+    generated.append(h("div", { class: "empty", text: result.error
+      ? (result.error_type ? `${errorName(result.error_type)}: ` : "") + result.error
+      : "No slide could be built from the model reply." }));
   }
 
   return h("section", { class: "card", dataset: { slide: String(number) } }, header,
@@ -580,7 +594,8 @@ function cardBody(number, result, base, rerender) {
         : `${a.input_tokens} in, ${a.output_tokens} out, ${a.latency}s`
           + (a.first_token !== null && a.first_token !== undefined ? `, first words after ${a.first_token}s` : "")
           + (a.usage_estimated ? ", tokens estimated" : "");
-      return `${name} (${fails} failing, ${cost}${a.note ? ", " + a.note : ""})`;
+      const errors = (a.errors || []).map(errorName).join(", ");
+      return `${name} (${fails} failing, ${cost}${errors ? ", " + errors : ""}${a.note ? ", " + a.note : ""})`;
     });
     body.append(h("div", { class: "attempts" }, h("b", { text: "Steps: " }), steps.join("  then  ")));
   }
@@ -638,7 +653,9 @@ function renderLessonCard(variants) {
     view.append(h("iframe", { class: "lessonframe", src: base + "/html", title: "Generated lesson page",
       sandbox: "allow-scripts", style: width ? `width:${width}px` : "" }));
   } else {
-    view.append(h("p", { class: "status error", text: result.error || "No page could be built from the model reply." }));
+    view.append(h("p", { class: "status error", text: result.error
+      ? (result.error_type ? `${errorName(result.error_type)}: ` : "") + result.error
+      : "No page could be built from the model reply." }));
   }
 
   const sections = (result.spec && result.spec.sections) || [];

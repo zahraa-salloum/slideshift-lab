@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (87, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (106, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -49,6 +49,7 @@ app/render.py          fixed slide templates (template mode)
 app/checks/            colors, text_source, closeness, lesson_text, structure, layout
 app/ingest.py          PDF and PPTX reading
 app/llm.py             one call_llm() for every provider
+app/errors.py          error types, counted per run and in the runs CSV
 app/knobs.py           every setting, defined once, used by the UI and the server
 app/static/            the single page UI (plain JavaScript, no build step)
 providers.json         providers, model shortlists, prices

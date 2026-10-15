@@ -4,6 +4,7 @@ The fake runs on this computer and behaves in the four ways real providers do:
 it streams with token counts, streams without them, refuses the usage option,
 or refuses streaming altogether. No real model is called.
 """
+import asyncio
 import json
 import socket
 import threading
@@ -15,6 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app import knobs as knob_defs
+from app import llm
 from app.llm import LLMError, call_llm
 
 fake = FastAPI()
@@ -72,6 +74,16 @@ async def completions(kind: str, request: Request):
         if body.get("stream"):
             return JSONResponse({"error": "no stream"}, status_code=400)
         return {"choices": [{"message": {"content": {"layout": "title"}}, "finish_reason": "stop"}]}
+    if kind == "rate_limited":                 # like Cloudflare when the daily allowance is used up
+        return JSONResponse({"error": "daily free allocation used up"}, status_code=429,
+                            headers={"retry-after": "0"})
+    if kind == "server_down":
+        return JSONResponse({"error": "internal error"}, status_code=500, headers={"retry-after": "0"})
+    if kind == "bad_key":
+        return JSONResponse({"error": "invalid api key"}, status_code=401)
+    if kind == "slow":
+        await asyncio.sleep(2)
+        return _plain()
     return JSONResponse({"error": "temperature is not supported by this model"}, status_code=400)
 
 
@@ -143,3 +155,40 @@ def test_real_error_is_still_reported(base_url):
     with pytest.raises(LLMError) as error:
         ask(base_url, "always_fails")
     assert "temperature is not supported" in str(error.value)
+
+
+# ------------------------------------------- every failed call has an error type
+@pytest.mark.parametrize("kind, error_type", [
+    ("rate_limited", "rate_limit"), ("server_down", "provider_error"), ("bad_key", "auth"),
+    ("always_fails", "provider_error"),
+])
+def test_failed_call_has_its_error_type(base_url, kind, error_type):
+    with pytest.raises(LLMError) as error:
+        ask(base_url, kind)
+    assert error.value.error_type == error_type
+
+
+def test_timeout_has_its_error_type(base_url, monkeypatch):
+    monkeypatch.setattr(llm, "TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(llm.time, "sleep", lambda seconds: None)     # no waiting between retries
+    with pytest.raises(LLMError) as error:
+        ask(base_url, "slow")
+    assert error.value.error_type == "timeout"
+
+
+def test_unreachable_provider_has_its_error_type(monkeypatch):
+    with socket.socket() as probe:                                   # a port nobody listens on
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    monkeypatch.setattr(llm.time, "sleep", lambda seconds: None)
+    with pytest.raises(LLMError) as error:
+        ask(f"http://127.0.0.1:{port}", "full")
+    assert error.value.error_type == "connection"
+
+
+def test_missing_key_has_its_error_type():
+    provider = {"id": "fake", "type": "openai", "base_url": "http://127.0.0.1:1", "api_key": "",
+                "missing": ["FAKE_API_KEY"]}
+    with pytest.raises(LLMError) as error:
+        call_llm(provider, "fake-model", "system", "user", [], knob_defs.defaults())
+    assert error.value.error_type == "auth"

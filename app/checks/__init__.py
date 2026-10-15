@@ -41,6 +41,8 @@ def run_checks(html: str, source_texts: list[str], theme: dict[str, str], knobs:
         check_structure(html, outline),
         check_layout(data, blocked, reason),
     ]
+    if browser is not None and data is None:
+        results[-1]["error_type"] = "browser"      # a browser was wanted but did not measure the page
     if timings is not None:
         timings["browser"] = round(timings.get("browser", 0) + measured - started, 4)
         timings["checks"] = round(timings.get("checks", 0) + time.perf_counter() - measured, 4)
