@@ -6,7 +6,7 @@ import time
 from .colors import check_colors
 from .layout import LayoutChecker, check_layout, has_overflow
 from .structure import check_structure
-from .text_source import check_text, visible_text
+from .text_source import check_footer, check_text, visible_text
 
 __all__ = ["run_checks", "LayoutChecker", "has_overflow", "visible_text"]
 
@@ -37,6 +37,7 @@ def run_checks(html: str, source_texts: list[str], theme: dict[str, str], knobs:
         check_colors(html, theme, knobs["color_tolerance"], knobs["allow_neutrals"],
                      computed=data["colors"] if data else None),
         *check_text(html, source_texts, knobs["text_match"], ui_words),
+        check_footer(html, source_texts, knobs["text_match"], ui_words),
         check_structure(html, outline),
         check_layout(data, blocked, reason),
     ]

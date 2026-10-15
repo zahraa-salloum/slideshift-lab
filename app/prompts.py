@@ -32,9 +32,9 @@ ITEMS_NOTE = ('In every "items" list an item is a plain string, or {"text": "the
 COMPONENT_DOCS = {
     "title": '{"layout": "title", "title": "...", "subtitle": "..."}',
     "bullets": '{"layout": "bullets", "title": "...", "items": ["...", "..."]}',
-    "steps": '{"layout": "steps", "title": "...", "items": ["first step", "second step"]}  (items are revealed one at a time with a Next button)',
+    "steps": '{"layout": "steps", "title": "...", "items": ["first step", "second step"]}  (two or more items, revealed one at a time with a Next button)',
     "two_column": '{"layout": "two_column", "title": "...", "left": {"heading": "...", "items": ["..."]}, "right": {"heading": "...", "items": ["..."]}}',
-    "table": '{"layout": "table", "title": "...", "headers": ["..."], "rows": [["...", "..."]]}',
+    "table": '{"layout": "table", "title": "...", "headers": ["..."], "rows": [["...", "..."]]}  (every row has as many cells as there are headers)',
     "callout": '{"layout": "callout", "title": "...", "text": "one key statement", "items": ["optional supporting point"]}',
     "quiz": '{"layout": "quiz", "title": "...", "question": "...", "options": ["...", "..."], "answer_index": 0, "explanation": "..."}',
 }

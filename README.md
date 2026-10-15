@@ -206,10 +206,11 @@ to one mode only. KNOBS_GUIDE.md has the full table.
 |---|---|---|
 | Valid output | Broken JSON, a cut off reply, an empty answer, a component that is not ticked | all |
 | Only theme colors | Any color that is not one of the four theme colors, in the code and as rendered | all |
-| No added text | Text that is not in the source slides, such as an invented footer | all |
-| No lost text | Source text that is missing or changed | all |
+| No added text | Text that is not in the source slides, such as an invented footer. A number that is not on the slides fails even when every other word matches | all |
+| No lost text | Source text that is missing or changed, and any number from the slides that is missing or changed. Also gives the closeness score (below) | all |
+| No added footer text | Text in a footer or header that is not on the source slide. A footer is a `<footer>` or `<header>` tag or any element whose class or id names one, such as `div.slide-footer`. A page number is allowed | template, raw HTML |
 | Structure kept | A leftover bullet mark shown as text, a sub-bullet shown as a main bullet, a plain line shown with a bullet, one paragraph split into several items | template, raw HTML |
-| AI written text | Lists the headings the model wrote and any new AI text that needs lecturer approval. A warning, not a failure | lesson |
+| AI written text | Lists the headings the model wrote and any new AI text that needs lecturer approval. Also flags a quiz whose correct answer is not in the slides. A warning, not a failure | lesson |
 | Original slides kept | With "Keep the original slides": a section built from more than one slide, slides out of order, a slide with no section. Text is then also compared slide by slide, so content moved to another slide shows as added there and lost here | lesson |
 | Layout | Content outside the slide, overlaps, clipped boxes, tiny text, external files. In lesson mode: measured at phone, tablet and desktop width, and sideways scrolling counts as a failure. With the slides page style, a screen too tall to fit is reported: it fails when the model is free to split it, and is only noted when the slides are kept | all |
 
@@ -218,6 +219,24 @@ mode: moving a sub-bullet back under its bullet, taking the bullet off a plain
 line, and shrinking text), then sends the findings back to the model, up to the
 number of repair loops you set. If a repair is worse than what it replaces,
 the earlier version is kept.
+
+Template and lesson plans are also rejected as invalid output when steps have
+fewer than two items (template) or a table has rows of different lengths.
+
+### Numbers and the closeness score
+
+Numbers are compared whole and must match exactly: "3.14" is one number,
+"1,500" and "1500" are the same number. Before this, a changed year in a ten
+word sentence still had 90% of its words matching and passed. A piece of text
+that is only a page number ("3" or "3 / 12") is ignored.
+
+Every slide also gets a closeness score from 0 to 100%, the average of three
+parts: the share of source words on the page, the share found in the same
+order, and how well the numbers agree. It sits beside pass or fail and does
+not change them. It is shown under "No lost text", as "Close." in run history
+and as `closeness` in the CSV, so runs can be compared by more than a count
+of failures. In lesson mode it uses only slide text, not the model's headings,
+and a regrouped lesson scores lower on order by design.
 
 The reading step records which lines are bullets and which are sub-bullets,
 and the structure check needs that. A deck uploaded before this was added
@@ -303,7 +322,8 @@ app/
   render.py          the fixed slide templates
   checks/
     colors.py        only theme colors
-    text_source.py   added and lost text (slide modes)
+    text_source.py   added, lost and footer text (slide modes)
+    closeness.py     numbers compared whole, and the closeness score
     lesson_text.py   added, lost and AI written text (lesson mode)
     structure.py     bullets keep their shape
     layout.py        measures the page in a real browser
@@ -337,7 +357,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-76 tests. No test calls a real model. The model client is tested against a
+87 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 

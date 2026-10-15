@@ -662,6 +662,9 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
             ratios = [difflib.SequenceMatcher(None, a, b).ratio() for a, b in combinations(texts, 2)]
             consistency[str(number)] = round(sum(ratios) / len(ratios), 4)
 
+    scores = [check["closeness"]["score"] for entry in results for check in entry["checks"]
+              if check.get("closeness")]
+
     attempts = [attempt for entry in results for attempt in entry["attempts"]]
     firsts = [attempt["first_token"] for attempt in attempts if attempt.get("first_token") is not None]
     generation = sum(attempt["generation"] for attempt in attempts if attempt.get("generation"))
@@ -691,4 +694,6 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
         **money,
         "consistency": consistency,
         "consistency_mean": round(sum(consistency.values()) / len(consistency), 4) if consistency else None,
+        # How near the output is to the source, from 0 to 1. Sits beside pass or fail (checks/closeness.py).
+        "closeness_mean": round(sum(scores) / len(scores), 4) if scores else None,
     }

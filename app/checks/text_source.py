@@ -3,12 +3,22 @@
 added text  every visible piece of text in the output must come from the
             source slide (or be an allowed interface word such as "Next").
 lost text   the words of the source slide must still be in the output.
+footer      nothing in a footer or header that is not on the source slide.
+            This was the instructor's second failure. A footer is a
+            <footer> or <header> tag, or any element whose class or id
+            names a footer or header, since raw HTML rarely uses the tags.
+
+Numbers are compared whole and must match exactly, so a changed date or
+figure fails even inside a sentence whose other words all match. A segment
+that is only a page number ("3 / 12") is ignored.
 """
 from __future__ import annotations
 
 import re
 import unicodedata
 from html.parser import HTMLParser
+
+from .closeness import closeness, describe, is_page_number, number_set, numbers
 
 BLOCK_TAGS = {
     "p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "tr", "section", "article",
@@ -17,6 +27,9 @@ BLOCK_TAGS = {
 }
 SKIP_TAGS = {"script", "style", "template", "title", "noscript", "head"}
 _TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
+PLACE_TAGS = ("footer", "header", "nav", "button", "table", "svg", "aside")
+_ZONE_NAME = re.compile(r"foot|head(?!ing|line)", re.IGNORECASE)   # "pagefooter", "slide-header", not "heading"
+ZONES = ("footer", "header")
 
 
 def tokens(text: str) -> list[str]:
@@ -31,14 +44,24 @@ class _TextCollector(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.segments: list[tuple[str, str]] = []
         self._buffer: list[str] = []
-        self._stack: list[str] = []
+        self._stack: list[tuple[str, str]] = []    # (tag, place it marks or "")
         self._skip_depth = 0
 
     def _place(self) -> str:
-        for tag in reversed(self._stack):
-            if tag in ("footer", "header", "nav", "button", "table", "svg", "aside"):
-                return tag
-        return self._stack[-1] if self._stack else "body"
+        for tag, place in reversed(self._stack):
+            if place:
+                return place
+        return self._stack[-1][0] if self._stack else "body"
+
+    @staticmethod
+    def _marks(tag: str, attrs: list) -> str:
+        if tag in PLACE_TAGS:
+            return tag
+        names = " ".join(value or "" for name, value in attrs if name in ("class", "id"))
+        match = _ZONE_NAME.search(names)
+        if match:
+            return "footer" if match.group(0).lower() == "foot" else "header"
+        return ""
 
     def _flush(self) -> None:
         text = " ".join("".join(self._buffer).split())
@@ -52,7 +75,7 @@ class _TextCollector(HTMLParser):
         if tag in BLOCK_TAGS:
             self._flush()
         if tag not in ("br", "img", "hr", "meta", "link", "input"):
-            self._stack.append(tag)
+            self._stack.append((tag, self._marks(tag, attrs)))
         for name, value in attrs:
             if name in ("alt", "title", "aria-label", "placeholder") and value and not self._skip_depth:
                 self.segments.append((" ".join(value.split()), f"{name} attribute"))
@@ -62,8 +85,8 @@ class _TextCollector(HTMLParser):
             self._flush()
         if tag in SKIP_TAGS and self._skip_depth:
             self._skip_depth -= 1
-        if tag in self._stack:
-            while self._stack and self._stack.pop() != tag:
+        if any(entry[0] == tag for entry in self._stack):
+            while self._stack and self._stack.pop()[0] != tag:
                 pass
 
     def handle_data(self, data):
@@ -89,39 +112,56 @@ def visible_text(html: str) -> str:
     return "\n".join(text for text, _ in visible_segments(html))
 
 
-def check_text(html: str, source_texts: list[str], strictness: float, ui_words: list[str]) -> list[dict]:
-    """Return two check results: added text and lost text."""
-    source_tokens_list = tokens(" ".join(source_texts))
-    source_set = set(source_tokens_list)
-    source_joined = " ".join(source_tokens_list)
-    allowed_ui = {" ".join(tokens(word)) for word in ui_words if word.strip()}
+class _Source:
+    """The source slide, prepared once for many lookups."""
 
+    def __init__(self, texts: list[str], strictness: float, ui_words: list[str]) -> None:
+        joined = tokens(" ".join(texts))
+        self.words = set(joined)
+        self.joined = " ".join(joined)
+        self.numbers = number_set(texts)
+        self.strictness = strictness
+        self.ui = {" ".join(tokens(word)) for word in ui_words if word.strip()}
+
+    def problem(self, text: str, place: str) -> dict | None:
+        """Why this piece of output text is not from the source, or None when it is."""
+        if is_page_number(text):
+            return None
+        seg_tokens = tokens(text)
+        normalised = " ".join(seg_tokens)
+        if not seg_tokens or normalised in self.ui:
+            return None
+        changed = [number for number in dict.fromkeys(numbers(text)) if number not in self.numbers]
+        if changed:
+            return {"kind": "changed_number",
+                    "detail": f'"{text[:160]}" in <{place}> has the number(s) {", ".join(changed[:5])}, '
+                              "which are not on the source slide."}
+        if all(token.isdigit() for token in seg_tokens) or normalised in self.joined:
+            return None
+        coverage = sum(1 for token in seg_tokens if token in self.words) / len(seg_tokens)
+        if coverage < self.strictness:
+            return {"kind": "added_text",
+                    "detail": f'"{text[:160]}" in <{place}> is not in the source slide '
+                              f"({coverage:.0%} of its words match)."}
+        return None
+
+
+def check_text(html: str, source_texts: list[str], strictness: float, ui_words: list[str]) -> list[dict]:
+    """Return two check results: added text and lost text. Lost text also carries the closeness score."""
+    source = _Source(source_texts, strictness, ui_words)
     segments = visible_segments(html)
     output_set: set[str] = set()
     added: list[dict] = []
     for text, place in segments:
-        seg_tokens = tokens(text)
-        output_set.update(seg_tokens)
-        words = [token for token in seg_tokens if not token.isdigit()]
-        if not words:
-            continue  # numbers only, for example the page number
-        normalised = " ".join(seg_tokens)
-        if normalised in allowed_ui:
-            continue
-        if normalised in source_joined:
-            continue
-        coverage = sum(1 for token in seg_tokens if token in source_set) / len(seg_tokens)
-        if coverage < strictness:
-            added.append({
-                "kind": "added_text",
-                "detail": f'"{text[:160]}" in <{place}> is not in the source slide '
-                          f"({coverage:.0%} of its words match).",
-            })
+        output_set.update(tokens(text))
+        problem = source.problem(text, place)
+        if problem:
+            added.append(problem)
 
     lost: list[dict] = []
     total = kept = 0
-    for source in source_texts:
-        src_tokens = tokens(source)
+    for text in source_texts:
+        src_tokens = tokens(text)
         if not src_tokens:
             continue
         present = sum(1 for token in src_tokens if token in output_set)
@@ -130,10 +170,18 @@ def check_text(html: str, source_texts: list[str], strictness: float, ui_words: 
         if present / len(src_tokens) < strictness:
             lost.append({
                 "kind": "lost_text",
-                "detail": f'"{source[:160]}" from the source is missing or changed '
+                "detail": f'"{text[:160]}" from the source is missing or changed '
                           f"({present / len(src_tokens):.0%} of its words survive).",
             })
     recall = kept / total if total else 1.0
+    # Numbers inside sentences. A number standing alone is the old slide's page number, or is
+    # already reported above as a lost block.
+    shown = number_set([text for text, _ in segments])
+    lost_numbers = [number for text in source_texts if not all(t.isdigit() for t in tokens(text))
+                    for number in numbers(text) if number not in shown]
+    lost += [{"kind": "lost_number", "detail": f"The number {number} from the source is missing or changed."}
+             for number in dict.fromkeys(lost_numbers)]
+    score = closeness(source_texts, [text for text, _ in segments])
 
     return [
         {
@@ -148,9 +196,23 @@ def check_text(html: str, source_texts: list[str], strictness: float, ui_words: 
             "name": "lost_text",
             "label": "No lost text",
             "status": "fail" if lost else "pass",
-            "summary": (f"{len(lost)} source block(s) missing or changed. " if lost else "")
-                       + f"{recall:.0%} of source words kept",
+            "summary": (f"{len(lost)} source block(s) or number(s) missing or changed. " if lost else "")
+                       + f"{recall:.0%} of source words kept. {describe(score)}",
             "findings": lost[:25],
             "recall": round(recall, 4),
+            "closeness": score,
         },
     ]
+
+
+def check_footer(html: str, source_texts: list[str], strictness: float, ui_words: list[str]) -> dict:
+    """Text in a footer or header must come from the source slide. The page number is allowed."""
+    source = _Source(source_texts, strictness, ui_words)
+    zoned = [(text, place) for text, place in visible_segments(html) if place in ZONES]
+    findings = [problem for text, place in zoned if (problem := source.problem(text, place))]
+    if findings:
+        summary = f"{len(findings)} piece(s) of footer or header text not on the source slide"
+    else:
+        summary = "Footer and header text comes from the source" if zoned else "No footer or header text"
+    return {"name": "footer_text", "label": "No added footer text", "status": "fail" if findings else "pass",
+            "summary": summary, "findings": findings[:25]}

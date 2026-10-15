@@ -662,7 +662,8 @@ function renderLessonCard(variants) {
 async function refreshHistory() {
   const runs = await api("/api/runs");
   const table = $("history");
-  const head = ["When", "Note", "Model", "Mode", "Temp", "Passed", "Colors", "Added", "Lost", "Struct.", "Layout", "Consist.", "Cost", ""];
+  const head = ["When", "Note", "Model", "Mode", "Temp", "Passed", "Colors", "Added", "Lost", "Footer", "Struct.", "Layout", "Close.", "Consist.", "Cost", ""];
+  const pct = (value) => (value !== null && value !== undefined ? Math.round(value * 100) + "%" : "");
   const fails = (run, name) => {
     const c = ((run.summary || {}).checks || {})[name];
     return c ? String(c.fail) : "";
@@ -677,9 +678,10 @@ async function refreshHistory() {
       h("td", { class: "num", text: run.knobs.temperature === null ? "off" : String(run.knobs.temperature) }),
       h("td", { class: "num", text: s.slides ? `${s.passed} / ${s.slides}` : run.status }),
       h("td", { class: "num", text: fails(run, "colors") }), h("td", { class: "num", text: fails(run, "added_text") }),
-      h("td", { class: "num", text: fails(run, "lost_text") }), h("td", { class: "num", text: fails(run, "structure") }),
-      h("td", { class: "num", text: fails(run, "layout") }),
-      h("td", { class: "num", text: s.consistency_mean !== null && s.consistency_mean !== undefined ? Math.round(s.consistency_mean * 100) + "%" : "" }),
+      h("td", { class: "num", text: fails(run, "lost_text") }), h("td", { class: "num", text: fails(run, "footer_text") }),
+      h("td", { class: "num", text: fails(run, "structure") }), h("td", { class: "num", text: fails(run, "layout") }),
+      h("td", { class: "num", text: pct(s.closeness_mean), title: "How near the output is to the source: words, order and numbers" }),
+      h("td", { class: "num", text: pct(s.consistency_mean) }),
       h("td", { class: "num", text: s.slides ? fmtCost(s.cost) : "" }),
       h("td", {},
         h("button", { type: "button", class: "ghost", text: "Open", onclick: () => openRun(run.id) }), " ",

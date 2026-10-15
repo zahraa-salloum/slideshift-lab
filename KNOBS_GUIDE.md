@@ -246,7 +246,11 @@ What to expect:
   borders.
 * **Text match 1.0** fails on any reworded word. **0.85** allows a joining
   word or two and still catches a new footer. **0.6** lets paraphrased or
-  partly invented sentences pass.
+  partly invented sentences pass. Numbers are not affected by this knob: a
+  number must always match the slides exactly, at any strictness.
+* **The closeness score** (shown as "Close." in run history) is not a knob.
+  It moves with the settings above, so use it to compare two runs that both
+  pass: the higher one stayed nearer to the source.
 * **Smallest allowed text** also limits how far Automatic fit may shrink a
   slide. At 18 or more, dense slides fail and should be split.
 
@@ -304,6 +308,7 @@ shade off, so type the real brand color when you know it.
 | Valid output: fail, "not valid JSON" | Weak model or high temperature | Lower temperature, or switch on Force JSON reply in template mode |
 | The provider returns an error about a parameter | That provider does not accept the setting | Switch the setting off |
 | Only theme colors: fail on a gray | A neutral color that is not in the theme | Fix the output, or allow neutrals if grays are acceptable |
+| No added text: "has the number(s) ..." | The model changed or invented a number, or wrote a step number as text | Read the finding. A changed figure is a real error. Lowering strictness does not help |
 | No lost text: fail on a reworded sentence | The model paraphrased | Keep strictness and let repair fix it, or lower strictness slightly |
 | No "first words" time in the summary | The provider does not stream plain text (Cloudflare), or it is the mock | Nothing to do. Total model time is still recorded |
 | "tokens estimated" next to the numbers | The provider sent no token counts with a streamed reply | Treat tokens and cost for that run as approximate |

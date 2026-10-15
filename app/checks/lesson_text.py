@@ -13,12 +13,14 @@ text was in, never from anything the model claims.
 
 Words are compared without small joining words and without plural endings,
 because a regrouped sentence loses a "the" or turns "encompasses" into
-"encompass" without losing any content.
+"encompass" without losing any content. Numbers are the exception: in
+source text they must match the slides exactly (see closeness.py).
 """
 from __future__ import annotations
 
 from html.parser import HTMLParser
 
+from .closeness import closeness, describe, number_set, numbers
 from .text_source import BLOCK_TAGS, SKIP_TAGS, tokens
 
 STOPWORDS = frozenset(
@@ -53,6 +55,7 @@ class Source:
         self.strictness = strictness
         self.words = {word for text in texts for word in content_words(text)}
         self.joined = " ".join(tokens(" ".join(texts)))
+        self.numbers = number_set(texts)
 
     def coverage(self, text: str) -> float:
         words = content_words(text)
@@ -135,11 +138,25 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
     added: list[dict] = []
     written: list[dict] = []
     page_words: set[str] = set()
+    page_texts: list[str] = []      # everything a number may survive in
+    content: list[str] = []         # source text only, for the closeness score
     ai_blocks = 0
 
     for text, role in role_segments(html):
         words = tokens(text)
-        if role == "ui" or not any(not word.isdigit() for word in words):
+        if role == "ui":
+            continue
+        if role != "ai":
+            page_texts.append(text)
+        if not role:
+            content.append(text)
+        changed = [number for number in dict.fromkeys(numbers(text)) if number not in source.numbers]
+        if not role and changed:
+            added.append({"kind": "changed_number",
+                          "detail": f'"{text[:160]}" has the number(s) {", ".join(changed[:5])}, '
+                                    "which are not on the slides."})
+            continue
+        if not any(not word.isdigit() for word in words):
             continue
         page_words.update(content_words(text))
         if " ".join(words) in allowed_ui:
@@ -183,6 +200,14 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
                          "detail": f'"{original[:160]}" from the slides is missing or changed '
                                    f"({present / len(words):.0%} of its words survive)."})
     recall = kept / total if total else 1.0
+    # Numbers inside sentences. A slide title is replaced by a heading, so its numbers may go too.
+    shown = number_set(page_texts)
+    missing = [number for original in source_texts if original not in titles
+               and not all(word.isdigit() for word in tokens(original))
+               for number in numbers(original) if number not in shown]
+    lost += [{"kind": "lost_number", "detail": f"The number {number} from the slides is missing or changed."}
+             for number in dict.fromkeys(missing)]
+    score = closeness([text for text in source_texts if text not in titles], content)
 
     headings = sum(1 for item in written if item["kind"] == "heading")
     return [
@@ -196,10 +221,11 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
         {
             "name": "lost_text", "label": "No lost text",
             "status": "fail" if lost else "pass",
-            "summary": (f"{len(lost)} source block(s) missing or changed. " if lost else "")
+            "summary": (f"{len(lost)} source block(s) or number(s) missing or changed. " if lost else "")
                        + f"{recall:.0%} of source words kept"
-                       + (f". {len(retitled)} slide title(s) replaced by new headings" if retitled else ""),
-            "findings": (lost + retitled)[:25], "recall": round(recall, 4),
+                       + (f". {len(retitled)} slide title(s) replaced by new headings" if retitled else "")
+                       + f". {describe(score)}",
+            "findings": (lost + retitled)[:25], "recall": round(recall, 4), "closeness": score,
         },
         {
             "name": "ai_text", "label": "AI written text",

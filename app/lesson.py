@@ -22,7 +22,7 @@ from .checks.colors import check_colors
 from .checks.layout import LayoutChecker
 from .checks.lesson_text import Source, check_lesson_text
 from .lesson_render import render_fragments, render_lesson
-from .schemas import SlideIR, Theme
+from .schemas import SlideIR, Theme, uneven_rows
 
 WIDTHS = {"phone": 390, "tablet": 768, "desktop": 1280}
 CHECKING_CLASS = "checking"     # lesson_render.py shows every hidden part while this class is set
@@ -48,7 +48,8 @@ COMPONENTS: dict[str, tuple[str, str]] = {
     "compare": ("Exactly two things set side by side.",
                 '{"component": "compare", "heading": "...", "text": "optional lead in sentence", "groups": [{"label": "first thing", "items": ["..."]}, {"label": "second thing", "items": ["..."]}]}'),
     "table": ("Data with rows and columns.",
-              '{"component": "table", "heading": "...", "headers": ["..."], "rows": [["...", "..."]]}'),
+              '{"component": "table", "heading": "...", "headers": ["..."], "rows": [["...", "..."]]}  '
+              '(every row has as many cells as there are headers)'),
     "quote": ("A quotation with its author.",
               '{"component": "quote", "heading": "...", "text": "the quotation", "attribution": "who said it"}'),
     "callout": ("One key statement or definition that deserves to stand alone.",
@@ -211,6 +212,8 @@ class Section(BaseModel):
             issues.append(f"{where}: needs 'text'.")
         if self.component == "table" and not self.rows:
             issues.append(f"{where}: needs rows.")
+        elif self.component == "table" and uneven_rows(self.headers, self.rows):
+            issues.append(f"{where}: every row needs the same number of cells as the headers.")
         if self.component == "quiz":
             if not self.questions:
                 issues.append(f"{where}: needs questions.")
@@ -383,7 +386,7 @@ def _kept_text_checks(plan: "LessonPlan", slides: list[SlideIR], html: str, sour
         words += weight
         kept += weight * slide_lost.get("recall", 1.0)
     recall = kept / words if words else 1.0
-    really_lost = [finding for finding in lost if finding["kind"] == "lost_text"]
+    really_lost = [finding for finding in lost if finding["kind"] != "title"]
     whole_page = check_lesson_text(html, source.texts, knobs["text_match"], ui_words, MAX_HEADING_WORDS,
                                    title_texts(slides))
     return [
@@ -394,9 +397,26 @@ def _kept_text_checks(plan: "LessonPlan", slides: list[SlideIR], html: str, sour
         {"name": "lost_text", "label": "No lost text", "status": "fail" if really_lost else "pass",
          "summary": (f"{len(really_lost)} source block(s) missing from their own slide. " if really_lost else "")
                     + f"About {recall:.0%} of source words kept, slide by slide",
-         "findings": lost[:25], "recall": round(recall, 4)},
+         "findings": lost[:25], "recall": round(recall, 4), "closeness": whole_page[1]["closeness"]},
         whole_page[2],
     ]
+
+
+def _quiz_answers(plan: "LessonPlan", source: Source, ai_check: dict) -> dict:
+    """A quiz is written by the model, but its correct answer must come from the slides."""
+    findings = []
+    for section in plan.sections:
+        for question in section.questions:
+            answer = question.options[question.answer_index]
+            if not source.covers(answer):
+                findings.append({"kind": "quiz_answer",
+                                 "detail": f'The answer to "{question.question[:120]}" is "{answer[:80]}", which '
+                                           "is not in the slides. Check that the answer is right."})
+    if not findings:
+        return ai_check
+    return {**ai_check, "status": "warn" if ai_check["status"] != "fail" else "fail",
+            "summary": f"{len(findings)} quiz answer(s) not found in the slides. " + ai_check["summary"],
+            "findings": findings + ai_check["findings"]}
 
 
 def _format_check(problems: list[str], fatal: bool) -> dict:
@@ -473,6 +493,7 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
     text_checks = (_kept_text_checks(plan, slides, html, source, knobs, ui_words) if keep else
                    check_lesson_text(html, texts, knobs["text_match"], ui_words, MAX_HEADING_WORDS,
                                      title_texts(slides)))
+    text_checks[2] = _quiz_answers(plan, source, text_checks[2])
     outcome["checks"] = [
         _format_check(problems, fatal=False),
         check_colors(html, theme.colors(), knobs["color_tolerance"], knobs["allow_neutrals"], computed=computed),

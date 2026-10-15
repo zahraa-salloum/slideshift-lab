@@ -72,6 +72,39 @@ def test_invented_content_is_caught(browser):
     assert run(reply, browser)["added_text"]["status"] == "fail"
 
 
+def test_changed_number_in_a_lesson_is_caught():
+    slides = [SlideIR(number=1, title="History", elements=[
+        SlideElement(id="a", kind="title", text="History"),
+        SlideElement(id="b", kind="text", text="Bubble sort was first analysed in 1956 by Edward Friend")])]
+    reply = plan({"component": "callout", "heading": "Lecture 2 history", "source_slides": [1], "reason": "One fact.",
+                  "text": "Bubble sort was first analysed in 1957 by Edward Friend"})
+    knobs = knob_defs.validate({"lesson_components": ALL})
+    checks = {check["name"]: check for check in lesson.evaluate(reply, slides, THEME, knobs, None, False)["checks"]}
+    assert [finding["kind"] for finding in checks["added_text"]["findings"]] == ["changed_number"]
+    assert any(finding["kind"] == "lost_number" for finding in checks["lost_text"]["findings"])
+    assert checks["lost_text"]["closeness"]["numbers"] == 0.0
+
+
+def test_lesson_table_rows_must_be_even():
+    reply = plan({"component": "table", "heading": "Sorts", "source_slides": [1], "reason": "Data.",
+                  "headers": ["Name", "Idea"], "rows": [["Bubble sort", "compares neighbours"], ["Merge sort"]]})
+    parsed, problems = lesson.parse_plan(reply, ALL)
+    assert parsed is None and any("same number of cells" in problem for problem in problems)
+
+
+def test_quiz_answer_not_from_the_slides_is_flagged(browser):
+    quiz = {"component": "quiz", "heading": "Check", "source_slides": [1], "reason": "Practice.",
+            "questions": [{"question": "Which sort compares neighbours?", "options": ["Bubble sort", "Heap sort"],
+                           "answer_index": 1, "explanation": ""}]}
+    checks = run(plan(*json.loads(GOOD)["sections"], quiz), browser)
+    assert any(finding["kind"] == "quiz_answer" and "Heap sort" in finding["detail"]
+               for finding in checks["ai_text"]["findings"])
+    assert checks["ai_text"]["status"] == "warn"
+    quiz["questions"][0]["answer_index"] = 0
+    checks = run(plan(*json.loads(GOOD)["sections"], quiz), browser)
+    assert not any(finding["kind"] == "quiz_answer" for finding in checks["ai_text"]["findings"])
+
+
 def test_dropped_content_is_caught(browser):
     reply = plan(json.loads(GOOD)["sections"][0])
     checks = run(reply, browser)

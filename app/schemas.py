@@ -141,6 +141,12 @@ class Column(BaseModel):
 Layout = Literal["title", "bullets", "steps", "two_column", "table", "callout", "quiz"]
 
 
+def uneven_rows(headers: list[str], rows: list[list[str]]) -> bool:
+    """True when the rows of a table do not all have the same number of cells (as the headers, if any)."""
+    widths = {len(row) for row in rows} | ({len(headers)} if headers else set())
+    return len(widths) > 1
+
+
 class SlideSpec(BaseModel):
     """One slide as described by the model in template mode."""
     layout: Layout
@@ -171,10 +177,14 @@ class SlideSpec(BaseModel):
             issues.append(f"layout '{self.layout}' is not in the allowed list {allowed_layouts}")
         if self.layout in ("bullets", "steps") and not self.items:
             issues.append(f"layout '{self.layout}' needs a non empty items list")
+        elif self.layout == "steps" and len(self.items) < 2:
+            issues.append("layout 'steps' needs at least two items. Use 'bullets' for a single point")
         if self.layout == "two_column" and not (self.left and self.right):
             issues.append("layout 'two_column' needs both left and right")
         if self.layout == "table" and not self.rows:
             issues.append("layout 'table' needs rows")
+        elif self.layout == "table" and uneven_rows(self.headers, self.rows):
+            issues.append("layout 'table' needs every row to have the same number of cells as the headers")
         if self.layout == "quiz":
             if not self.question or len(self.options) < 2:
                 issues.append("layout 'quiz' needs a question and at least two options")

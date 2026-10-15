@@ -12,9 +12,10 @@ import pytest
 
 from app import knobs as knob_defs
 from app.checks import LayoutChecker, run_checks
+from app.checks.closeness import closeness, number_set
 from app.checks.colors import check_colors, parse_color
 from app.checks.structure import check_structure
-from app.checks.text_source import check_text
+from app.checks.text_source import check_footer, check_text
 from app.ingest import _pdf_slide
 from app.pipeline import auto_nest, evaluate, parse_raw_html, parse_template, split_reply
 from app.render import render_slide
@@ -69,6 +70,22 @@ def test_added_footer_is_caught():
     assert lost["status"] == "pass"
 
 
+def test_footer_text_in_a_div_gets_its_own_check():
+    # Raw HTML rarely uses a real <footer> tag. A div named "footer" is the same failure.
+    html = page(GOOD_BODY + "<div class='slide-footer'>Prepared by the AI assistant</div>")
+    footer = check_footer(html, SOURCE, 0.85, UI_WORDS)
+    assert footer["status"] == "fail"
+    assert "Prepared by the AI assistant" in footer["findings"][0]["detail"]
+    added, _ = check_text(html, SOURCE, 0.85, UI_WORDS)
+    assert "footer" in added["findings"][0]["detail"]
+
+
+def test_slide_text_and_page_number_in_the_footer_pass():
+    html = page(GOOD_BODY + "<footer>Bubble Sort Steps</footer><div id='pagefooter'>3 / 12</div>")
+    assert check_footer(html, SOURCE, 0.85, UI_WORDS)["status"] == "pass"
+    assert check_footer(page(GOOD_BODY), SOURCE, 0.85, UI_WORDS)["summary"] == "No footer or header text"
+
+
 def test_overlapping_content_is_caught(browser):
     if not browser.available:
         pytest.skip(browser.reason)
@@ -108,6 +125,61 @@ def test_lost_text_is_caught():
     html = page("<h1>Bubble Sort Steps</h1><ul><li>Compare the first two elements</li></ul>")
     _, lost = check_text(html, SOURCE, 0.85, UI_WORDS)
     assert lost["status"] == "fail"
+
+
+# ---------------------------------------------------------------- numbers
+# One changed number in a long line used to pass: 1 wrong word in 10 is 90% coverage.
+DATED = ["Bubble Sort Steps", "Bubble sort was first analysed in 1956 by Edward Friend in a paper"]
+
+
+def test_changed_number_is_caught_even_when_the_words_match():
+    html = page("<h1>Bubble Sort Steps</h1><p>Bubble sort was first analysed in 1957 by Edward Friend in a paper</p>")
+    added, lost = check_text(html, DATED, 0.85, UI_WORDS)
+    assert added["status"] == "fail"
+    assert added["findings"][0]["kind"] == "changed_number" and "1957" in added["findings"][0]["detail"]
+    assert lost["status"] == "fail"
+    assert any(finding["kind"] == "lost_number" and "1956" in finding["detail"] for finding in lost["findings"])
+
+
+def test_a_number_alone_in_a_table_cell_is_checked_but_a_page_number_is_not():
+    cell = page("<h1>Bubble Sort Steps</h1><p>Bubble sort was first analysed in 1956 by Edward Friend in a paper</p>"
+                "<table><tr><td>2020</td></tr></table><div>4 / 9</div>")
+    added, lost = check_text(cell, DATED, 0.85, UI_WORDS)
+    assert [finding["kind"] for finding in added["findings"]] == ["changed_number"]
+    assert "2020" in added["findings"][0]["detail"]
+    assert lost["status"] == "pass"
+
+
+def test_numbers_are_compared_whole():
+    numbers = number_set(["Pi is 3.14 and a lap is 1,500 metres"])
+    assert numbers == {"3.14", "1500"}
+    assert "3.15" not in numbers and "14" not in numbers
+
+
+# -------------------------------------------------------------- closeness
+def test_closeness_drops_when_the_order_is_scrambled():
+    source = ["Compare the first two elements", "Swap them if they are in the wrong order"]
+    kept = closeness(source, source)
+    scrambled = closeness(source, [" ".join(reversed(" ".join(source).split()))])
+    assert kept == {"score": 1.0, "words": 1.0, "order": 1.0, "numbers": 1.0}
+    assert scrambled["words"] == 1.0 and scrambled["order"] < 0.5 and scrambled["score"] < kept["score"]
+
+
+def test_closeness_counts_numbers_and_sits_beside_pass_or_fail():
+    html = page("<h1>Bubble Sort Steps</h1><p>Bubble sort was first analysed in 1957 by Edward Friend in a paper</p>")
+    _, lost = check_text(html, DATED, 0.85, UI_WORDS)
+    assert lost["closeness"]["numbers"] == 0.0
+    assert lost["closeness"]["words"] > 0.9
+    assert "Closeness" in lost["summary"]
+
+
+def test_template_steps_need_two_items_and_tables_need_even_rows():
+    one_step = SlideSpec(layout="steps", items=["Compare the first two elements"])
+    assert any("at least two" in problem for problem in one_step.problems(["steps"]))
+    ragged = SlideSpec(layout="table", headers=["a", "b"], rows=[["1", "2"], ["3"]])
+    assert any("same number of cells" in problem for problem in ragged.problems(["table"]))
+    even = SlideSpec(layout="table", headers=["a", "b"], rows=[["1", "2"], ["3", "4"]])
+    assert even.problems(["table"]) == []
 
 
 def test_named_colors_and_neutrals():

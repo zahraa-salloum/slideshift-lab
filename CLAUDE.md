@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (76, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (87, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -46,7 +46,7 @@ app/pipeline.py        prompt, model call, parse, render, check, repair
 app/lesson.py          lesson mode: plan schema, components, prompts, checks, mock planner
 app/lesson_render.py   builds the responsive lesson page
 app/render.py          fixed slide templates (template mode)
-app/checks/            colors, text_source, lesson_text, structure, layout
+app/checks/            colors, text_source, closeness, lesson_text, structure, layout
 app/ingest.py          PDF and PPTX reading
 app/llm.py             one call_llm() for every provider
 app/knobs.py           every setting, defined once, used by the UI and the server
