@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pymupdf
 
-from . import config
+from . import config, figures
 from .schemas import Deck, Paragraph, SlideElement, SlideIR, Theme
 
 RENDER_WIDTH = 1600
@@ -396,6 +396,8 @@ def ingest(source: Path, deck_id: str, original_name: str) -> Deck:
         lap("read_text")
         images = _render_pdf_pages(source, deck_dir)
         lap("render_images")
+        figures.extract(source, slides, deck_dir)
+        lap("figures")
     else:
         slides = _pptx_slides(source)
         if len(slides) > config.MAX_SLIDES:
@@ -411,6 +413,8 @@ def ingest(source: Path, deck_id: str, original_name: str) -> Deck:
         else:
             images = _render_pdf_pages(pdf_copy, deck_dir)
             lap("render_images")
+            figures.extract(pdf_copy, slides, deck_dir)
+            lap("figures")
 
     for slide, image in zip(slides, images):
         slide.image = image

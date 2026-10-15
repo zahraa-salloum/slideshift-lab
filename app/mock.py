@@ -44,9 +44,20 @@ def _lines(slide: dict, include_notes: bool) -> list[dict]:
     return lines
 
 
+def _figure_ids(slide: dict, rng: random.Random, sloppy: float) -> list[str]:
+    """The slide's figure ids, with one sometimes forgotten, as a real model may do."""
+    ids = [figure["id"] for figure in slide.get("figures", [])]
+    if ids and rng.random() < sloppy * 0.3:
+        ids.pop()                                         # lost figure
+    return ids
+
+
 def _template(slide: dict, lines: list[dict], context: dict, rng: random.Random, sloppy: float) -> str:
     allowed = context.get("components") or ["bullets"]
-    if not lines and "title" in allowed:
+    figures = _figure_ids(slide, rng, sloppy)
+    if not lines and slide.get("figures") and "figure" in allowed:
+        spec = {"layout": "figure", "title": slide.get("title", ""), "figures": figures}
+    elif not lines and "title" in allowed:
         spec = {"layout": "title", "title": slide.get("title", ""), "subtitle": ""}
     else:
         wants_steps = context.get("enhancement") != "faithful" and len(lines) >= 3 and rng.random() < 0.5
@@ -58,7 +69,7 @@ def _template(slide: dict, lines: list[dict], context: dict, rng: random.Random,
             items.pop()                                   # lost text
         if rng.random() < sloppy * 0.6:
             items.append("Remember: this will be on the exam.")   # added text
-        spec = {"layout": layout, "title": slide.get("title", ""), "items": items}
+        spec = {"layout": layout, "title": slide.get("title", ""), "items": items, "figures": figures}
     text = json.dumps(spec, ensure_ascii=False, indent=1)
     if rng.random() < sloppy * 0.15:
         text = text[: max(10, len(text) // 2)]            # cut off reply, broken JSON

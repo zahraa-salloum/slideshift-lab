@@ -26,6 +26,8 @@ A lightweight threat model, as asked for in the project announcement
 | Prompt injection in speaker notes | Same as above, hidden in notes | Notes are off by default. When on, the knob help warns about it. | Built |
 | Script in generated output | The model writes a `<script>` tag or an event handler | Template and lesson mode escape all model text. Generated pages load only in a sandboxed iframe with a strict CSP. | Built and tested |
 | Generated page loads outside content | An image or font from another site, used to track or leak | CSP blocks it. The layout check reports it. | Built and tested |
+| Hidden instructions inside a picture | A chart with a line of text telling the model to add something | The model never sees a figure. It only gets the figure id. The whole slide image is sent only with the image input setting, and then the same defences as for slide text apply. | Built |
+| Harmful data inside a picture | A broken or crafted image file in the deck | The picture is redrawn by PyMuPDF into a new PNG at upload, embedded as a data image, and shown in the sandboxed page. Its alt text is escaped. | Built. The escaping is tested, a crafted image file is not |
 | Model chooses colors or layout | Wrong brand color, overlapping content | The model returns JSON only. Code builds the HTML and locks the colors. | Built and tested |
 | Invented content | The model adds a fact the lecturer did not write | Added text check. AI explanations are tagged and only allowed when the setting is on. | Built and tested |
 | Key leak | Key printed in a log or committed | Keys live in `.env`, which is in `.gitignore`. Keys are never printed. | Built |
@@ -45,5 +47,7 @@ A lightweight threat model, as asked for in the project announcement
 
 * The text checks compare words, so a paraphrase that changes the meaning
   can still pass.
-* Images are not checked for hidden instructions.
+* Images are not checked for hidden instructions. This matters only with the image input setting, since
+  figures themselves never reach the model.
+* Figures are shown to students exactly as the lecturer made them. Nothing checks what a picture shows.
 * Injection has only been tested with the mock model.

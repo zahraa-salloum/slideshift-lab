@@ -18,7 +18,7 @@ from pathlib import Path
 import pymupdf
 from pydantic import ValidationError
 
-from . import config, errors, knobs as knob_defs, lesson, prompts
+from . import config, errors, figures as figure_tools, knobs as knob_defs, lesson, prompts
 from .checks import LayoutChecker, has_overflow, run_checks, visible_text
 from .checks.structure import nest_items
 from .llm import LLMError, LLMResult, call_llm
@@ -133,16 +133,28 @@ def _element_text(element: SlideElement) -> str:
                      for paragraph in element.paragraphs)
 
 
-def _with_legend(slides: list[SlideIR], text: str) -> str:
+def places_figures(knobs: dict) -> bool:
+    """Template and lesson mode place figures by id. In raw HTML mode the model can not embed them."""
+    return knobs["output_mode"] != "raw_html"
+
+
+def _with_legend(slides: list[SlideIR], text: str, figures: bool = False) -> str:
+    """Put the reading notes the slides need in front of them, so they reach the model even
+    when the prompts were edited in the UI."""
     bullets = any(paragraph.bullet for slide in slides for element in slide.elements
                   for paragraph in element.paragraphs)
-    return f"{prompts.SOURCE_LEGEND}\n\n{text}" if bullets else text
+    notes = ([prompts.SOURCE_LEGEND] if bullets else []) + \
+            ([figure_tools.FIGURES_NOTE] if figures and any(slide.figures for slide in slides) else [])
+    return "\n\n".join(notes + [text])
 
 
-def format_slide(slide: SlideIR, include_notes: bool, text_visible: bool, image_index: int | None) -> str:
+def format_slide(slide: SlideIR, include_notes: bool, text_visible: bool, image_index: int | None,
+                 figures: bool = False) -> str:
     lines = [prompts.SLIDE_MARKER.replace("{n}", str(slide.number))]
     if image_index is not None:
         lines.append(f"(Image {image_index} attached to this message shows this slide.)")
+    if figures and slide.figures:
+        lines.append(figure_tools.prompt_line(slide))
     if text_visible:
         if not slide.elements:
             lines.append("(No text could be extracted from this slide.)")
@@ -150,7 +162,7 @@ def format_slide(slide: SlideIR, include_notes: bool, text_visible: bool, image_
             lines.append(f"[{element.kind}]\n{_element_text(element)}")
         if include_notes and slide.notes:
             lines.append(f"[speaker notes]\n{slide.notes}")
-        if slide.pictures:
+        if slide.pictures and not (figures and slide.figures):
             lines.append(f"(The original slide also contains {slide.pictures} picture(s).)")
     return "\n".join(lines)
 
@@ -183,9 +195,9 @@ def slides_block(deck: Deck, slides: list[SlideIR], knobs: dict) -> tuple[str, l
         # With no image available we always fall back to text, so the model is never sent nothing.
         text_visible = mode in ("text", "both") or image is None
         text_shown = text_shown or text_visible
-        blocks.append(format_slide(slide, knobs["include_notes"], text_visible, index))
+        blocks.append(format_slide(slide, knobs["include_notes"], text_visible, index, places_figures(knobs)))
     text = "\n\n".join(blocks)
-    return (_with_legend(slides, text) if text_shown else text), images
+    return (_with_legend(slides, text, places_figures(knobs)) if text_shown else text), images
 
 
 def build_prompt(deck: Deck, slides: list[SlideIR], theme: Theme, knobs: dict) -> tuple[str, str, list[bytes]]:
@@ -281,8 +293,9 @@ def _format_check(problems: list[str], fatal: bool) -> dict:
 
 
 def evaluate(chunk: str | None, slide: SlideIR, total: int, theme: Theme, knobs: dict,
-             browser: LayoutChecker | None, truncated: bool) -> dict:
-    """Parse one slide's chunk, render it if needed and run every check."""
+             browser: LayoutChecker | None, truncated: bool, figures: dict[str, dict] | None = None) -> dict:
+    """Parse one slide's chunk, render it if needed and run every check. `figures` are the
+    pictures of the slides, from figures.sources()."""
     started = time.perf_counter()
     problems: list[str] = []
     spec = html = None
@@ -291,7 +304,7 @@ def evaluate(chunk: str | None, slide: SlideIR, total: int, theme: Theme, knobs:
     elif knobs["output_mode"] == "template":
         spec, problems = parse_template(chunk, knobs["components"])
         if spec:
-            html = render_slide(spec, theme, slide.number, total, 1.0, knobs["min_font_px"])
+            html = render_slide(spec, theme, slide.number, total, 1.0, knobs["min_font_px"], figures)
     else:
         html, problems = parse_raw_html(chunk)
     if truncated:
@@ -305,13 +318,22 @@ def evaluate(chunk: str | None, slide: SlideIR, total: int, theme: Theme, knobs:
         return outcome
     checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
                                     theme.colors(), knobs, browser, slide.outline(), timings)
-    outcome["checks"] = [_format_check(problems, fatal=False)] + checks
+    outcome["checks"] = [_format_check(problems, fatal=False)] + checks + _figure_checks(spec, slide, html)
     outcome["screenshot"] = screenshot
     return outcome
 
 
+def _figure_checks(spec: SlideSpec | None, slide: SlideIR, html: str) -> list[dict]:
+    """The figures check of one slide, or nothing when the slide has no figures to check."""
+    if spec is None:
+        return [figure_tools.skipped("Raw HTML mode can not place figures")] if slide.figures else []
+    check = figure_tools.check_figures([(figure_id, [slide.number]) for figure_id in spec.figures], [slide],
+                                       html=html)
+    return [check] if check else []
+
+
 def auto_nest(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: dict,
-              browser: LayoutChecker | None) -> dict | None:
+              browser: LayoutChecker | None, figures: dict[str, dict] | None = None) -> dict | None:
     """Template mode only: give the items the bullet structure of the source slide. No model call.
 
     Moves flattened sub-bullets back under their bullet and takes the bullet off plain lines.
@@ -332,16 +354,17 @@ def auto_nest(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: di
         f"{moved} sub-bullet(s) moved under their bullet" if moved else "",
         f"bullet removed from {unbulleted} plain line(s)" if unbulleted else "") if part)
     started = time.perf_counter()
-    html = render_slide(spec, theme, slide.number, total, 1.0, knobs["min_font_px"])
+    html = render_slide(spec, theme, slide.number, total, 1.0, knobs["min_font_px"], figures)
     timings = {"render": round(time.perf_counter() - started, 4)}
     checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
                                     theme.colors(), knobs, browser, outline, timings)
     return {**outcome, "html": html, "spec": spec.model_dump(), "screenshot": screenshot,
-            "checks": [outcome["checks"][0]] + checks, "note": note, "timings": timings}
+            "checks": [outcome["checks"][0]] + checks + _figure_checks(spec, slide, html), "note": note,
+            "timings": timings}
 
 
 def auto_fit(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: dict,
-             browser: LayoutChecker | None) -> dict | None:
+             browser: LayoutChecker | None, figures: dict[str, dict] | None = None) -> dict | None:
     """Template mode only: shrink text step by step until the slide fits. No model call."""
     if not (knobs["auto_fit"] and outcome.get("spec") and browser and browser.available):
         return None
@@ -353,12 +376,12 @@ def auto_fit(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: dic
     timings: dict[str, float] = {}
     for scale in fit_scales(knobs["min_font_px"])[1:]:
         started = time.perf_counter()
-        html = render_slide(spec, theme, slide.number, total, scale, knobs["min_font_px"])
+        html = render_slide(spec, theme, slide.number, total, scale, knobs["min_font_px"], figures)
         timings["render"] = round(timings.get("render", 0) + time.perf_counter() - started, 4)
         checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
                                         theme.colors(), knobs, browser, slide.outline(), timings)
         best = {**outcome, "html": html, "scale": scale, "screenshot": screenshot,
-                "checks": [outcome["checks"][0]] + checks, "timings": timings}
+                "checks": [outcome["checks"][0]] + checks + _figure_checks(spec, slide, html), "timings": timings}
         layout = next(check for check in checks if check["name"] == "layout")
         if not has_overflow(layout):
             break
@@ -482,25 +505,26 @@ def _store_result(run: dict, slide: SlideIR, repeat: int, outcome: dict | None, 
 
 
 def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: SlideIR, repeat: int,
-                   chunk: str | None, result: LLMResult, share: float, browser: LayoutChecker) -> None:
+                   chunk: str | None, result: LLMResult, share: float, browser: LayoutChecker,
+                   figures: dict[str, dict]) -> None:
     knobs = run["knobs"]
     total = len(deck.slides)
     attempts: list[dict] = []
 
     def consider(outcome: dict, kind: str, llm_result: LLMResult | None, part: float = 1.0) -> dict:
         attempts.append(_attempt_record(kind, outcome, llm_result, part))
-        nested = auto_nest(outcome, slide, total, theme, knobs, browser)
+        nested = auto_nest(outcome, slide, total, theme, knobs, browser, figures)
         if nested is not None:
             attempts.append(_attempt_record("auto_nest", nested, None, note=nested["note"]))
             outcome = nested
-        fitted = auto_fit(outcome, slide, total, theme, knobs, browser)
+        fitted = auto_fit(outcome, slide, total, theme, knobs, browser, figures)
         if fitted is not None:
             attempts.append(_attempt_record("auto_fit", fitted, None,
                                             note=f"text scaled to {fitted['scale']:.0%}"))
             return fitted
         return outcome
 
-    best = consider(evaluate(chunk, slide, total, theme, knobs, browser, result.truncated),
+    best = consider(evaluate(chunk, slide, total, theme, knobs, browser, result.truncated, figures),
                     "generate", result, share)
     loops = knobs["repair_loops"]
     while fail_count(best["checks"]) and loops > 0 and run["id"] not in _CANCELLED:
@@ -511,7 +535,8 @@ def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: S
         values = {
             "number": str(slide.number),
             "findings": _findings_text(best["checks"]),
-            "slides": _with_legend([slide], format_slide(slide, knobs["include_notes"], True, None)),
+            "slides": _with_legend([slide], format_slide(slide, knobs["include_notes"], True, None,
+                                                         places_figures(knobs)), places_figures(knobs)),
             "previous": best["raw"][:12000],
         }
         system, _, images = build_prompt(deck, [slide], theme, knobs)
@@ -526,8 +551,8 @@ def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: S
             attempts.append(_failed_call(error))
             break
         new_chunk = split_reply(repaired.text, [slide.number]).get(slide.number, repaired.text)
-        candidate = consider(evaluate(new_chunk, slide, total, theme, knobs, browser, repaired.truncated),
-                             "repair", repaired)
+        candidate = consider(evaluate(new_chunk, slide, total, theme, knobs, browser, repaired.truncated,
+                                      figures), "repair", repaired)
         if fail_count(candidate["checks"]) <= fail_count(best["checks"]):
             best = candidate
         else:
@@ -540,7 +565,7 @@ LESSON_SLIDE = SlideIR(number=0)     # a lesson is stored as "slide 0" so result
 
 
 def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides: list[SlideIR], repeat: int,
-                    browser: LayoutChecker) -> None:
+                    browser: LayoutChecker, figures: dict[str, dict]) -> None:
     """Lesson mode: one planning call for all selected slides, then render, check and repair."""
     knobs = run["knobs"]
     with _LOCK:
@@ -557,7 +582,7 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
     except LLMError as error:
         _store_result(run, LESSON_SLIDE, repeat, None, [], error=error)
         return
-    best = lesson.evaluate(result.text, slides, theme, knobs, browser, result.truncated)
+    best = lesson.evaluate(result.text, slides, theme, knobs, browser, result.truncated, figures)
     attempts = [_attempt_record("generate", best, result)]
     loops = knobs["repair_loops"]
     while fail_count(best["checks"]) and loops > 0 and run["id"] not in _CANCELLED:
@@ -573,7 +598,7 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
         except LLMError as error:
             attempts.append(_failed_call(error))
             break
-        candidate = lesson.evaluate(repaired.text, slides, theme, knobs, browser, repaired.truncated)
+        candidate = lesson.evaluate(repaired.text, slides, theme, knobs, browser, repaired.truncated, figures)
         attempts.append(_attempt_record("repair", candidate, repaired))
         if fail_count(candidate["checks"]) <= fail_count(best["checks"]):
             best = candidate
@@ -589,6 +614,7 @@ def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
     size = knobs["slides_per_call"]
     batches = [slides[i:i + size] for i in range(0, len(slides), size)]
     consecutive_errors = 0
+    figures = figure_tools.sources(config.DECKS_DIR / deck.id, slides)
     try:
         browser_started = time.perf_counter()
         with LayoutChecker() as browser:
@@ -599,7 +625,7 @@ def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
                 if knobs["output_mode"] == "lesson":
                     if run["id"] in _CANCELLED:
                         raise InterruptedError
-                    _process_lesson(run, deck, provider, theme, slides, repeat, browser)
+                    _process_lesson(run, deck, provider, theme, slides, repeat, browser, figures)
                     _save(run)
                     continue
                 for batch in batches:
@@ -630,7 +656,7 @@ def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
                     chunks = split_reply(result.text, numbers)
                     for slide in batch:
                         _process_slide(run, deck, provider, theme, slide, repeat, chunks.get(slide.number),
-                                       result, 1 / len(batch), browser)
+                                       result, 1 / len(batch), browser, figures)
                     _save(run)
         status, message = "done", ""
     except InterruptedError:

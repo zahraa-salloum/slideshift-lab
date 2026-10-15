@@ -9,11 +9,13 @@ from __future__ import annotations
 from html import escape
 
 from .config import SLIDE_HEIGHT, SLIDE_WIDTH
+from .figures import figure_html
 from .schemas import Item, SlideSpec, Theme
 
 BASE_FONT_PX = 24
 SMALLEST_EM = 0.85          # the smallest scaled text in the stylesheet (table cells)
 FIT_SCALES = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5]
+WIDE = 1.4                  # a figure this many times wider than tall goes under the text, not beside it
 
 CSS = """
 *{box-sizing:border-box}
@@ -57,6 +59,14 @@ button{font:inherit;font-size:0.85em;padding:8px 22px;margin-right:12px;cursor:p
   display:flex;flex-direction:column;justify-content:center;padding:0 96px}
 .cover h1{color:var(--background);font-size:2.4em}
 .cover .rule{margin:22px 0}
+.withfig{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:start}
+.side{display:flex;flex-direction:column;gap:16px}
+.fig img{display:block;width:auto;height:auto;max-width:100%%;max-height:480px;margin:0 auto}
+.side.many .fig img{max-height:232px}
+.content.below{display:flex;flex-direction:column;height:%(below)dpx;padding-bottom:48px}
+.figs{flex:1;min-height:0;display:flex;gap:24px;justify-content:center;margin-top:18px}
+.figs .fig{min-height:0;min-width:0;height:100%%}
+.figs .fig img{max-height:100%%}
 .pageno{position:absolute;right:28px;bottom:16px;font-size:%(foot)dpx;color:var(--text)}
 .cover-pageno{color:var(--background)}
 """
@@ -107,30 +117,44 @@ def _heading(spec: SlideSpec) -> str:
     return f"<h1>{escape(spec.title)}</h1><div class=\"rule\"></div>"
 
 
-def _body(spec: SlideSpec) -> tuple[str, str]:
-    """Return (inner html, inline script) for the slide."""
+def _body(spec: SlideSpec, figures: dict[str, dict]) -> tuple[str, str]:
+    """Return (inner html, inline script) for the slide.
+
+    Figures sit beside the content, or fill the slide in the figure layout. A cover and a quiz have none.
+    """
     if spec.layout == "title":
         subtitle = f'<div class="subtitle">{escape(spec.subtitle)}</div>' if spec.subtitle else ""
         return (f'<div class="cover"><h1>{escape(spec.title)}</h1>'
                 f'<div class="rule"></div>{subtitle}</div>'), ""
+    content, script = _content(spec)
+    pictures = figure_html(spec.figures, figures) if spec.layout != "quiz" else ""
+    shown = [figures[figure_id] for figure_id in spec.figures if figure_id in figures]
+    if pictures and (spec.layout == "figure" or all(f["width"] >= WIDE * f["height"] for f in shown)):
+        # Wide figures go under the content and take the rest of the slide.
+        return (f'<div class="strip"></div><div class="content below">{_heading(spec)}{content}'
+                f'<div class="figs">{pictures}</div></div>'), script
+    if pictures:
+        side = "side many" if len(set(spec.figures)) > 1 else "side"
+        content = f'<div class="withfig"><div>{content}</div><div class="{side}">{pictures}</div></div>'
+    return f'<div class="strip"></div><div class="content">{_heading(spec)}{content}</div>', script
 
-    head = f'<div class="strip"></div><div class="content">{_heading(spec)}'
-    tail = "</div>"
 
+def _content(spec: SlideSpec) -> tuple[str, str]:
+    """What goes under the heading, for every layout but the cover: (html, inline script)."""
     if spec.layout == "bullets":
-        return head + _list(spec.items) + tail, ""
+        return _list(spec.items), ""
 
     if spec.layout == "steps":
         controls = ('<div class="controls"><button id="back" type="button">Back</button>'
                     '<button id="next" type="button">Next</button></div>')
-        return head + _list(spec.items, "ol", hide_after_first=True) + controls + tail, STEPS_SCRIPT
+        return _list(spec.items, "ol", hide_after_first=True) + controls, STEPS_SCRIPT
 
     if spec.layout == "two_column":
         columns = []
         for column in (spec.left, spec.right):
             heading = f"<h2>{escape(column.heading)}</h2>" if column and column.heading else ""
             columns.append(f'<div class="col">{heading}{_list(column.items if column else [])}</div>')
-        return head + f'<div class="cols">{"".join(columns)}</div>' + tail, ""
+        return f'<div class="cols">{"".join(columns)}</div>', ""
 
     if spec.layout == "table":
         header = ""
@@ -139,30 +163,34 @@ def _body(spec: SlideSpec) -> tuple[str, str]:
         rows = "".join(
             "<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>" for row in spec.rows
         )
-        return head + f"<table>{header}{rows}</table>" + tail, ""
+        return f"<table>{header}{rows}</table>", ""
 
     if spec.layout == "callout":
         box = f'<div class="callout">{escape(spec.text)}</div>' if spec.text else ""
-        return head + box + (_list(spec.items) if spec.items else "") + tail, ""
+        return box + (_list(spec.items) if spec.items else ""), ""
+
+    if spec.layout == "figure":
+        return "", ""
 
     # quiz
     options = "".join(f'<button type="button">{escape(option)}</button>' for option in spec.options)
     explanation = (f'<div id="explanation" class="explanation hidden">{escape(spec.explanation)}</div>'
                    if spec.explanation else '<div id="explanation" class="explanation hidden"></div>')
-    html = (head + f'<div class="question">{escape(spec.question)}</div>'
+    html = (f'<div class="question">{escape(spec.question)}</div>'
             f'<div class="options">{options}</div>'
             '<div class="controls"><button id="show" type="button">Show answer</button></div>'
-            + explanation + tail)
+            + explanation)
     return html, QUIZ_SCRIPT % spec.answer_index
 
 
 def render_slide(spec: SlideSpec, theme: Theme, number: int, total: int,
-                 scale: float = 1.0, min_font_px: int = 14) -> str:
-    """Build the full HTML document for one slide."""
+                 scale: float = 1.0, min_font_px: int = 14, figures: dict[str, dict] | None = None) -> str:
+    """Build the full HTML document for one slide. `figures` are the pictures from figures.sources()."""
     font = f"{BASE_FONT_PX * scale:.2f}".rstrip("0").rstrip(".")
-    css = CSS % {"w": SLIDE_WIDTH, "h": SLIDE_HEIGHT, "font": font, "foot": max(14, min_font_px)}
+    css = CSS % {"w": SLIDE_WIDTH, "h": SLIDE_HEIGHT, "font": font, "foot": max(14, min_font_px),
+                 "below": SLIDE_HEIGHT - 14}
     variables = ";".join(f"--{name}:{value}" for name, value in theme.colors().items())
-    inner, script = _body(spec)
+    inner, script = _body(spec, figures or {})
     page_class = "pageno cover-pageno" if spec.layout == "title" else "pageno"
     script_tag = f"<script>{script}</script>" if script else ""
     return (

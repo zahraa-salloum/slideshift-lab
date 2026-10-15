@@ -15,6 +15,7 @@ from __future__ import annotations
 from html import escape
 from typing import Callable
 
+from .figures import figure_html
 from .schemas import Theme
 
 AI_TAG = '<span class="tag" data-role="ui">AI added</span>'
@@ -56,6 +57,9 @@ button{font:inherit;color:inherit;text-align:left;cursor:pointer}
   border:1px solid var(--primary-line);color:var(--primary);background:var(--background);margin-left:6px;
   font-weight:600;white-space:nowrap}
 
+.fig{margin-top:16px}
+.fig img{display:block;width:auto;height:auto;max-width:100%;margin:0 auto;border-radius:12px;border:1px solid var(--line)}
+.slides .fig img{max-height:56vh}
 .points>li{position:relative;padding-left:26px;margin-top:10px}
 .points>li:first-child{margin-top:0}
 .points>li::before{content:"";position:absolute;left:4px;top:.62em;width:9px;height:9px;border-radius:2px;background:var(--accent)}
@@ -263,6 +267,8 @@ def _ul(items: list[str]) -> str:
 
 def _section_body(section, covers: Callable[[str], bool], allow_ai: bool) -> str:
     kind = section.component
+    if kind == "figure":
+        return ""                                   # the figures are added by _section_html
     lead = _p(section.text, "lead") if section.text and kind in ("reveal", "cards", "tabs", "compare") else ""
 
     if kind == "text":
@@ -353,10 +359,14 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool) -> str
             f'<p class="score" data-role="ui">Score: <span>0 / {len(section.questions)}</span></p></div>')
 
 
-def _section_html(section, number: int, covers: Callable[[str], bool], allow_ai: bool) -> str:
+def _section_html(section, number: int, covers: Callable[[str], bool], allow_ai: bool,
+                  figures: dict[str, dict] | None = None, title_from_slide: bool = False) -> str:
+    """`title_from_slide` marks a heading that is the slide's own title, put there by code. It has
+    no role, so the text checks treat it as slide text."""
     tag = AI_TAG if section.component == "quiz" else ""
+    role = "" if title_from_slide else ' data-role="heading"'
     heading = (f'<h2><span class="n" data-role="ui">{number}</span>'
-               f'<span data-role="heading">{escape(section.heading)}</span>{tag}</h2>') if section.heading else ""
+               f'<span{role}>{escape(section.heading)}</span>{tag}</h2>') if section.heading else ""
     note = ""
     if section.note.strip():
         ai = allow_ai and not covers(section.note)
@@ -365,8 +375,9 @@ def _section_html(section, number: int, covers: Callable[[str], bool], allow_ai:
     credit = ""
     if section.attribution.strip() and section.component != "quote":
         credit = f'<p class="credit">{escape(section.attribution)}</p>'
+    pictures = figure_html(section.figures, figures or {})
     return (f'<section class="sec" data-component="{section.component}">{heading}'
-            f'{_section_body(section, covers, allow_ai)}{credit}{note}</section>')
+            f'{_section_body(section, covers, allow_ai)}{pictures}{credit}{note}</section>')
 
 
 def group_by_slide(sections: list, slide_numbers: list[int]) -> dict[int, list]:
@@ -386,15 +397,32 @@ def group_by_slide(sections: list, slide_numbers: list[int]) -> dict[int, list]:
     return groups
 
 
+def arrange_kept(sections: list, title: str) -> list[tuple[object, bool]]:
+    """One kept slide's sections as they are shown: (section, heading is the slide title).
+
+    A figure section with no heading goes after the slide's other sections, so the title and
+    text come first. When the first section still has no heading, it gets the slide's own title,
+    so no screen starts without one. Both are done by code, whatever order the model chose.
+    """
+    bare = [index for index, section in enumerate(sections) if section.component == "figure" and not section.heading]
+    ordered = [section for index, section in enumerate(sections) if index not in bare] + [sections[i] for i in bare]
+    if ordered and not ordered[0].heading and title:
+        return [(ordered[0].model_copy(update={"heading": title}), True)] + [(section, False) for section in ordered[1:]]
+    return [(section, False) for section in ordered]
+
+
 def render_fragments(plan, covers: Callable[[str], bool], allow_ai: bool,
-                     slide_numbers: list[int]) -> dict[int, str]:
+                     slide_numbers: list[int], slide_titles: dict[int, str] | None = None) -> dict[int, str]:
     """The HTML of each original slide's sections on its own, for checking a slide against itself."""
-    return {number: "".join(_section_html(section, 0, covers, allow_ai) for section in sections)
+    titles = slide_titles or {}
+    return {number: "".join(_section_html(section, 0, covers, allow_ai, title_from_slide=from_slide)
+                            for section, from_slide in arrange_kept(sections, titles.get(number, "")))
             for number, sections in group_by_slide(plan.sections, slide_numbers).items()}
 
 
 def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: bool,
-                  layout: str = "scroll", keep_slides: list[int] | None = None) -> str:
+                  layout: str = "scroll", keep_slides: list[int] | None = None,
+                  figures: dict[str, dict] | None = None, slide_titles: dict[int, str] | None = None) -> str:
     """Build the page. `covers(text)` says whether a text comes from the slides.
 
     layout       "scroll" is one long page. "slides" shows one screen at a time, moved with
@@ -402,23 +430,26 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
     keep_slides  the selected slide numbers when the original slides must be kept: one screen
                  for each, in order. Without it the model's own grouping decides, and every
                  section that has a heading starts a new screen.
+    figures      the pictures of the slides by id (figures.sources()), placed where the plan lists them.
+    slide_titles the title of each slide, used when the original slides are kept (see arrange_kept).
     """
     hero = ('<header class="hero">'
             f'<h1 data-role="heading">{escape(plan.title or "Lesson")}</h1><div class="rule"></div>'
             + (f'<p data-role="heading">{escape(plan.subtitle)}</p>' if plan.subtitle else "") + "</header>")
     count = 0
 
-    def numbered(section) -> str:
+    def numbered(section, title_from_slide: bool = False) -> str:
         nonlocal count
         count += 1 if section.heading else 0        # a section with no heading continues the one above
-        return _section_html(section, count, covers, allow_ai)
+        return _section_html(section, count, covers, allow_ai, figures, title_from_slide)
 
     screens: list[tuple[str, str]] = []             # (attributes, inner html)
     if keep_slides:
         if layout != "slides":                      # as slides, the screens must match the original count
             screens.append(("", hero))
         for slide_number, sections in group_by_slide(plan.sections, keep_slides).items():
-            body = "".join(numbered(section) for section in sections) or EMPTY_SLIDE
+            arranged = arrange_kept(sections, (slide_titles or {}).get(slide_number, ""))
+            body = "".join(numbered(section, from_slide) for section, from_slide in arranged) or EMPTY_SLIDE
             screens.append((f' data-slide="{slide_number}"', body))
     else:
         screens.append(("", hero))

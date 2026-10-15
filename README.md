@@ -66,9 +66,39 @@ component that shows that content best, with a one line reason.
 `app/lesson_render.py` builds one responsive page from the plan. The structure
 follows the model's judgment. Colors, spacing and layout are fixed in code.
 
-The twelve components: text, key points, reveal (click to show the second
+The thirteen components: text, key points, reveal (click to show the second
 half), cards, flip cards, tabs, steps (a timeline), compare, table, quote,
-callout and quiz.
+callout, figure and quiz.
+
+## Figures
+
+Pictures, charts and diagrams that are pictures on the slide are kept.
+
+- **At upload** every picture is cropped from its page at full quality (up to
+  1400 pixels wide) and saved next to the deck with an id such as `s18f1`.
+  Small icons, pictures that repeat on most pages (logos) and full page
+  backgrounds are left out. PowerPoint files go through the PDF export first.
+- **The model only lists ids.** It is told `[figures] s18f1` for each slide and
+  puts the id in the `figures` list of a slide spec or a lesson section. A
+  slide with only a title and a chart uses the `figure` layout or component.
+- **Code places the picture.** It is embedded in the page as a `data:` image,
+  so the page stays self contained. In template mode a wide figure goes under
+  the text and a tall one beside it. The alt text is the slide title, since
+  the text checks read alt text and anything else would be added text.
+- **The figures check** reads the built page, not the model's list, so a
+  figure listed where it can not be shown (such as on the cover layout) still
+  counts as missing. It fails a figure that is missing, an id that does not
+  exist, a figure shown twice, and, with "Keep the original slides", a figure
+  placed with another slide. In raw HTML mode the model can not embed the
+  pictures, so the check is skipped and says so.
+- The color check does not look inside a figure. Its pixels are the
+  lecturer's own.
+- With "Keep the original slides", code puts a figure section that has no
+  heading after the slide's text, and shows the slide's own title when its
+  screen would start without one. Llama 4 Scout left every figure untitled
+  and put charts above their titles.
+- Diagrams drawn with PowerPoint shapes, and numbers inside charts, are not
+  read. A chart that is a picture stays a picture.
 
 - **Components the model may choose** is a list of checkboxes. Untick what
   you do not want. The quiz is unticked by default. A plan that uses an
@@ -211,6 +241,7 @@ to one mode only. KNOBS_GUIDE.md has the full table.
 | No added footer text | Text in a footer or header that is not on the source slide. A footer is a `<footer>` or `<header>` tag or any element whose class or id names one, such as `div.slide-footer`. A page number is allowed | template, raw HTML |
 | Structure kept | A leftover bullet mark shown as text, a sub-bullet shown as a main bullet, a plain line shown with a bullet, one paragraph split into several items | template, raw HTML |
 | AI written text | Lists the headings the model wrote and any new AI text that needs lecturer approval. Also flags a quiz whose correct answer is not in the slides. A warning, not a failure | lesson |
+| Figures from the slides | A figure from the slides that is missing, an unknown figure id, a figure shown twice, and with "Keep the original slides" a figure placed with another slide | template, lesson |
 | Original slides kept | With "Keep the original slides": a section built from more than one slide, slides out of order, a slide with no section. Text is then also compared slide by slide, so content moved to another slide shows as added there and lost here | lesson |
 | Layout | Content outside the slide, overlaps, clipped boxes, tiny text, external files. In lesson mode: measured at phone, tablet and desktop width, and sideways scrolling counts as a failure. With the slides page style, a screen too tall to fit is reported: it fails when the model is free to split it, and is only noted when the slides are kept | all |
 
@@ -301,9 +332,10 @@ tool such as Langfuse.
 
 - **No PowerPoint output.** Only HTML is built. A PPTX renderer from the same
   lesson plan is the next piece.
-- **Pictures, diagrams and equations are not carried into the output.** The
-  model can be sent the slide image, but the output has no image or equation
-  component yet, so that content is lost or comes through as garbled text.
+- **Equations and diagrams drawn with shapes are not carried into the
+  output.** Pictures and charts are (see Figures above). Equations come
+  through as text, often garbled. A diagram built from PowerPoint shapes keeps
+  its text but loses its drawing.
 - **Real models are lightly tested.** So far only Llama 4 Scout on Cloudflare
   has been run for real. The Claude path and the other providers have only
   been run against a fake provider in the tests.
@@ -333,6 +365,7 @@ app/
     layout.py        measures the page in a real browser
   ingest.py          PDF and PPTX reading
   llm.py             one call_llm() for every provider
+  figures.py         crops pictures at upload, places them by id, the figures check
   errors.py          error types, so every failure in a run is counted by kind
   mock.py            the offline fake model
   knobs.py           every setting, its limits and its help text
@@ -346,6 +379,7 @@ tests/
   test_lesson_layout.py  page style and slide structure
   test_llm_stream.py the model client against a fake provider
   test_errors.py     every unusable reply and failed call gets its error type
+  test_figures.py    pictures and charts reach the page and are checked (samples/ch01_images.pdf)
 samples/             sample decks, two hand written lesson plans and their pages
 data/                uploaded decks and saved runs (not in git)
 KNOBS_GUIDE.md       every setting explained
@@ -353,7 +387,7 @@ providers.json       providers and model shortlists
 ```
 
 To move the feature into the main project, copy `pipeline.py`, `lesson.py`,
-`lesson_render.py`, `checks/`, `render.py`, `ingest.py`, `llm.py`, `errors.py`, `mock.py`,
+`lesson_render.py`, `checks/`, `render.py`, `ingest.py`, `llm.py`, `errors.py`, `figures.py`, `mock.py`,
 `knobs.py`, `prompts.py` and `schemas.py`. None of them depend on the lab
 page.
 
@@ -363,7 +397,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-106 tests. No test calls a real model. The model client is tested against a
+126 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 

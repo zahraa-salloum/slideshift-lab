@@ -137,7 +137,7 @@ def runs_csv() -> PlainTextResponse:
     writer = csv.writer(buffer)
     writer.writerow(["run", "created", "label", "status", "deck", "provider", "model", *CSV_KNOBS,
                      "slides", "passed", "failed", "errors", "colors_fail", "added_text_fail",
-                     "lost_text_fail", "footer_text_fail", "structure_fail", "layout_fail", "format_fail",
+                     "lost_text_fail", "footer_text_fail", "structure_fail", "layout_fail", "format_fail", "figures_fail",
                      "closeness", "consistency", "calls",
                      "input_tokens", "output_tokens", "model_seconds", "cost_usd", "cost_per_pass_usd",
                      "first_token_mean_seconds", "tokens_per_second", "render_seconds", "browser_seconds",
@@ -152,7 +152,7 @@ def runs_csv() -> PlainTextResponse:
             run["model"], *[run["knobs"].get(key) for key in CSV_KNOBS],
             summary.get("slides"), summary.get("passed"), summary.get("failed"), summary.get("errors"),
             *[(checks.get(name) or {}).get("fail", 0)
-              for name in ("colors", "added_text", "lost_text", "footer_text", "structure", "layout", "format")],
+              for name in ("colors", "added_text", "lost_text", "footer_text", "structure", "layout", "format", "figures")],
             summary.get("closeness_mean"), summary.get("consistency_mean"), summary.get("calls"), summary.get("input_tokens"),
             summary.get("output_tokens"), summary.get("model_seconds"), summary.get("cost"),
             summary.get("cost_per_pass"),

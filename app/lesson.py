@@ -18,7 +18,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import errors
+from . import errors, figures as figure_tools
 from .checks.colors import check_colors
 from .checks.layout import LayoutChecker
 from .checks.lesson_text import Source, check_lesson_text
@@ -55,6 +55,9 @@ COMPONENTS: dict[str, tuple[str, str]] = {
               '{"component": "quote", "heading": "...", "text": "the quotation", "attribution": "who said it"}'),
     "callout": ("One key statement or definition that deserves to stand alone.",
                 '{"component": "callout", "heading": "...", "text": "the statement"}'),
+    "figure": ("A picture, chart or diagram from the slides that has no text of its own to go with it, for "
+               "example a slide with only a title and a chart. Any other section may also carry figures.",
+               '{"component": "figure", "heading": "...", "figures": ["s3f1"]}'),
     "quiz": ("Two to four multiple choice questions that test the lesson. This is new text written by you, "
              "so every fact in it must come from the slides.",
              '{"component": "quiz", "heading": "...", "questions": [{"question": "...", "options": ["...", "..."], "answer_index": 0, "explanation": "..."}]}'),
@@ -163,7 +166,7 @@ class Question(BaseModel):
 
 
 ComponentName = Literal["text", "key_points", "reveal", "cards", "flip_cards", "tabs", "steps", "compare",
-                        "table", "quote", "callout", "quiz"]
+                        "table", "quote", "callout", "figure", "quiz"]
 
 
 class Section(BaseModel):
@@ -179,8 +182,14 @@ class Section(BaseModel):
     headers: list[str] = Field(default_factory=list)
     rows: list[list[str]] = Field(default_factory=list)
     questions: list[Question] = Field(default_factory=list)
+    figures: list[str] = Field(default_factory=list)     # ids of figures from the slides, placed by code
 
     model_config = {"extra": "ignore"}
+
+    @field_validator("figures", mode="before")
+    @classmethod
+    def _figures(cls, value: object) -> object:
+        return [value] if isinstance(value, str) else value
 
     @field_validator("items", mode="before")
     @classmethod
@@ -209,6 +218,8 @@ class Section(BaseModel):
             issues.append(f"{where}: needs exactly two groups.")
         if self.component in ("tabs", "compare") and any(not group.items for group in self.groups):
             issues.append(f"{where}: every group needs items.")
+        if self.component == "figure" and not self.figures:
+            issues.append(f"{where}: needs at least one figure id in 'figures'.")
         if self.component in ("text", "quote", "callout") and not self.text.strip():
             issues.append(f"{where}: needs 'text'.")
         if self.component == "table" and not self.rows:
@@ -371,7 +382,8 @@ def _kept_text_checks(plan: "LessonPlan", slides: list[SlideIR], html: str, sour
                       ui_words: list[str]) -> list[dict]:
     """Text checks for kept slides: each slide's sections are compared with that slide only,
     so content moved from one slide to another shows up as added on one and lost on the other."""
-    fragments = render_fragments(plan, source.covers, knobs["ai_explanations"], [slide.number for slide in slides])
+    fragments = render_fragments(plan, source.covers, knobs["ai_explanations"], [slide.number for slide in slides],
+                                 {slide.number: slide.title for slide in slides})
     added: list[dict] = []
     lost: list[dict] = []
     words = kept = 0.0
@@ -445,8 +457,11 @@ def title_texts(slides: list[SlideIR]) -> list[str]:
 
 
 def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict,
-             browser: LayoutChecker | None, truncated: bool) -> dict:
-    """Parse a plan, render the page and run every check. Same result shape as pipeline.evaluate."""
+             browser: LayoutChecker | None, truncated: bool, figures: dict[str, dict] | None = None) -> dict:
+    """Parse a plan, render the page and run every check. Same result shape as pipeline.evaluate.
+
+    `figures` are the pictures of the slides, from figures.sources().
+    """
     started = time.perf_counter()
     timings: dict[str, float] = {}
     plan, problems = parse_plan(reply or "", knobs["lesson_components"])
@@ -465,7 +480,8 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
     as_slides = knobs["lesson_layout"] == "slides"
     keep = knobs["lesson_structure"] == "keep"
     html = render_lesson(plan, theme, source.covers, knobs["ai_explanations"],
-                         layout=knobs["lesson_layout"], keep_slides=[slide.number for slide in slides] if keep else None)
+                         layout=knobs["lesson_layout"], keep_slides=[slide.number for slide in slides] if keep else None,
+                         figures=figures, slide_titles={slide.number: slide.title for slide in slides})
     outcome["html"] = html
     rendered = time.perf_counter()
     timings["render"] = round(rendered - started, 4)
@@ -498,11 +514,15 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
                    check_lesson_text(html, texts, knobs["text_match"], ui_words, MAX_HEADING_WORDS,
                                      title_texts(slides)))
     text_checks[2] = _quiz_answers(plan, source, text_checks[2])
+    figure_check = figure_tools.check_figures(
+        [(figure_id, section.source_slides) for section in plan.sections for figure_id in section.figures],
+        slides, keep, html)
     outcome["checks"] = [
         _format_check(problems, fatal=False),
         check_colors(html, theme.colors(), knobs["color_tolerance"], knobs["allow_neutrals"], computed=computed),
         *text_checks,
         *([_kept_check(plan, slides, knobs["include_notes"])] if keep else []),
+        *([figure_check] if figure_check else []),
         _layout_check(per_width, blocked, reason, _tall_screens(screen_sizes), tall_fails=not keep),
     ]
     if browser is not None and not per_width:
@@ -534,9 +554,17 @@ def mock_plan(context: dict, knobs: dict, sloppy: float, rng: random.Random) -> 
                     points[-1]["sub"].append(paragraph["text"])
                 else:
                     points.append({"text": paragraph["text"], "sub": []})
+        figures = [figure["id"] for figure in slide.get("figures", [])]
+        if figures and rng.random() < sloppy * 0.3:
+            figures.pop()                                                       # lost figure
         if not points:
+            if figures and "figure" in allowed:
+                sections.append({"component": "figure", "heading": slide.get("title") or f"Slide {slide['number']}",
+                                 "source_slides": [slide["number"]], "figures": figures,
+                                 "reason": "The slide shows a figure with no text of its own."})
             continue
-        section = {"heading": slide.get("title") or f"Slide {slide['number']}", "source_slides": [slide["number"]]}
+        section = {"heading": slide.get("title") or f"Slide {slide['number']}", "source_slides": [slide["number"]],
+                   "figures": figures}
         trailing: list[dict] = []
         with_sub = [point for point in points if point["sub"]]
         if len(with_sub) >= 2 and len(with_sub) >= len(points) - 2 and "reveal" in allowed:

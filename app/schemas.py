@@ -48,6 +48,14 @@ class SlideElement(BaseModel):
     paragraphs: list[Paragraph] = Field(default_factory=list)
 
 
+class Figure(BaseModel):
+    """A picture, chart or diagram cropped from the slide (see figures.py)."""
+    id: str
+    file: str
+    width: int
+    height: int
+
+
 class SlideIR(BaseModel):
     number: int
     title: str = ""
@@ -55,6 +63,8 @@ class SlideIR(BaseModel):
     notes: str = ""
     image: Optional[str] = None
     pictures: int = 0
+    # Empty for decks uploaded before figures were cropped.
+    figures: list[Figure] = Field(default_factory=list)
 
     def source_texts(self, include_notes: bool) -> list[str]:
         texts: list[str] = []
@@ -138,7 +148,7 @@ class Column(BaseModel):
         return _items(value)
 
 
-Layout = Literal["title", "bullets", "steps", "two_column", "table", "callout", "quiz"]
+Layout = Literal["title", "bullets", "steps", "two_column", "table", "callout", "quiz", "figure"]
 
 
 def uneven_rows(headers: list[str], rows: list[list[str]]) -> bool:
@@ -162,6 +172,7 @@ class SlideSpec(BaseModel):
     options: list[str] = Field(default_factory=list)
     answer_index: int = 0
     explanation: str = ""
+    figures: list[str] = Field(default_factory=list)     # ids of the slide's figures, placed by code
 
     model_config = {"extra": "ignore"}
 
@@ -169,6 +180,11 @@ class SlideSpec(BaseModel):
     @classmethod
     def _coerce_items(cls, value: object) -> object:
         return _items(value)
+
+    @field_validator("figures", mode="before")
+    @classmethod
+    def _coerce_figures(cls, value: object) -> object:
+        return [value] if isinstance(value, str) else value
 
     def problems(self, allowed_layouts: list[str]) -> list[str]:
         """Rules that the JSON types alone can not express."""
@@ -185,6 +201,11 @@ class SlideSpec(BaseModel):
             issues.append("layout 'table' needs rows")
         elif self.layout == "table" and uneven_rows(self.headers, self.rows):
             issues.append("layout 'table' needs every row to have the same number of cells as the headers")
+        if self.layout == "figure" and not self.figures:
+            issues.append("layout 'figure' needs at least one figure id in 'figures'")
+        if self.layout in ("title", "quiz") and self.figures:
+            issues.append(f"layout '{self.layout}' can not show figures. Use the 'figure' layout for a title "
+                          "with figures, or another layout that has room for them")
         if self.layout == "quiz":
             if not self.question or len(self.options) < 2:
                 issues.append("layout 'quiz' needs a question and at least two options")

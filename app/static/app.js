@@ -67,6 +67,9 @@ function save() {
   const data = {
     values: state.values, enabled: state.enabled, theme: state.theme,
     provider: state.provider, model: state.model, deckId: state.deck ? state.deck.id : null,
+    // The options each checkbox list had, so an option added later can come in with its default.
+    options: Object.fromEntries(state.config.knobs.filter((k) => k.type === "multi")
+      .map((k) => [k.key, k.options.map(([value]) => value)])),
   };
   try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (_) { /* storage may be blocked */ }
 }
@@ -730,6 +733,16 @@ function useSettings(run) {
   $("side").scrollTop = 0;
 }
 
+/* A saved checkbox list, plus any option that is ticked by default and did not exist when it was
+   saved (such as the figure component). Settings saved before options were recorded get every
+   default option they lack, once. */
+function withNewOptions(knob, saved) {
+  const value = saved.values[knob.key];
+  if (knob.type !== "multi" || !Array.isArray(value)) return value;
+  const known = (saved.options && saved.options[knob.key]) || [];
+  return [...value, ...knob.default.filter((option) => !known.includes(option) && !value.includes(option))];
+}
+
 /* ------------------------------------------------------------------- init */
 async function init() {
   state.config = await api("/api/config");
@@ -737,7 +750,7 @@ async function init() {
   const saved = restore();
   if (saved) {
     for (const knob of state.config.knobs) {
-      if (saved.values && knob.key in saved.values) state.values[knob.key] = saved.values[knob.key];
+      if (saved.values && knob.key in saved.values) state.values[knob.key] = withNewOptions(knob, saved);
       if (knob.optional && saved.enabled && knob.key in saved.enabled) state.enabled[knob.key] = saved.enabled[knob.key];
     }
     if (saved.theme) state.theme = { ...state.theme, ...saved.theme };

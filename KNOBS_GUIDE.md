@@ -200,6 +200,7 @@ The components:
 | table | Rows and columns |
 | quote | A quotation with its author |
 | callout | One key statement that stands alone |
+| figure | A picture or chart from the slides with no text of its own, such as a slide with only a title and a chart. Any other component may also carry figures |
 | quiz | Two to four multiple choice questions |
 
 What to expect:

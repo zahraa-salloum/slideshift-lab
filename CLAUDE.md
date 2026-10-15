@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (106, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (126, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -50,6 +50,7 @@ app/checks/            colors, text_source, closeness, lesson_text, structure, l
 app/ingest.py          PDF and PPTX reading
 app/llm.py             one call_llm() for every provider
 app/errors.py          error types, counted per run and in the runs CSV
+app/figures.py         pictures cropped at upload, placed by id, the figures check
 app/knobs.py           every setting, defined once, used by the UI and the server
 app/static/            the single page UI (plain JavaScript, no build step)
 providers.json         providers, model shortlists, prices
@@ -82,7 +83,8 @@ structure kept or free).
 ## Known gaps
 
 - No PPTX output yet, only HTML.
-- Pictures, diagrams and equations are not carried into the output.
+- Pictures and charts are kept as cropped figures. Equations, diagrams drawn
+  with shapes and the numbers inside charts are not.
 - Only Llama 4 Scout on Cloudflare has been run for real. It planned plainly
   (text and key points only).
 - Not built: petal diagram component, equation component, lecturer rating,
