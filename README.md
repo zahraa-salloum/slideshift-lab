@@ -427,7 +427,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-178 tests. No test calls a real model. The model client is tested against a
+187 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
@@ -450,6 +450,20 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
 - Only upload decks you are allowed to send to the provider you selected.
 
 ## Change log
+
+**A figure shares the screen with its text when it fits**
+- In slides style a figure with no heading, or from the same slide as the
+  section above, first joins that screen. It only moves to a screen of its own
+  when the browser finds the screen more than a little too tall. Failure
+  matrix row 49.
+
+**Figure captions and fitting tall screens**
+- The text of a figure section, usually the chart's caption, is now shown
+  above the figure. Before, it was left out and counted as lost text.
+  Failure matrix row 47, and row 37 is corrected.
+- Automatic fit now also works for lesson pages in slides style. A screen up
+  to 15% too tall has its content shrunk to fit, never below the smallest
+  allowed text. A taller screen still fails. Failure matrix row 48.
 
 **PDF tables, quizzes and a Gemini shortlist**
 - Tables in a PDF are read as tables, with the cells of a row joined by " | ",

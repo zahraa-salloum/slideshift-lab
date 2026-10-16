@@ -309,7 +309,8 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool, quiz: 
     """`quiz` is (quiz number, questions in the whole quiz) for a part of a quiz split over screens."""
     kind = section.component
     if kind == "figure":
-        return ""                                   # the figures are added by _section_html
+        # The figures are added by _section_html. Text here is usually the chart's caption from the slide.
+        return _p(section.text, "lead") if section.text.strip() else ""
     lead = _p(section.text, "lead") if section.text and kind in ("reveal", "cards", "tabs", "compare") else ""
 
     if kind == "text":
@@ -486,9 +487,20 @@ def split_table(section) -> list:
     return [section.model_copy(update={"rows": rows[start:start + size]}) for start in range(0, len(rows), size)]
 
 
+def joinable(sections: list, index: int) -> bool:
+    """Whether figure section `index` may share the screen of the section before it in slides style:
+    it has no heading, or it shows a figure of the same slide as that section."""
+    section = sections[index]
+    if section.component != "figure" or index == 0:
+        return False
+    before = sections[index - 1]
+    return not section.heading or bool(set(section.source_slides) & set(before.source_slides))
+
+
 def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: bool,
                   layout: str = "scroll", keep_slides: list[int] | None = None,
-                  figures: dict[str, dict] | None = None, slide_titles: dict[int, str] | None = None) -> str:
+                  figures: dict[str, dict] | None = None, slide_titles: dict[int, str] | None = None,
+                  fit: dict[int, float] | None = None, alone: set[int] | None = None) -> str:
     """Build the page. `covers(text)` says whether a text comes from the slides.
 
     layout       "scroll" is one long page. "slides" shows one screen at a time, moved with
@@ -498,6 +510,11 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
                  section that has a heading starts a new screen.
     figures      the pictures of the slides by id (figures.sources()), placed where the plan lists them.
     slide_titles the title of each slide, used when the original slides are kept (see arrange_kept).
+    fit          {screen index: zoom} for screens that are a little too tall (lesson.evaluate measures them).
+    alone        in slides style, the joinable figure sections (see joinable) that get a screen of their
+                 own. None puts every figure on its own screen. lesson.evaluate first joins them all,
+                 then moves the ones that made their screen too tall. A joined figure is marked
+                 data-joined with its section index, so the browser can tell where it went.
     """
     hero = ('<header class="hero">'
             f'<h1 data-role="heading">{escape(plan.title or "Lesson")}</h1><div class="rule"></div>'
@@ -519,23 +536,35 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
             screens.append((f' data-slide="{slide_number}"', body))
     else:
         screens.append(("", hero))
-        for section in plan.sections:
-            # A section with no heading continues the screen above, except a figure in slides style:
-            # a figure is big, so it would push the screen past the height of the window.
-            own_screen = layout == "slides" and section.component == "figure" and screens[-1][1] != ""
-            if section.heading or own_screen:
+        for index, section in enumerate(plan.sections):
+            # A section with a heading starts a new screen, one without continues the screen above.
+            # In slides style a figure is big: it shares the screen above only when it belongs with it
+            # and the browser found that it fits (alone), and never shares the title screen.
+            joined = False
+            if layout == "slides" and section.component == "figure":
+                joined = (alone is not None and index not in alone and joinable(plan.sections, index)
+                          and len(screens) > 1 and screens[-1][1] != "")
+                new_screen = not joined and screens[-1][1] != ""
+            else:
+                new_screen = bool(section.heading)
+            if new_screen:
                 screens.append(("", ""))
             parts = split_quiz(section) if section.component == "quiz" else split_table(section)
             if layout != "slides":
                 parts = [section]
             quiz = (len(screens), len(section.questions)) if len(parts) > 1 and section.component == "quiz" else None
             attributes, body = screens[-1]
-            screens[-1] = (attributes, body + numbered(parts[0], quiz=quiz))
+            first = numbered(parts[0], quiz=quiz)
+            if joined:
+                first = first.replace('<section class="sec"', f'<section class="sec" data-joined="{index}"', 1)
+            screens[-1] = (attributes, body + first)
             for part in parts[1:]:                  # the rest of a long table or quiz, same number, one screen each
                 screens.append(("", _section_html(part, count, covers, allow_ai, figures, quiz=quiz)))
 
-    body = "".join(f'<div class="screen"{attributes}><div class="inner">{inner}</div></div>'
-                   for attributes, inner in screens)
+    fit = fit or {}
+    body = "".join(f'<div class="screen"{attributes}><div class="inner"'
+                   + (f' style="zoom:{fit[index]}"' if index in fit else "") + f'>{inner}</div></div>'
+                   for index, (attributes, inner) in enumerate(screens))
     classes = " ".join(name for name, on in (("slides", layout == "slides"), ("kept", bool(keep_slides))) if on)
     class_attribute = f' class="{classes}"' if classes else ""
     return (

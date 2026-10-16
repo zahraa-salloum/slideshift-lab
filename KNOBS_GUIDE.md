@@ -44,7 +44,7 @@ the most confusion, so check it first when a knob seems to do nothing.
 | Allow AI written explanations | no | no | yes |
 | Page style | no | no | yes |
 | Slide structure | no | no | yes |
-| Automatic fit | yes | no | no |
+| Automatic fit | yes | no | yes, slides style only |
 | Automatic bullet structure | yes | no | no |
 | Repair loops | yes | yes | yes |
 | Color tolerance, Allow neutrals | yes | yes | yes |
@@ -240,7 +240,7 @@ What to expect:
 
 | Knob | Default | Range | What it does |
 |---|---|---|---|
-| **Automatic fit** | on | on or off | Shrinks text in steps when a template slide overflows, with no model call |
+| **Automatic fit** | on | on or off | Shrinks text when a template slide overflows, or when a lesson screen in slides style is up to 15% too tall, with no model call |
 | **Automatic bullet structure** | on | on or off | Puts sub bullets back under their bullet in template mode, with no model call |
 | **Repair loops** | 1 | 0 to 3 | How many times failed checks are sent back to the model |
 | **Color tolerance** | 6 | 0 to 60 | How far a color may be from a theme color and still pass |

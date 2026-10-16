@@ -108,9 +108,20 @@ RULE_SLIDES_FREE = ('The lesson is shown as slides, one screen at a time. Every 
 RULE_SLIDES_KEEP = ('The lesson is shown as slides, with one screen for each original slide, so keep the '
                     'sections of a slide compact.')
 # Reads each screen as the reader sees it: [content height, screen height], in screen order.
+# Per screen: [content height, screen height, smallest text in px, height of the screen's own padding,
+# the figure sections that joined it (lesson_render.render_lesson, alone)].
 SCREEN_PROBE = """() => Array.from(document.querySelectorAll('.screen')).map(s => {
   const shown = s.classList.contains('active'); s.classList.add('active');
-  const size = [s.scrollHeight, s.clientHeight]; if (!shown) s.classList.remove('active'); return size; })"""
+  const inner = s.querySelector('.inner');
+  let smallest = 0;
+  s.querySelectorAll('*').forEach(el => {
+    if (!Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim())) return;
+    const px = parseFloat(getComputedStyle(el).fontSize);
+    if (px && (!smallest || px < smallest)) smallest = px; });
+  const joined = Array.from(s.querySelectorAll('[data-joined]')).map(x => +x.dataset.joined);
+  const size = [s.scrollHeight, s.clientHeight, smallest, inner ? s.scrollHeight - inner.offsetHeight : 0, joined];
+  if (!shown) s.classList.remove('active'); return size; })"""
+MAX_FIT = 1.15        # a screen up to 15% too tall is shrunk to fit by code, a taller one stays a failure
 
 REPAIR_LESSON = """Your previous lesson plan failed these automatic checks:
 
@@ -399,7 +410,8 @@ def parse_plan(reply: str, allowed: list[str]) -> tuple[LessonPlan | None, list[
 
 # ------------------------------------------------------------------- checks
 def _layout_check(per_width: dict[str, dict], blocked: list[str], reason: str,
-                  tall_screens: list[str] | None = None, tall_fails: bool = True) -> dict:
+                  tall_screens: list[str] | None = None, tall_fails: bool = True,
+                  fitted: list[str] | None = None) -> dict:
     """`tall_screens` lists the screens of a slides page that do not fit one screen. They fail the
     check when the model is free to split a screen, and are only noted when the slides are kept."""
     label = "Responsive layout, nothing overlaps"
@@ -422,6 +434,7 @@ def _layout_check(per_width: dict[str, dict], blocked: list[str], reason: str,
     findings += [{"kind": "external", "detail": f"Tried to load an external file: {url}"} for url in blocked[:10]]
     findings += [{"kind": "tall_screen" if tall_fails else "note", "detail": detail}
                  for detail in (tall_screens or [])[:10]]
+    findings += [{"kind": "note", "detail": detail} for detail in (fitted or [])]
     counts: dict[str, int] = {}
     for finding in findings:
         counts[finding["kind"]] = counts.get(finding["kind"], 0) + 1
@@ -434,11 +447,28 @@ def _layout_check(per_width: dict[str, dict], blocked: list[str], reason: str,
     }
 
 
+def _fit_screens(sizes: list | None, min_font_px: int) -> dict[int, float]:
+    """Screens that are a little too tall, and the zoom that makes each fit: {screen index: zoom}.
+
+    Only the screen's content shrinks, not its padding. A screen is left alone when it is more
+    than MAX_FIT too tall, or when its smallest text would end up below `min_font_px`.
+    """
+    fit = {}
+    for index, size in enumerate(sizes or []):
+        content, screen, smallest, padding = (list(size) + [0, 0])[:4]
+        if not screen + 4 < content <= screen * MAX_FIT or content <= padding:
+            continue
+        zoom = round((screen - padding) / (content - padding) * 0.97, 3)   # a little room for rewrapped lines
+        if smallest and smallest * zoom >= min_font_px:
+            fit[index] = zoom
+    return fit
+
+
 def _tall_screens(sizes: list | None) -> list[str]:
     """Screens of a slides page whose content is taller than the screen, measured on a desktop."""
     tall = []
     for position, size in enumerate(sizes or [], start=1):
-        content, screen = size
+        content, screen = size[0], size[1]
         if content > screen + 4:
             tall.append(f"Screen {position} is {content} px tall but a screen shows {screen} px, so the reader "
                         "has to scroll inside it. Put less on this screen.")
@@ -577,33 +607,64 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
     source = Source(texts, knobs["text_match"])
     as_slides = knobs["lesson_layout"] == "slides"
     keep = knobs["lesson_structure"] == "keep"
-    html = render_lesson(plan, theme, source.covers, knobs["ai_explanations"],
-                         layout=knobs["lesson_layout"], keep_slides=[slide.number for slide in slides] if keep else None,
-                         figures=figures, slide_titles={slide.number: slide.title for slide in slides})
+    # In slides style a figure first joins the screen of its text. It moves to its own screen only
+    # when the browser finds that screen too tall. With no browser every figure gets its own screen.
+    alone: set[int] | None = set() if as_slides and not keep and browser is not None and browser.available else None
+
+    def build(fit: dict[int, float] | None = None) -> str:
+        return render_lesson(plan, theme, source.covers, knobs["ai_explanations"], layout=knobs["lesson_layout"],
+                             keep_slides=[slide.number for slide in slides] if keep else None, figures=figures,
+                             slide_titles={slide.number: slide.title for slide in slides}, fit=fit, alone=alone)
+
+    html = build()
     outcome["html"] = html
     rendered = time.perf_counter()
     timings["render"] = round(rendered - started, 4)
 
-    per_width: dict[str, dict] = {}
-    blocked: list[str] = []
-    computed = None
-    screen_sizes = None
-    reason = "Browser check not available"
-    if browser is not None:
-        reason = browser.reason
-        if browser.available:
-            try:
-                for name, width in WIDTHS.items():
-                    data, shot, seen = browser.measure(
-                        html, knobs["min_font_px"], width=width, free_height=True, mark=CHECKING_CLASS,
-                        probe=SCREEN_PROBE if as_slides and name == "desktop" else "")
-                    per_width[name] = data
-                    blocked += [url for url in seen if url not in blocked]
-                    if name == "desktop":
-                        outcome["screenshot"], computed, screen_sizes = shot, data["colors"], data.get("probe")
-            except Exception as error:  # noqa: BLE001 - a broken page must not stop the run
-                per_width = {}
-                reason = f"The browser could not load the lesson: {str(error).splitlines()[0]}"
+    def measure(page: str) -> tuple:
+        """(per width, blocked urls, colors, screen sizes, screenshot, reason)"""
+        per_width: dict[str, dict] = {}
+        blocked: list[str] = []
+        computed = screen_sizes = shot = None
+        reason = "Browser check not available"
+        if browser is not None:
+            reason = browser.reason
+            if browser.available:
+                try:
+                    for name, width in WIDTHS.items():
+                        data, picture, seen = browser.measure(
+                            page, knobs["min_font_px"], width=width, free_height=True, mark=CHECKING_CLASS,
+                            probe=SCREEN_PROBE if as_slides and name == "desktop" else "")
+                        per_width[name] = data
+                        blocked += [url for url in seen if url not in blocked]
+                        if name == "desktop":
+                            shot, computed, screen_sizes = picture, data["colors"], data.get("probe")
+                except Exception as error:  # noqa: BLE001 - a broken page must not stop the run
+                    per_width = {}
+                    reason = f"The browser could not load the lesson: {str(error).splitlines()[0]}"
+        return per_width, blocked, computed, screen_sizes, shot, reason
+
+    per_width, blocked, computed, screen_sizes, outcome["screenshot"], reason = measure(html)
+    # A screen only a little too tall is shrunk below (automatic fit) instead of losing its figure.
+    fixable = _fit_screens(screen_sizes, knobs["min_font_px"]) if knobs["auto_fit"] else {}
+    crowded = {joined for index, size in enumerate(screen_sizes or [])
+               if len(size) > 4 and size[0] > size[1] + 4 and index not in fixable for joined in size[4]}
+    if alone is not None and crowded:
+        alone = crowded                         # these figures did not fit with their text
+        html = build()
+        outcome["html"] = html
+        per_width, blocked, computed, screen_sizes, outcome["screenshot"], reason = measure(html)
+    fitted: list[str] = []
+    fit = _fit_screens(screen_sizes, knobs["min_font_px"]) if as_slides and not keep and knobs["auto_fit"] else {}
+    if fit:
+        # Automatic fit, no model call: a screen a little too tall gets its content shrunk.
+        html = build(fit)
+        outcome["html"] = html
+        tall_before = {index: screen_sizes[index][0] for index in fit}
+        per_width, blocked, computed, screen_sizes, outcome["screenshot"], reason = measure(html)
+        outcome["scale"] = min(fit.values())
+        fitted = [f"Screen {index + 1} was {tall_before[index]} px tall, so its text was scaled to {zoom:.0%} "
+                  "to fit (automatic fit, no model call)." for index, zoom in fit.items()]
 
     measured = time.perf_counter()
     timings["browser"] = round(measured - rendered, 4)
@@ -621,7 +682,7 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
         *text_checks,
         *([_kept_check(plan, slides, knobs["include_notes"])] if keep else []),
         *([figure_check] if figure_check else []),
-        _layout_check(per_width, blocked, reason, _tall_screens(screen_sizes), tall_fails=not keep),
+        _layout_check(per_width, blocked, reason, _tall_screens(screen_sizes), tall_fails=not keep, fitted=fitted),
     ]
     if browser is not None and not per_width:
         outcome["checks"][-1]["error_type"] = "browser"      # a browser was wanted but did not measure the page

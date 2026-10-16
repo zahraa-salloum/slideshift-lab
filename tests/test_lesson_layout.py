@@ -333,3 +333,130 @@ def test_the_score_counts_over_all_parts_of_a_split_quiz(browser):
     finally:
         page.close()
     assert scores == ["1 / 3", "1 / 3", "1 / 3"]
+
+
+# ------------------------------------------------- text of a figure section
+def test_the_text_of_a_figure_section_is_shown(browser):
+    # Gemini 3.5 Flash Lite, run cb001b3b37fb: the chart caption was in the figure section's "text",
+    # but the page left it out, so the lost text check blamed the model.
+    from app.schemas import Figure
+    caption = "Estimated cost of cybercrime worldwide 2018-2029 (in trillion U.S. dollars)"
+    slides = [slide(1, "Cyber Crime", caption)]
+    slides[0] = slides[0].model_copy(update={"figures": [Figure(id="s1f1", file="a.png", width=800, height=500)]})
+    figures = {"s1f1": {"src": picture(800, 500), "alt": "Cyber Crime", "width": 800, "height": 500}}
+    reply = plan({"component": "figure", "heading": "Cyber Crime", "text": caption, "figures": ["s1f1"],
+                  "source_slides": [1], "reason": "test"})
+    outcome = lesson.evaluate(reply, slides, THEME, knob_defs.validate({"lesson_layout": "slides"}), browser,
+                              False, figures)
+    checks = {check["name"]: check for check in outcome["checks"]}
+    assert "Estimated cost of cybercrime worldwide 2018-2029" in outcome["html"]
+    assert checks["lost_text"]["status"] == "pass", checks["lost_text"]
+    assert checks["layout"]["status"] == "pass", checks["layout"]["findings"]
+
+
+# ------------------------------------------------- fitting a screen that is a little too tall
+LONG_POINT = "Vulnerabilities in operating systems and network devices are reported to CERT every week"
+
+
+def points_plan(count: int) -> tuple[str, list]:
+    lines = [f"{LONG_POINT} number {n}" for n in range(1, count + 1)]
+    slides = [slide(1, "Trends", *lines)]
+    return plan(section(1, "Trends", *lines)), slides
+
+
+def tall_layout(count: int, browser, **overrides) -> dict:
+    reply, slides = points_plan(count)
+    knobs = knob_defs.validate({"lesson_layout": "slides", **overrides})
+    outcome = lesson.evaluate(reply, slides, THEME, knobs, browser, False)
+    return next(check for check in outcome["checks"] if check["name"] == "layout") | {"_html": outcome["html"],
+                                                                                         "_scale": outcome["scale"]}
+
+
+@pytest.fixture(scope="module")
+def just_too_tall(browser) -> int:
+    """The smallest number of points that makes the screen too tall, with fitting off."""
+    for count in range(4, 40):
+        if tall_layout(count, browser, auto_fit=False)["status"] == "fail":
+            return count
+    raise AssertionError("never too tall")
+
+
+def test_a_screen_a_little_too_tall_is_fitted_by_code(browser, just_too_tall):
+    # Gemini 3.5 Flash Lite, run cb001b3b37fb: a compare section made screen 15 755 px tall, 5% over.
+    layout = tall_layout(just_too_tall, browser)
+    assert layout["status"] == "pass", layout["findings"]
+    assert "zoom:" in layout["_html"] and layout["_scale"] < 1
+    assert any(f["kind"] == "note" and "scaled" in f["detail"] for f in layout["findings"])
+
+
+def test_a_screen_much_too_tall_still_fails(browser, just_too_tall):
+    layout = tall_layout(just_too_tall * 2, browser)
+    assert layout["status"] == "fail" and "zoom:" not in layout["_html"]
+
+
+def test_fitting_is_off_when_automatic_fit_is_off(browser, just_too_tall):
+    layout = tall_layout(just_too_tall, browser, auto_fit=False)
+    assert layout["status"] == "fail" and "zoom:" not in layout["_html"]
+
+
+def test_fitting_never_makes_text_smaller_than_allowed(browser, just_too_tall):
+    # With the smallest allowed text set to the size the page already uses, nothing may shrink.
+    layout = tall_layout(just_too_tall, browser, min_font_px=16)
+    assert "zoom:" not in layout["_html"]
+
+
+# ------------------------------------------------- a figure shares the screen with its text when it fits
+def figure_lesson(points: int, height: int, figure_slide: int = 1, heading: str = "Trends chart"):
+    from app.schemas import Figure
+    lines = [f"{LONG_POINT} number {n}" for n in range(1, points + 1)]
+    slides = [slide(1, "Trends", *lines), slide(2, "More", "Another slide")]
+    owner = slides[figure_slide - 1]
+    slides[figure_slide - 1] = owner.model_copy(
+        update={"figures": [Figure(id=f"s{figure_slide}f1", file="a.png", width=800, height=height)]})
+    figures = {f"s{figure_slide}f1": {"src": picture(800, height), "alt": "chart", "width": 800, "height": height}}
+    reply = plan(section(1, "Trends", *lines),
+                 {"component": "figure", "heading": heading, "figures": [f"s{figure_slide}f1"],
+                  "source_slides": [figure_slide], "reason": "test"})
+    return reply, slides, figures
+
+
+def lesson_outcome(reply, slides, figures, browser, **overrides) -> dict:
+    knobs = knob_defs.validate({"lesson_layout": "slides", **overrides})
+    return lesson.evaluate(reply, slides, THEME, knobs, browser, False, figures)
+
+
+def test_a_figure_that_fits_stays_on_the_screen_with_its_text(browser):
+    reply, slides, figures = figure_lesson(points=2, height=200)
+    outcome = lesson_outcome(reply, slides, figures, browser)
+    screens = screens_of(outcome["html"])
+    assert len(screens) == 2                                          # title, then text and figure together
+    assert 'data-component="key_points"' in screens[1] and 'data-component="figure"' in screens[1]
+    assert next(c for c in outcome["checks"] if c["name"] == "layout")["status"] == "pass"
+
+
+def test_a_figure_that_does_not_fit_moves_to_its_own_screen(browser):
+    reply, slides, figures = figure_lesson(points=6, height=700)
+    outcome = lesson_outcome(reply, slides, figures, browser)
+    screens = screens_of(outcome["html"])
+    assert len(screens) == 3 and 'data-component="figure"' in screens[2]
+    layout = next(c for c in outcome["checks"] if c["name"] == "layout")
+    assert layout["status"] == "pass", layout["findings"]
+
+
+def test_a_figure_from_another_slide_starts_its_own_screen(browser):
+    reply, slides, figures = figure_lesson(points=2, height=200, figure_slide=2)
+    screens = screens_of(lesson_outcome(reply, slides, figures, browser)["html"])
+    assert len(screens) == 3
+
+
+def test_a_figure_a_little_too_big_stays_and_the_screen_is_fitted(browser, just_too_tall):
+    # Gemini 3.5 Flash Lite, run fbdb9e44da03: the Security Trends chart and its text made 730 px, 10 px
+    # over. Shrinking the screen a little is better than sending the chart to a screen of its own.
+    for height in range(200, 700, 20):
+        reply, slides, figures = figure_lesson(points=2, height=height)
+        outcome = lesson_outcome(reply, slides, figures, browser, auto_fit=False)
+        if len(screens_of(outcome["html"])) == 3:                     # without fitting the chart had to move
+            break
+    outcome = lesson_outcome(reply, slides, figures, browser)
+    assert len(screens_of(outcome["html"])) == 2 and "zoom:" in outcome["html"]
+    assert next(c for c in outcome["checks"] if c["name"] == "layout")["status"] == "pass"

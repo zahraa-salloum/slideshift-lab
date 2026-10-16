@@ -293,7 +293,7 @@ KNOBS: list[dict[str, Any]] = [
     {
         "key": "auto_fit", "group": "Checks and repair", "label": "Automatic fit (no model call)",
         "type": "bool", "default": True,
-        "help": "Template mode only. When content runs outside the slide, our code shrinks the text in steps before asking the model for anything.",
+        "help": "When content runs outside the slide, our code shrinks the text before asking the model for anything. Template mode, and lesson pages in slides style, where a screen up to 15% too tall is shrunk to fit. Text never goes below the smallest allowed size.",
         "expect": [
             ["on", "Most overflow problems are fixed for free and deterministically."],
             ["off", "Every overflow goes to the repair loop, or stays as a failure."],
