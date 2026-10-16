@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (141, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (149, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -88,7 +88,8 @@ structure kept or free).
 - Only Llama 4 Scout on Cloudflare has been run for real. It planned plainly
   (text and key points only).
 - Not built: petal diagram component, equation component, lecturer rating,
-  export to a tracing tool.
+  export to a tracing tool, fallback model (planned, see Future work in
+  `README.md`).
 
 ## Main project (not in this folder)
 

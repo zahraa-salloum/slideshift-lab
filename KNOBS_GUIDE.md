@@ -35,7 +35,7 @@ the most confusion, so check it first when a knob seems to do nothing.
 | All Sampling knobs | yes | yes | yes |
 | Force JSON reply | yes, with 1 slide per call | no | no |
 | Slide input, Image width, Speaker notes | yes | yes | yes |
-| Deck context | yes | yes | no |
+| Deck context, Nearby slides before and after | yes | yes | no |
 | Slides per call | yes | yes | no (always all selected slides in one call) |
 | Enhancement level | yes | yes | no |
 | Allowed template layouts | yes | no | no |
@@ -107,7 +107,9 @@ Provider notes:
 | **Slide input** | text | text, image, both | What is sent for each slide |
 | **Image width** | 1024 px | 384 to 2000 | Size of the slide image that is sent |
 | **Include speaker notes** | off | on or off | Adds PPTX speaker notes to the input |
-| **Deck context** | none | none, outline | Tells the model the titles of all slides |
+| **Deck context** | none | none, outline, neighbours | Tells the model the titles of all slides, or the full text of nearby slides |
+| **Nearby slides before** | 1 | 0 to 5 | With neighbours: how many slides before are sent as context |
+| **Nearby slides after** | 1 | 0 to 5 | With neighbours: how many slides after are sent as context |
 | **Slides per call** | 1 | 1 to 10 | How many slides go in one request |
 
 What to expect:
@@ -131,6 +133,12 @@ What to expect:
 * **Speaker notes on** gives the model more context, and text from the notes
   then counts as allowed source text. Notes are also a classic place to hide
   prompt injection, so it is a good security test.
+* **Deck context neighbours** sends the text of the slides around the one
+  being converted, marked as context only, so terms and layout stay coherent.
+  Speaker notes, images and figures of nearby slides are never sent. Slides
+  in the same call are not repeated as context. Nearby text never counts as
+  allowed source text, so if the model copies it the text check fails. Try
+  1 before and 1 after first, then 0 and 1 to see which side matters.
 * **Slides per call above 1** means fewer requests and more consistent style.
   Raise Max output tokens with it. Weak models start to mix slides up or skip
   one.

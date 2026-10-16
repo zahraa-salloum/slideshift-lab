@@ -348,6 +348,34 @@ tool such as Langfuse.
   through tints of them.
 - **Old runs** in the history lack the newer numbers (timings, lesson checks).
 
+## Future work
+
+### Fallback model
+
+When the main model fails, try a second model from the same provider instead
+of giving up. Plain Python around `call_llm()`, no agent framework.
+
+- **Setting:** one new knob, "Fallback model", off by default so current runs
+  do not change.
+- **When it switches:** only in two cases. The model call fails after the
+  normal retries (rate limit, provider down). Or the repair loops are used up
+  and the checks still fail, then the fallback gets one repair attempt and the
+  better version is kept.
+- **When it does not switch:** a bad reply such as broken JSON stays with the
+  repair loop, so we still see how often the main model breaks.
+- **Evidence:** every attempt records its model. Each run counts slides passed
+  by the main model, rescued by the fallback and still failing, also in the
+  runs CSV.
+- **Cost:** priced per attempt by that attempt's model, since today cost is
+  worked out once from the run's model.
+- **Tests first:** call fails then fallback passes, checks fail then fallback
+  fixes, fallback is worse so the earlier version is kept, fallback off
+  changes nothing, cost adds up across two models.
+- **Docs:** a line in `FAILURE_MATRIX.md`, the knob in `KNOBS_GUIDE.md`, the
+  rescued count in `EVALUATION_PLAN.md`.
+- **Left out:** chains of several models and switching provider in the middle
+  of a run.
+
 ## Files
 
 ```
@@ -399,7 +427,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-141 tests. No test calls a real model. The model client is tested against a
+149 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
@@ -422,6 +450,12 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
 - Only upload decks you are allowed to send to the provider you selected.
 
 ## Change log
+
+**Nearby slides as context**
+- Added "Full text of nearby slides" to Deck context, with two settings for how
+  many slides before and after are sent. Template and raw HTML modes only.
+- Nearby slides are marked as context only and never count as allowed source
+  text, so a leak fails the text check.
 
 **Page style and slide structure**
 - Added "Page style": one scrolling page, or slides moved with Space and the

@@ -70,6 +70,19 @@ fails per check and cost.
   ch01 with Llama 4 Scout, text and image used 35,542 input tokens against
   5,106 for auto (about 7 times more), and the plan was not better.
 
+## Deck context: none, outline or nearby slides
+
+* **Question:** does sending the text of nearby slides make the deck more
+  coherent without text leaking in from them?
+* Template mode, same decks and model. Compare none, outline, and nearby
+  slides with 1 before and 1 after. Then try 0 and 1, 1 and 0, and 2 and 2 to
+  see which side matters and whether more helps.
+* Compare pass rate, fails of the added text check (a leak shows up there),
+  input tokens and cost per passed slide.
+* The CSV records `deck_context`, `context_before` and `context_after`.
+* Lesson mode already sees all selected slides, so this matters for template
+  and raw HTML modes only.
+
 ## Models
 
 * Run the same decks on two or three models (Llama 4 Scout plus one or two

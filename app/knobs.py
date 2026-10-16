@@ -164,11 +164,33 @@ KNOBS: list[dict[str, Any]] = [
     {
         "key": "deck_context", "group": "What the model sees", "label": "Deck context",
         "type": "select", "default": "none",
-        "options": [["none", "None"], ["outline", "Titles of all slides"]],
-        "help": "Whether the model is told what the rest of the deck is about.",
+        "options": [["none", "None"], ["outline", "Titles of all slides"],
+                    ["neighbours", "Full text of nearby slides"]],
+        "help": "Whether the model is told what the rest of the deck is about. Template and raw HTML modes only, a lesson already sees all selected slides.",
         "expect": [
             ["none", "Each slide is converted in isolation. Most predictable."],
             ["outline", "More consistent layout choices across the deck, slightly more input tokens, and a small risk of text leaking in from other slides."],
+            ["neighbours", "The model sees the text of the slides around this one (set how many below), so terms and layout stay coherent. More input tokens, and the highest risk of text leaking in. A leak fails the text check."],
+        ],
+    },
+    {
+        "key": "context_before", "group": "What the model sees", "label": "Nearby slides before",
+        "type": "int", "min": 0, "max": 5, "step": 1, "default": 1,
+        "help": "With Deck context set to nearby slides: how many slides before the converted one are sent as context.",
+        "expect": [
+            ["0", "Nothing before. Use with slides after to test one side only."],
+            ["1", "The slide just before. Usually enough to keep the thread."],
+            ["3 to 5", "Wider context, many more input tokens, more chances of text leaking in."],
+        ],
+    },
+    {
+        "key": "context_after", "group": "What the model sees", "label": "Nearby slides after",
+        "type": "int", "min": 0, "max": 5, "step": 1, "default": 1,
+        "help": "With Deck context set to nearby slides: how many slides after the converted one are sent as context.",
+        "expect": [
+            ["0", "Nothing after. The model only knows what came before, like a student reading in order."],
+            ["1", "The slide just after. Helps when a topic continues on the next slide."],
+            ["3 to 5", "Wider context, many more input tokens, more chances of text leaking in."],
         ],
     },
     {

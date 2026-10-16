@@ -7,7 +7,7 @@ prompts may contain JSON braces freely.
   {components}   the allowed template layouts and their JSON shape
   {enhancement}  the instruction for the chosen enhancement level
   {count}        how many slides are in this call
-  {outline}      titles of all slides in the deck (empty when deck context is off)
+  {outline}      deck context: titles of all slides, or the text of nearby slides (empty when off)
   {slides}       the source slides
   {number}       slide number (repair prompt only)
   {findings}     failed checks (repair prompt only)

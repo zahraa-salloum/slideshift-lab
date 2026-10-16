@@ -22,7 +22,7 @@ app = FastAPI(title="SlideShift Lab", docs_url="/api/docs", redoc_url=None)
 SLIDE_CSP = ("sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; "
              "script-src 'unsafe-inline'; img-src data:; font-src data:")
 CSV_KNOBS = ["output_mode", "input_mode", "temperature", "top_p", "top_k", "seed", "max_tokens", "effort",
-             "enhancement", "slides_per_call", "deck_context", "repeats", "repair_loops", "auto_fit", "auto_nest"]
+             "enhancement", "slides_per_call", "deck_context", "context_before", "context_after", "repeats", "repair_loops", "auto_fit", "auto_nest"]
 
 
 def _check_id(value: str) -> str:

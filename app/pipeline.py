@@ -218,6 +218,33 @@ def slides_block(deck: Deck, slides: list[SlideIR], knobs: dict) -> tuple[str, l
     return (_with_legend(slides, text, places_figures(knobs)) if text_shown else text), images
 
 
+def neighbours(deck: Deck, slides: list[SlideIR], before: int, after: int) -> list[SlideIR]:
+    """The slides around the ones being converted, in deck order, never one that is being converted."""
+    numbers = {slide.number for slide in slides}
+    positions = [index for index, slide in enumerate(deck.slides) if slide.number in numbers]
+    wanted: set[int] = set()
+    for position in positions:
+        wanted.update(range(max(0, position - before), position))
+        wanted.update(range(position + 1, min(len(deck.slides), position + 1 + after)))
+    return [deck.slides[index] for index in sorted(wanted) if deck.slides[index].number not in numbers]
+
+
+def neighbours_block(deck: Deck, slides: list[SlideIR], knobs: dict) -> str:
+    """Nearby slides as plain text, for context only. No notes, images or figures, and no slide
+    marker, so the model does not mistake them for slides to convert."""
+    nearby = neighbours(deck, slides, knobs["context_before"], knobs["context_after"])
+    if not nearby:
+        return ""
+    blocks = []
+    for slide in nearby:
+        lines = [f"--- nearby slide {slide.number}, context only ---"]
+        lines += [_element_text(element) for element in slide.elements if element.kind != "notes"] or ["(no text)"]
+        blocks.append("\n".join(lines))
+    return ("Nearby slides, for context only. Do not copy any text from them and do not convert them. "
+            "Convert only the slides marked " + prompts.SLIDE_MARKER.replace("{n}", "n") + " below.\n\n"
+            + "\n\n".join(blocks) + "\n\n")
+
+
 def build_prompt(deck: Deck, slides: list[SlideIR], theme: Theme, knobs: dict) -> tuple[str, str, list[bytes]]:
     """Return (system prompt, user prompt, images) for one model call."""
     slides_text, images = slides_block(deck, slides, knobs)
@@ -226,6 +253,8 @@ def build_prompt(deck: Deck, slides: list[SlideIR], theme: Theme, knobs: dict) -
     if knobs["deck_context"] == "outline":
         titles = "\n".join(f"{slide.number}. {slide.title or '(no title)'}" for slide in deck.slides)
         outline = f"Deck outline, for context only. Do not copy text from it.\n{titles}\n\n"
+    elif knobs["deck_context"] == "neighbours":
+        outline = neighbours_block(deck, slides, knobs)
 
     values = {
         "theme": "\n".join(f"--{name}: {value}" for name, value in theme.colors().items()),
