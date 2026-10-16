@@ -71,6 +71,11 @@
       <section class="panel">
         <h2>2. Theme colors</h2>
         <p class="hint">These four colors are locked. Generated slides may use nothing else, and the color check measures against them.</p>
+        <div class="row wrap">
+          <label for="palette">Ready made palette</label>
+          <select id="palette"><option value="">Custom colors</option></select>
+          <a id="paletteSource" class="hint" target="_blank" rel="noopener noreferrer" hidden>See it on Color Hunt</a>
+        </div>
         <div class="theme" id="theme"></div>
         <div class="row wrap">
           <button type="button" class="ghost" id="useSuggested" hidden>Use colors suggested from the deck</button>
@@ -107,6 +112,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>

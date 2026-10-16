@@ -184,3 +184,59 @@ def test_mock_planner_respects_kept_slides(browser):
     by_name = {check["name"]: check for check in outcome["checks"]}
     assert by_name["slides_kept"]["status"] == "pass", by_name["slides_kept"]
     assert by_name["added_text"]["status"] == "pass" and by_name["lost_text"]["status"] == "pass"
+
+
+# ------------------------------------------------- figures and broken lines
+def screens_of(html: str) -> list[str]:
+    return html.split('<div class="screen"')[1:]
+
+
+def render(sections: list[dict], **options) -> str:
+    parsed = lesson.LessonPlan.model_validate(json.loads(plan(*sections)))
+    return lesson.render_lesson(parsed, THEME, lambda text: True, False, **options)
+
+
+TEXT_THEN_FIGURE = [section(1, "Stacks", "A stack is last in first out"),
+                    {"component": "figure", "heading": "", "figures": ["s1f1"], "source_slides": [1]}]
+
+
+def test_a_figure_with_no_heading_gets_its_own_screen_in_slides_style():
+    # Llama 4 Scout, run 44a3c1917d58: the figure joined the text screen above it and the screen
+    # grew to 884 px on a 720 px screen. A figure is big, so code gives it a screen of its own.
+    html = render(TEXT_THEN_FIGURE, layout="slides")
+    screens = screens_of(html)
+    assert len(screens) == 3                                          # hero, text, figure
+    assert 'data-component="figure"' in screens[2] and 'data-component="figure"' not in screens[1]
+
+
+def test_a_figure_right_after_the_title_does_not_join_the_title_screen():
+    html = render([TEXT_THEN_FIGURE[1], TEXT_THEN_FIGURE[0]], layout="slides")
+    assert 'data-component="figure"' not in screens_of(html)[0]
+
+
+def test_kept_slides_keep_their_figure_on_their_own_screen():
+    html = render(TEXT_THEN_FIGURE, layout="slides", keep_slides=[1])
+    assert len(screens_of(html)) == 1                                 # one screen per original slide
+
+
+SCOUT_BROKEN_LINES = ("our focus is on Internet Security\nwhich consists of measures to:\n  - Deter,\n"
+                      "prevent, detect, and correct security\nviolations\n  - Transmission & storage of information")
+
+
+def test_lines_broken_by_the_pdf_are_joined_and_dashes_become_a_list():
+    # Llama 4 Scout copied the PDF's line breaks into a text section, run 44a3c1917d58.
+    html = render([{"component": "text", "heading": "Aim of Course", "text": SCOUT_BROKEN_LINES, "source_slides": [1]}])
+    assert "<p>our focus is on Internet Security which consists of measures to:</p>" in html
+    assert "<li>Deter, prevent, detect, and correct security violations</li>" in html
+    assert "<li>Transmission &amp; storage of information</li>" in html
+    assert "- Deter" not in html and "<p>violations</p>" not in html
+
+
+def test_joined_lines_still_pass_the_text_checks(browser):
+    slides = [slide(1, "Aim of Course", "our focus is on Internet Security", "which consists of measures to:",
+                    "Deter, prevent, detect, and correct security violations", "Transmission & storage of information")]
+    reply = plan({"component": "text", "heading": "Aim of Course", "text": SCOUT_BROKEN_LINES,
+                  "source_slides": [1], "reason": "test"})
+    outcome = lesson.evaluate(reply, slides, THEME, knob_defs.validate({}), browser, False)
+    checks = {check["name"]: check for check in outcome["checks"]}
+    assert checks["added_text"]["status"] == "pass" and checks["lost_text"]["status"] == "pass", checks

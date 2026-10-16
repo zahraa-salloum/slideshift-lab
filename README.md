@@ -427,7 +427,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-149 tests. No test calls a real model. The model client is tested against a
+165 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
@@ -450,6 +450,28 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
 - Only upload decks you are allowed to send to the provider you selected.
 
 ## Change log
+
+**Figure screens and broken lines**
+- In slides style a figure always gets its own screen, so it no longer makes
+  the screen above too tall. Failure matrix row 40.
+- Text copied with the PDF's line breaks is cleaned when the page is built.
+  A line that starts with a lower case letter joins the line above, and lines
+  that start with a bullet mark become a list. Failure matrix row 41.
+
+**Missing component names**
+- When a lesson section has no component name but its content makes it clear
+  (a key named after a component, a figure id, or only text), code fills it in
+  and shows a warning, counted as `component_named` in the runs CSV. Before,
+  the whole plan was rejected. Failure matrix row 39.
+
+**Ready made palettes**
+- Added a palette list above the theme colors. Picking one fills the four
+  locked colors, which can still be edited. Ten palettes from colorhunt.co,
+  listed in `palettes.json` with a link to each source.
+- A palette is only used when the color pairs our pages put together stay
+  readable (WCAG contrast, see `app/palettes.py`). Only 16 of the 320 most
+  popular Color Hunt palettes passed, since most are pastels with no dark
+  color for text.
 
 **Nearby slides as context**
 - Added "Full text of nearby slides" to Deck context, with two settings for how

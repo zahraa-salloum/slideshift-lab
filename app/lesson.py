@@ -328,6 +328,51 @@ def _move_points(data: object) -> list[str]:
     return [f"{replies.POINTS_MOVED} in section(s) {', '.join(moved)}."] if moved else []
 
 
+def _guess_component(section: dict) -> str | None:
+    """The component a section with no "component" clearly meant, or None when it is not clear.
+
+    Three shapes seen from Llama 4 Scout: the content under a key named after the component
+    ("key_points": {...} or "steps": [...]), a figure id under "figure", or only a heading and text.
+    The section is changed in place to the normal shape.
+    """
+    named = [name for name in COMPONENTS if name in section and name not in ("text", "figure")]
+    if len(named) > 1:
+        return None
+    if named:
+        inner = section.pop(named[0])
+        if isinstance(inner, dict):
+            for key, value in inner.items():
+                if key == "heading" and section.get("heading"):
+                    continue                          # the section's own heading wins
+                section.setdefault(key, value)
+        elif isinstance(inner, list):
+            section.setdefault("items", inner)
+        else:
+            return None
+        return named[0]
+    if section.get("figure") or section.get("figures"):
+        section.setdefault("figures", section.pop("figure", None) or [])
+        return "figure"
+    if isinstance(section.get("text"), str) and section["text"].strip():
+        return "text"
+    return None
+
+
+def _name_components(data: object) -> list[str]:
+    """Code fixes one common mistake: a section with no "component" whose content makes it plain
+    which one was meant. Anything unclear is left alone and fails the schema check as before."""
+    sections = data.get("sections") if isinstance(data, dict) else None
+    named = []
+    for position, section in enumerate(sections if isinstance(sections, list) else [], start=1):
+        if not isinstance(section, dict) or section.get("component"):
+            continue
+        guess = _guess_component(section)
+        if guess:
+            section["component"] = guess
+            named.append(f"{position} ({guess})")
+    return [f"{replies.COMPONENT_NAMED} in section(s) {', '.join(named)}."] if named else []
+
+
 def parse_plan(reply: str, allowed: list[str]) -> tuple[LessonPlan | None, list[str]]:
     """The lesson plan in a reply. With a plan, the list holds warnings, without one, the problems."""
     text = (reply or "").strip()
@@ -341,7 +386,8 @@ def parse_plan(reply: str, allowed: list[str]) -> tuple[LessonPlan | None, list[
         return None, [f"The JSON is not valid: {error.msg} at character {error.pos}."]
     except ValueError:
         return None, ["The reply does not contain a JSON object."]
-    notes = _move_points(data)
+    notes = _name_components(data)
+    notes += _move_points(data)
     try:
         plan = LessonPlan.model_validate(data)
     except ValidationError as error:

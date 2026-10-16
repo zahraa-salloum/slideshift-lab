@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (149, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (165, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -54,6 +54,7 @@ app/figures.py         pictures cropped at upload, placed by id, the figures che
 app/knobs.py           every setting, defined once, used by the UI and the server
 app/static/            the single page UI (plain JavaScript, no build step)
 providers.json         providers, model shortlists, prices
+palettes.json          ready made theme palettes (from colorhunt.co), checked for readability in app/palettes.py
 tests/                 regression tests
 ```
 

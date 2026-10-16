@@ -257,3 +257,53 @@ def test_the_repair_message_says_where_the_points_went():
                   "text": "- Bubble sort: compares neighbours\n- Merge sort: splits the list"})
     parsed, problems = lesson.parse_plan(reply, ALL)
     assert parsed is None and "written in 'text' instead" in problems[0] and "'items'" in problems[0]
+
+
+# Llama 4 Scout at temperature 0.7, run 0149c38e2dce: every section left out "component". The text
+# section had only text, the figure section had "figure": "s7f1", and the key points section put its
+# content under a key named after the component. Code fills in the name when the reply makes it clear.
+SCOUT_NO_COMPONENT = plan(
+    {"heading": "Stability", "text": "A stable sort keeps equal elements in their original order",
+     "reason": "A definition.", "source_slides": [1]},
+    {"heading": "Two algorithms", "key_points": {"heading": "Main ones", "items": [
+        "Bubble sort compares neighbours and swaps them", "Merge sort splits the list and merges the halves"]},
+     "reason": "Points.", "source_slides": [1]},
+)
+
+
+def test_missing_component_names_are_filled_in_and_pass(browser):
+    parsed, notes = lesson.parse_plan(SCOUT_NO_COMPONENT, ALL)
+    assert parsed is not None
+    assert notes == ["Missing component names were filled in by code in section(s) 1 (text), 2 (key_points)."]
+    assert parsed.sections[1].heading == "Two algorithms"            # the section's own heading is kept
+    assert [item.text for item in parsed.sections[1].items][0] == "Bubble sort compares neighbours and swaps them"
+    checks = run(SCOUT_NO_COMPONENT, browser)
+    assert checks["format"]["status"] == "warn"
+    assert all(checks[name]["status"] == "pass" for name in ("colors", "added_text", "lost_text", "layout"))
+
+
+def test_a_section_with_only_a_figure_becomes_a_figure():
+    reply = plan({"heading": "", "figure": "s7f1", "reason": "A figure.", "source_slides": [7]})
+    parsed, notes = lesson.parse_plan(reply, ALL)
+    assert parsed.sections[0].component == "figure" and parsed.sections[0].figures == ["s7f1"]
+    assert "1 (figure)" in notes[0]
+
+
+def test_a_list_under_a_component_key_becomes_its_items():
+    reply = plan({"heading": "Steps", "steps": ["Compare two neighbours", "Swap them"], "source_slides": [1]})
+    parsed, _ = lesson.parse_plan(reply, ALL)
+    assert parsed.sections[0].component == "steps"
+    assert [item.text for item in parsed.sections[0].items] == ["Compare two neighbours", "Swap them"]
+
+
+def test_an_unclear_section_still_fails():
+    # Two component keys, so code can not tell which one was meant. The repair loop gets it.
+    reply = plan({"heading": "Sorts", "key_points": {"items": ["a", "b"]}, "steps": ["c", "d"], "source_slides": [1]})
+    parsed, problems = lesson.parse_plan(reply, ALL)
+    assert parsed is None and "component" in problems[0]
+
+
+def test_filled_in_names_are_counted_in_the_runs_csv():
+    from app import errors
+    assert errors.reply_type("Missing component names were filled in by code in section(s) 1 (text).") \
+        == "component_named"

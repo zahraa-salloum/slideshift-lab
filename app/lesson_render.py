@@ -12,6 +12,7 @@ out in full, which lets the layout check measure all content at each width.
 """
 from __future__ import annotations
 
+import re
 from html import escape
 from typing import Callable
 
@@ -255,10 +256,42 @@ def theme_variables(theme: Theme) -> str:
     return ";".join(f"--{name}:{value}" for name, value in values.items())
 
 
+_MARK = re.compile(r"^\s*[-*•▪➢]\s+")     # a bullet mark the model copied: - * and round, square, arrow
+
+
+def _blocks(text: str) -> list[list[str]]:
+    """Text as ["p" or "li", words] blocks.
+
+    Models often copy the line breaks of a PDF, so a sentence arrives cut in pieces. A line with no
+    bullet mark that starts with a lower case letter continues the line above. A line that starts
+    with a bullet mark is a list point, and the mark is dropped, since it is not slide text.
+    """
+    blocks: list[list[str]] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        mark = _MARK.match(line)
+        words = line[mark.end():].strip() if mark else line.strip()
+        if not mark and blocks and words[:1].islower():
+            blocks[-1][1] += " " + words
+        else:
+            blocks.append(["li" if mark else "p", words])
+    return blocks
+
+
 def _p(text: str, cls: str = "") -> str:
-    """Paragraphs from text, one per line."""
+    """Paragraphs from text, with broken lines joined and marked lines shown as a list."""
     attr = f' class="{cls}"' if cls else ""
-    return "".join(f"<p{attr}>{escape(line.strip())}</p>" for line in text.splitlines() if line.strip())
+    html, points = "", []
+    for kind, words in _blocks(text) + [["end", ""]]:
+        if kind != "li" and points:
+            html += _ul(points)
+            points = []
+        if kind == "li":
+            points.append(words)
+        elif kind == "p":
+            html += f"<p{attr}>{escape(words)}</p>"
+    return html
 
 
 def _ul(items: list[str]) -> str:
@@ -454,7 +487,10 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
     else:
         screens.append(("", hero))
         for section in plan.sections:
-            if section.heading:
+            # A section with no heading continues the screen above, except a figure in slides style:
+            # a figure is big, so it would push the screen past the height of the window.
+            own_screen = layout == "slides" and section.component == "figure" and screens[-1][1] != ""
+            if section.heading or own_screen:
                 screens.append(("", ""))
             attributes, body = screens[-1]
             screens[-1] = (attributes, body + numbered(section))

@@ -11,7 +11,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, errors, ingest, knobs, llm, pipeline
+from . import config, errors, ingest, knobs, llm, palettes, pipeline
 from .schemas import RunRequest
 
 config.ensure_dirs()
@@ -37,6 +37,7 @@ def get_config() -> dict:
         "knobs": knobs.KNOBS,
         "defaults": knobs.defaults(),
         "providers": [config.public_provider(provider) for provider in config.load_providers()],
+        "palettes": palettes.load(),
         "slide": {"width": config.SLIDE_WIDTH, "height": config.SLIDE_HEIGHT},
     }
 
@@ -204,4 +205,13 @@ def index() -> FileResponse:
     return FileResponse(config.STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
 
-app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
+class _FreshStaticFiles(StaticFiles):
+    """The UI changes often while testing, so the browser must never use an old copy of it."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+
+app.mount("/static", _FreshStaticFiles(directory=config.STATIC_DIR), name="static")

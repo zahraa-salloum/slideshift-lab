@@ -287,22 +287,40 @@ function updateModelHint() {
 }
 
 /* ------------------------------------------------------------------ theme */
+function renderPalettes() {
+  const select = $("palette");
+  select.replaceChildren(h("option", { value: "", text: "Custom colors" }),
+    ...(state.config.palettes || []).map((p) => h("option", { value: p.id, text: p.name })));
+  showPalette();
+}
+
+function showPalette() {
+  // Shows which palette the current colors match, or Custom once a color is edited.
+  const match = (state.config.palettes || []).find((p) =>
+    THEME_ROLES.every(([role]) => p.theme[role] === state.theme[role]));
+  $("palette").value = match ? match.id : "";
+  const link = $("paletteSource");
+  link.hidden = !(match && match.source);
+  if (match && match.source) link.href = match.source;
+}
+
 function renderTheme() {
   const root = $("theme");
   root.replaceChildren();
   for (const [role, label, use] of THEME_ROLES) {
     const picker = h("input", { type: "color", value: state.theme[role], "aria-label": label + " color picker" });
     const text = h("input", { type: "text", value: state.theme[role], maxLength: 7, "aria-label": label + " hex code" });
-    picker.addEventListener("input", () => { state.theme[role] = picker.value.toUpperCase(); text.value = state.theme[role]; save(); });
+    picker.addEventListener("input", () => { state.theme[role] = picker.value.toUpperCase(); text.value = state.theme[role]; showPalette(); save(); });
     text.addEventListener("change", () => {
       let value = text.value.trim();
       if (/^[0-9a-fA-F]{6}$/.test(value)) value = "#" + value;
-      if (/^#[0-9a-fA-F]{6}$/.test(value)) { state.theme[role] = value.toUpperCase(); picker.value = value; save(); }
+      if (/^#[0-9a-fA-F]{6}$/.test(value)) { state.theme[role] = value.toUpperCase(); picker.value = value; showPalette(); save(); }
       text.value = state.theme[role];
     });
     root.append(h("div", { class: "swatch" }, h("label", { text: label }),
       h("div", { class: "pair" }, picker, text), h("small", { text: use })));
   }
+  showPalette();
 }
 
 /* ------------------------------------------------------------------- deck */
@@ -772,8 +790,16 @@ async function init() {
   }
   renderProviders();
   renderKnobs();
+  renderPalettes();
   renderTheme();
 
+  $("palette").addEventListener("change", (e) => {
+    const palette = (state.config.palettes || []).find((p) => p.id === e.target.value);
+    if (!palette) return;
+    state.theme = { ...palette.theme };
+    renderTheme();
+    save();
+  });
   $("provider").addEventListener("change", (e) => { state.provider = e.target.value; state.model = ""; $("modelCustom").value = ""; renderProviders(); save(); });
   $("modelSelect").addEventListener("change", () => { $("modelCustom").value = ""; updateModelHint(); save(); });
   $("modelCustom").addEventListener("input", () => { updateModelHint(); save(); });
