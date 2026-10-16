@@ -337,7 +337,7 @@ tool such as Langfuse.
   through as text, often garbled. A diagram built from PowerPoint shapes keeps
   its text but loses its drawing.
 - **Real models are lightly tested.** So far only Llama 4 Scout on Cloudflare
-  has been run for real. The Claude path and the other providers have only
+  and Gemini 3.5 Flash Lite have been run for real. The Claude path and the other providers have only
   been run against a fake provider in the tests.
 - **Small models plan plainly.** In the first real lesson run, Llama 4 Scout
   used only text and key points even with every component ticked. Compare a
@@ -427,7 +427,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-165 tests. No test calls a real model. The model client is tested against a
+178 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
@@ -450,6 +450,22 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
 - Only upload decks you are allowed to send to the provider you selected.
 
 ## Change log
+
+**PDF tables, quizzes and a Gemini shortlist**
+- Tables in a PDF are read as tables, with the cells of a row joined by " | ",
+  like PowerPoint tables. Each row is its own source text for the checks.
+  Decks uploaded before this keep the old reading until they are uploaded
+  again. Failure matrix row 44.
+- In slides style a quiz shows one question per screen and keeps one score.
+  Failure matrix row 45.
+- Gemini has a shortlist in `providers.json` with prices from Google's
+  pricing page, so its runs show cost. Failure matrix row 46.
+
+**Long tables and several figures**
+- In slides style a table with more than 8 rows is split over several screens,
+  each with the heading and header row. Failure matrix row 42.
+- Several figures in one section are shown side by side instead of stacked.
+  Failure matrix row 43.
 
 **Figure screens and broken lines**
 - In slides style a figure always gets its own screen, so it no longer makes

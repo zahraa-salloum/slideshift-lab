@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (165, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (178, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -86,8 +86,9 @@ structure kept or free).
 - No PPTX output yet, only HTML.
 - Pictures and charts are kept as cropped figures. Equations, diagrams drawn
   with shapes and the numbers inside charts are not.
-- Only Llama 4 Scout on Cloudflare has been run for real. It planned plainly
-  (text and key points only).
+- Only Llama 4 Scout on Cloudflare and Gemini 3.5 Flash Lite have been run for
+  real. Scout plans plainly and often leaves out component names. Gemini Flash
+  Lite followed the format and planned a richer lesson.
 - Not built: petal diagram component, equation component, lecturer rating,
   export to a tracing tool, fallback model (planned, see Future work in
   `README.md`).

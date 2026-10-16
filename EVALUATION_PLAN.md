@@ -89,6 +89,23 @@ fails per check and cost.
   more).
 * Pick a default and a fallback from pass rate and cost per passed slide.
 
+### First comparison, one run each, not yet evidence
+
+ch01 slides 6 to 18, lesson mode, slides style, temperature 0.7, one repair loop.
+
+| | Llama 4 Scout | Gemini 3.5 Flash Lite |
+|---|---|---|
+| Run | dac58635639b | 5f0c42bf1154 |
+| Source words kept | 87% | 90% |
+| Closeness | 66% | 71% |
+| Followed the plan format | no, a component name was filled in by code | yes |
+| Sections and component types | 9 and 4 | 15 and 5 |
+| Model time | 80 s | 34 s |
+
+Both failed the lost text check, mostly on the rank column of the table on
+slides 16 and 17. Tables in PDFs are now read as tables (failure matrix row
+44), so this comparison has to be run again before it counts.
+
 ## Repeats
 
 * Run each setting at least 3 times to see how stable it is.

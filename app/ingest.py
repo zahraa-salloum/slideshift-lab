@@ -142,8 +142,30 @@ def _pdf_paragraphs(rows: list[dict], page_width: float) -> list[dict]:
     return paragraphs
 
 
+def _pdf_tables(page: pymupdf.Page) -> list[dict]:
+    """Tables drawn on the page, as {"bbox", "top", "rows"}. Cells are joined with " | ", the way
+    PowerPoint tables are read, so the model sees the columns instead of loose lines."""
+    try:
+        found = page.find_tables().tables
+    except Exception:                       # a table finder problem must not stop the upload
+        return []
+    tables = []
+    for table in found:
+        rows = [" | ".join(_clean((cell or "").replace("\n", " ")) for cell in row) for row in table.extract()]
+        rows = [row for row in rows if row.replace("|", "").strip()]
+        if len(rows) >= 2:
+            tables.append({"bbox": pymupdf.Rect(table.bbox), "top": table.bbox[1], "rows": rows})
+    return tables
+
+
+def _inside(row: dict, tables: list[dict]) -> bool:
+    return any(t["bbox"].x0 - 2 <= row["text_x"] <= t["bbox"].x1 and t["bbox"].y0 - 2 <= row["y"] <= t["bbox"].y1
+               for t in tables)
+
+
 def _pdf_slide(page: pymupdf.Page, number: int) -> SlideIR:
-    paragraphs = _pdf_paragraphs(_pdf_rows(page), page.rect.width)
+    tables = _pdf_tables(page)
+    paragraphs = _pdf_paragraphs([row for row in _pdf_rows(page) if not _inside(row, tables)], page.rect.width)
 
     # The title is the topmost paragraph in the biggest font, plus the lines right under it in that font.
     title: list[int] = []
@@ -180,11 +202,17 @@ def _pdf_slide(page: pymupdf.Page, number: int) -> SlideIR:
     if title_text:
         elements.append(SlideElement(id=f"s{number}e1", kind="title", text=title_text,
                                      paragraphs=[Paragraph(text=title_text)]))
-    for group in groups:
+    # Text groups and tables in reading order, top to bottom.
+    blocks = [(group[0]["top"], "text", group) for group in groups] + [(t["top"], "table", t) for t in tables]
+    for _, kind, block in sorted(blocks, key=lambda entry: entry[0]):
+        if kind == "table":
+            elements.append(SlideElement(id=f"s{number}e{len(elements) + 1}", kind="table",
+                                         text="\n".join(block["rows"])))
+            continue
         elements.append(SlideElement(
             id=f"s{number}e{len(elements) + 1}", kind="text",
-            text="\n".join(paragraph["text"] for paragraph in group),
-            paragraphs=[Paragraph(text=p["text"], level=p["level"], bullet=p["bullet"]) for p in group]))
+            text="\n".join(paragraph["text"] for paragraph in block),
+            paragraphs=[Paragraph(text=p["text"], level=p["level"], bullet=p["bullet"]) for p in block]))
     return SlideIR(number=number, title=title_text, elements=elements,
                    pictures=len(page.get_images(full=True)))
 

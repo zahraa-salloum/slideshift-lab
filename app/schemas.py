@@ -75,6 +75,8 @@ class SlideIR(BaseModel):
                 continue
             if element.paragraphs:
                 texts += [paragraph.text for paragraph in element.paragraphs]
+            elif element.kind == "table":
+                texts += [row for row in element.text.splitlines() if row.strip()]   # a lost row is named
             else:
                 texts.append(element.text)
         if include_notes and self.notes:

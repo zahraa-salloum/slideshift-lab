@@ -240,3 +240,96 @@ def test_joined_lines_still_pass_the_text_checks(browser):
     outcome = lesson.evaluate(reply, slides, THEME, knob_defs.validate({}), browser, False)
     checks = {check["name"]: check for check in outcome["checks"]}
     assert checks["added_text"]["status"] == "pass" and checks["lost_text"]["status"] == "pass", checks
+
+
+# ------------------------------------------------- tall tables and several figures
+def picture(width: int, height: int) -> str:
+    import base64
+    import pymupdf
+    pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, width, height), False)
+    pixmap.clear_with(200)
+    return "data:image/png;base64," + base64.b64encode(pixmap.tobytes("png")).decode()
+
+
+def layout_of(reply: str, browser, slides=None, figures=None, **overrides) -> dict:
+    knobs = knob_defs.validate({"lesson_layout": "slides", **overrides})
+    outcome = lesson.evaluate(reply, slides or SLIDES, THEME, knobs, browser, False, figures or {})
+    return next(check for check in outcome["checks"] if check["name"] == "layout") | {"_html": outcome["html"]}
+
+
+TABLE = {"component": "table", "heading": "Vulnerabilities", "source_slides": [3], "reason": "test",
+         "headers": ["Product", "Vendor", "Type", "Count"],
+         "rows": [[f"Product number {n}", "Vendor", "OS", str(1000 - n)] for n in range(1, 19)]}
+
+
+def test_a_long_table_is_split_over_screens_in_slides_style(browser):
+    # Llama 4 Scout, run 4415ded8e095: an 18 row table made a screen 1077 px tall on a 720 px screen.
+    layout = layout_of(plan(TABLE), browser)
+    assert layout["status"] == "pass", layout["findings"]
+    html = layout["_html"]
+    parts = [screen for screen in screens_of(html) if 'data-component="table"' in screen]
+    assert len(parts) >= 2
+    assert all("<th" in part for part in parts)                       # the header is repeated on every part
+    assert all(f"Product number {n}<" in html for n in range(1, 19))  # no row is lost or repeated
+    assert sum(html.count(f"Product number {n}<") for n in range(1, 19)) == 18
+
+
+def test_a_long_table_stays_whole_in_scroll_style():
+    html = render([TABLE])
+    assert sum('data-component="table"' in screen for screen in screens_of(html)) == 1
+
+
+def test_several_figures_in_one_section_sit_side_by_side_and_fit(browser):
+    # Llama 4 Scout, run 4415ded8e095: two figures stacked in one section made a screen 986 px tall.
+    from app.schemas import Figure
+    slides = [slide(1, "Concepts", "Security concepts")]
+    slides[0] = slides[0].model_copy(update={"figures": [Figure(id="s1f1", file="a.png", width=800, height=600),
+                                                         Figure(id="s1f2", file="b.png", width=800, height=600)]})
+    figures = {fid: {"src": picture(800, 600), "alt": "a chart", "width": 800, "height": 600}
+               for fid in ("s1f1", "s1f2")}
+    reply = plan({"component": "text", "heading": "Concepts", "text": "Security concepts", "source_slides": [1],
+                  "reason": "test"},
+                 {"component": "figure", "heading": "Charts", "figures": ["s1f1", "s1f2"], "source_slides": [1],
+                  "reason": "test"})
+    layout = layout_of(reply, browser, slides, figures)
+    assert '<div class="figs">' in layout["_html"]
+    assert layout["status"] == "pass", layout["findings"]
+
+
+# ------------------------------------------------- a quiz in slides style
+QUIZ = {"component": "quiz", "heading": "Test your knowledge", "source_slides": [1], "reason": "test",
+        "questions": [{"question": f"Question {n}: which structure is last in first out, and why does it matter?",
+                       "options": ["A stack, because the newest element leaves first",
+                                   "A queue, because the oldest element leaves first",
+                                   "A tree, because it branches", "A list, because it is ordered"],
+                       "answer_index": 0, "explanation": "A stack removes the newest element first."}
+                      for n in (1, 2, 3)]}
+
+
+def test_a_quiz_shows_one_question_per_screen_in_slides_style(browser):
+    # Gemini 3.5 Flash Lite, run 5f0c42bf1154: three questions on one screen made it 871 px tall.
+    layout = layout_of(plan(section(1, "Stacks", "A stack is last in first out", "Push adds an element on top"),
+                            QUIZ), browser, lesson_components=list(lesson.COMPONENTS))
+    assert layout["status"] == "pass", layout["findings"]
+    parts = [screen for screen in screens_of(layout["_html"]) if 'class="card quiz"' in screen]
+    assert len(parts) == 3 and all(part.count('class="question"') == 1 for part in parts)
+    assert all("0 / 3" in part for part in parts)                     # one score for the whole quiz
+
+
+def test_a_quiz_stays_whole_in_scroll_style():
+    html = render([QUIZ])
+    assert html.count('class="card quiz"') == 1 and html.count('class="question"') == 3
+
+
+def test_the_score_counts_over_all_parts_of_a_split_quiz(browser):
+    html = render([QUIZ], layout="slides")
+    page = browser._browser.new_page()
+    try:
+        page.set_content(html)
+        click = "([q, o]) => document.querySelectorAll('.question')[q].querySelectorAll('.opt')[o].click()"
+        page.evaluate(click, [0, 0])                                  # right
+        page.evaluate(click, [1, 1])                                  # wrong, on a screen not shown yet
+        scores = page.locator(".score span").all_inner_texts()
+    finally:
+        page.close()
+    assert scores == ["1 / 3", "1 / 3", "1 / 3"]

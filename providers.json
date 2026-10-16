@@ -108,7 +108,39 @@
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
       "api_key_env": "GEMINI_API_KEY",
       "max_tokens_param": "max_tokens",
-      "models": []
+      "models": [
+        {
+          "id": "models/gemini-3.8-flash",
+          "vision": true,
+          "input_price": 0.75,
+          "output_price": 3.75
+        },
+        {
+          "id": "models/gemini-3.6-flash",
+          "vision": true,
+          "input_price": 0.75,
+          "output_price": 3.75
+        },
+        {
+          "id": "models/gemini-3.5-flash-lite",
+          "vision": true,
+          "input_price": 0.3,
+          "output_price": 2.5
+        },
+        {
+          "id": "models/gemini-3.1-flash-lite",
+          "vision": true,
+          "input_price": 0.25,
+          "output_price": 1.5
+        },
+        {
+          "id": "models/gemini-3.1-pro-preview",
+          "vision": true,
+          "input_price": 2.0,
+          "output_price": 12.0
+        }
+      ],
+      "prices_checked": "2026-10-16, ai.google.dev/gemini-api/docs/pricing (page updated 2026-10-15). Paid tier prices. Every model here except 3.1 Pro Preview also has a free tier. 3.8 and 3.6 Flash double on 2027-01-01. Left out: gemini-3.5-flash (no price listed, busy with 503), gemini-2.5-flash (listed, but the API answered 404 no longer available)."
     },
     {
       "id": "openrouter",

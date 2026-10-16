@@ -61,6 +61,8 @@ button{font:inherit;color:inherit;text-align:left;cursor:pointer}
 .fig{margin-top:16px}
 .fig img{display:block;width:auto;height:auto;max-width:100%;margin:0 auto;border-radius:12px;border:1px solid var(--line)}
 .slides .fig img{max-height:56vh}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;align-items:center}
+.slides .figs .fig img{max-height:46vh}
 .points>li{position:relative;padding-left:26px;margin-top:10px}
 .points>li:first-child{margin-top:0}
 .points>li::before{content:"";position:absolute;left:4px;top:.62em;width:9px;height:9px;border-radius:2px;background:var(--accent)}
@@ -196,14 +198,19 @@ document.querySelectorAll('.tabset').forEach(function(s){
   tabs.forEach(function(t,i){t.onclick=function(){tabs.forEach(function(x,j){
     x.classList.toggle('active',i===j);x.setAttribute('aria-selected',i===j);
     panes[j].classList.toggle('active',i===j);});};});});
-document.querySelectorAll('.quiz').forEach(function(q){
-  var score=0,questions=q.querySelectorAll('.question'),out=q.querySelector('.score span');
+var quizzes={};
+document.querySelectorAll('.quiz').forEach(function(q,i){var k=q.dataset.quiz||('q'+i);(quizzes[k]=quizzes[k]||[]).push(q);});
+Object.keys(quizzes).forEach(function(k){
+  /* A quiz split over several screens keeps one score, shown on every part. */
+  var parts=quizzes[k],score=0,questions=[],outs=[];
+  parts.forEach(function(q){questions=questions.concat([].slice.call(q.querySelectorAll('.question')));
+    var out=q.querySelector('.score span');if(out){outs.push(out);}});
   questions.forEach(function(x){var answer=+x.dataset.answer,options=x.querySelectorAll('.opt');
     options.forEach(function(o,k){o.onclick=function(){
       options.forEach(function(y){y.disabled=true;});options[answer].classList.add('right');
       if(k===answer){score++;}else{o.classList.add('wrong');}
       var why=x.querySelector('.why');if(why){why.hidden=false;}
-      out.textContent=score+' / '+questions.length;};});});});
+      outs.forEach(function(out){out.textContent=score+' / '+questions.length;});};});});});
 (function(){
   var root=document.documentElement,screens=document.querySelectorAll('.screen');
   if(!root.classList.contains('slides')||!screens.length){return;}
@@ -298,7 +305,8 @@ def _ul(items: list[str]) -> str:
     return "<ul class=\"points\">" + "".join(f"<li>{escape(item)}</li>" for item in items if item.strip()) + "</ul>"
 
 
-def _section_body(section, covers: Callable[[str], bool], allow_ai: bool) -> str:
+def _section_body(section, covers: Callable[[str], bool], allow_ai: bool, quiz: tuple[int, int] | None = None) -> str:
+    """`quiz` is (quiz number, questions in the whole quiz) for a part of a quiz split over screens."""
     kind = section.component
     if kind == "figure":
         return ""                                   # the figures are added by _section_html
@@ -388,12 +396,15 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool) -> str
         why = f'<p class="why" hidden>{escape(question.explanation)}</p>' if question.explanation else ""
         blocks.append(f'<div class="question" data-answer="{question.answer_index}">'
                       f'<p class="ask">{escape(question.question)}</p>{options}{why}</div>')
-    return (f'<div class="card quiz" data-role="ai">{"".join(blocks)}'
-            f'<p class="score" data-role="ui">Score: <span>0 / {len(section.questions)}</span></p></div>')
+    group, total = quiz or (0, len(section.questions))
+    attribute = f' data-quiz="{group}"' if quiz else ""
+    return (f'<div class="card quiz" data-role="ai"{attribute}>{"".join(blocks)}'
+            f'<p class="score" data-role="ui">Score: <span>0 / {total}</span></p></div>')
 
 
 def _section_html(section, number: int, covers: Callable[[str], bool], allow_ai: bool,
-                  figures: dict[str, dict] | None = None, title_from_slide: bool = False) -> str:
+                  figures: dict[str, dict] | None = None, title_from_slide: bool = False,
+                  quiz: tuple[int, int] | None = None) -> str:
     """`title_from_slide` marks a heading that is the slide's own title, put there by code. It has
     no role, so the text checks treat it as slide text."""
     tag = AI_TAG if section.component == "quiz" else ""
@@ -409,8 +420,10 @@ def _section_html(section, number: int, covers: Callable[[str], bool], allow_ai:
     if section.attribution.strip() and section.component != "quote":
         credit = f'<p class="credit">{escape(section.attribution)}</p>'
     pictures = figure_html(section.figures, figures or {})
+    if pictures.count("<figure") > 1:              # stacked they would be too tall, so side by side
+        pictures = f'<div class="figs">{pictures}</div>'
     return (f'<section class="sec" data-component="{section.component}">{heading}'
-            f'{_section_body(section, covers, allow_ai)}{pictures}{credit}{note}</section>')
+            f'{_section_body(section, covers, allow_ai, quiz)}{pictures}{credit}{note}</section>')
 
 
 def group_by_slide(sections: list, slide_numbers: list[int]) -> dict[int, list]:
@@ -453,6 +466,26 @@ def render_fragments(plan, covers: Callable[[str], bool], allow_ai: bool,
             for number, sections in group_by_slide(plan.sections, slide_numbers).items()}
 
 
+TABLE_ROWS_PER_SCREEN = 8      # a longer table does not fit one 720 px screen in slides style
+
+
+def split_quiz(section) -> list:
+    """A quiz as one part per question, for slides style. The parts keep one score (see SCRIPT)."""
+    if section.component != "quiz" or len(section.questions) <= 1:
+        return [section]
+    return [section.model_copy(update={"questions": [question]}) for question in section.questions]
+
+
+def split_table(section) -> list:
+    """A long table as parts of TABLE_ROWS_PER_SCREEN rows. Each part keeps the heading and the
+    header row, so every screen reads on its own. Nothing is dropped or repeated."""
+    rows = section.rows
+    if section.component != "table" or len(rows) <= TABLE_ROWS_PER_SCREEN:
+        return [section]
+    size = -(-len(rows) // -(-len(rows) // TABLE_ROWS_PER_SCREEN))   # parts of even size
+    return [section.model_copy(update={"rows": rows[start:start + size]}) for start in range(0, len(rows), size)]
+
+
 def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: bool,
                   layout: str = "scroll", keep_slides: list[int] | None = None,
                   figures: dict[str, dict] | None = None, slide_titles: dict[int, str] | None = None) -> str:
@@ -471,10 +504,10 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
             + (f'<p data-role="heading">{escape(plan.subtitle)}</p>' if plan.subtitle else "") + "</header>")
     count = 0
 
-    def numbered(section, title_from_slide: bool = False) -> str:
+    def numbered(section, title_from_slide: bool = False, quiz: tuple[int, int] | None = None) -> str:
         nonlocal count
         count += 1 if section.heading else 0        # a section with no heading continues the one above
-        return _section_html(section, count, covers, allow_ai, figures, title_from_slide)
+        return _section_html(section, count, covers, allow_ai, figures, title_from_slide, quiz)
 
     screens: list[tuple[str, str]] = []             # (attributes, inner html)
     if keep_slides:
@@ -492,8 +525,14 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
             own_screen = layout == "slides" and section.component == "figure" and screens[-1][1] != ""
             if section.heading or own_screen:
                 screens.append(("", ""))
+            parts = split_quiz(section) if section.component == "quiz" else split_table(section)
+            if layout != "slides":
+                parts = [section]
+            quiz = (len(screens), len(section.questions)) if len(parts) > 1 and section.component == "quiz" else None
             attributes, body = screens[-1]
-            screens[-1] = (attributes, body + numbered(section))
+            screens[-1] = (attributes, body + numbered(parts[0], quiz=quiz))
+            for part in parts[1:]:                  # the rest of a long table or quiz, same number, one screen each
+                screens.append(("", _section_html(part, count, covers, allow_ai, figures, quiz=quiz)))
 
     body = "".join(f'<div class="screen"{attributes}><div class="inner">{inner}</div></div>'
                    for attributes, inner in screens)
