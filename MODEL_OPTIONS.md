@@ -94,6 +94,11 @@ choose the provider and press **Fetch model list**.
 | Google Gemini | Gemini models (commercial), with a free tier | `GEMINI_API_KEY` |
 | OpenRouter | One key for hundreds of models from many companies, open and commercial | `OPENROUTER_API_KEY` |
 | Groq | Open models on very fast hardware | `GROQ_API_KEY` |
+| Mistral | Mistral's own models, open and commercial | `MISTRAL_API_KEY` |
+| GitHub Models | Models from several companies for anyone with a GitHub account. Its model list may not load, so type the model id | `GITHUB_MODELS_TOKEN` |
+| Cerebras | Open models on very fast hardware | `CEREBRAS_API_KEY` |
+| Hugging Face | Open models served by several hosting companies through one key | `HF_TOKEN` |
+| NVIDIA | Open models hosted by NVIDIA | `NVIDIA_API_KEY` |
 | Ollama | Open models running on this computer. Free and private, but slow without a strong GPU. Run `ollama list` to see what is installed | none |
 
 ## What to compare first

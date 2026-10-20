@@ -159,6 +159,12 @@ Free limits change often, so confirm on each provider's pricing page.
 | Google Gemini | Yes | A free tier through Google AI Studio, limited by requests per minute and per day |
 | Groq | Yes | A free tier with rate limits, running open models such as Llama |
 | OpenRouter | Partly | Only the models whose name ends in `:free`, with a low daily request cap |
+| Mistral | Yes | A free tier for trying things out, with low rate limits |
+| GitHub Models | Yes | Free with a GitHub account, with low daily request and size limits |
+| Cerebras | Yes | A free tier with rate limits, running open models |
+| Hugging Face | Partly | A small free monthly credit, then pay per use |
+| NVIDIA | Partly | Free credits for hosted open models, then a limit |
+| Ollama | Yes | Runs on this computer, so it is free and private, but slow without a strong GPU |
 | Anthropic Claude | No | Pay per token, and you must buy credit first |
 | OpenAI | No | Pay per token, and you must buy credit first |
 
