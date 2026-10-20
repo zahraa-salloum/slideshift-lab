@@ -281,10 +281,10 @@ KNOBS: list[dict[str, Any]] = [
     {
         "key": "lesson_structure", "group": "Lesson page", "label": "Slide structure",
         "type": "select", "default": "free",
-        "options": [["free", "AI may regroup and expand"], ["keep", "Keep the original slides"]],
+        "options": [["free", "AI may regroup the slides into screens"], ["keep", "Keep the original slides"]],
         "help": "Lesson mode only. Whether the lesson follows the original slide by slide.",
         "expect": [
-            ["free", "The model groups content as it sees fit. One slide may become several screens and several slides may become one, so the number of screens can differ from the original."],
+            ["free", "The model groups content as it sees fit. One slide may become several screens and several slides may become one, so the number of screens can differ from the original. The wording still has to come from the slides, as in keep."],
             ["keep", "The same number of slides as the original, in the same order, each with only its own content. The model still picks the best component inside each slide. Two extra checks enforce it: Original slides kept, and text compared slide by slide."],
         ],
         "note": "With kept slides shown as slides there is no separate title screen, so the count matches the original exactly.",

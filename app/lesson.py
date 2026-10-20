@@ -72,7 +72,7 @@ Components you may use
 {components}
 
 Rules
-1. Content text must come from the slides. Keep the wording, numbers, names and equations. You may split a sentence across fields (for example a term into "title" and its description into "text"), but do not paraphrase and do not add facts or examples.
+1. Content text must come from the slides. Keep the wording, numbers, names and equations. You may split a sentence across fields (for example a term into "title" and its description into "text"), but do not paraphrase and do not add facts or examples. Take the "title" of a card or flip card from the slide's own words, such as the term or name the slide uses.
 2. Every piece of slide text must appear somewhere in the lesson. Do not drop content.
 3. A section may leave "heading" empty when it continues the section above it. You write these yourself: the lesson "title" and "subtitle", each section "heading", and each group "label". Keep each under 12 words.
 4. {explanations}
@@ -116,7 +116,9 @@ SCREEN_PROBE = """() => Array.from(document.querySelectorAll('.screen')).map(s =
   let smallest = 0;
   s.querySelectorAll('*').forEach(el => {
     if (!Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim())) return;
-    const px = parseFloat(getComputedStyle(el).fontSize);
+    /* SVG text shrinks with its drawing, so its size on screen is its font size times the drawing's scale. */
+    const ctm = el.closest('svg') && el.getScreenCTM ? el.getScreenCTM() : null;
+    const px = parseFloat(getComputedStyle(el).fontSize) * (ctm ? Math.hypot(ctm.a, ctm.b) : 1);
     if (px && (!smallest || px < smallest)) smallest = px; });
   const joined = Array.from(s.querySelectorAll('[data-joined]')).map(x => +x.dataset.joined);
   const size = [s.scrollHeight, s.clientHeight, smallest, inner ? s.scrollHeight - inner.offsetHeight : 0, joined];

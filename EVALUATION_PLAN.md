@@ -180,6 +180,28 @@ same settings as the first run.
 * **To do:** 3 repeats, a deck where figures have their own text so labels can
   be verified, and text recognition for pictures (row 60).
 
+### Third real run, one run, not yet evidence
+
+Gemini 3.5 Flash Lite, run dfe4ecfe81c0, 20 October 2026. ch01 slides 10 to 24,
+same settings.
+
+* **Figures:** the same result as the second run. 4 of 5 rebuilt, s18f1 kept,
+  none put back. s12f1 exact again, s19f1 within about 1%, s21f1 all 50 words
+  right, s15f1 stacked with values a little different from the second run.
+* **Cost and time:** $0.0266 at paid prices, $0.0074 for figures. 100 of the
+  165 model seconds went to the figure step.
+* **As run, the lesson failed on:** lost table rows, a card title the model
+  wrote, and one screen 4% too tall. The repair call changed nothing.
+* **What was ours:** the lost rows were a false alarm of our check (row 69),
+  and the tall screen came from the diagram's text size (rows 70 and 71). The
+  card title is now allowed with a warning (row 72).
+* **Replayed with the fixes, same model reply:** colors, added text, figures and
+  layout pass. One real lost sentence is left ("The six most common
+  vulnerability categories:", which the model moved into its reason note). The
+  quiz answer warning and the card title are listed for the lecturer.
+* **Correction to the first comparison above:** both runs there really did drop
+  the rank column. In the three runs since, the model kept it.
+
 ## Repeats
 
 * Run each setting at least 3 times to see how stable it is.

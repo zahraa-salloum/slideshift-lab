@@ -10,7 +10,10 @@ when it applies, and what to expect when you change it.
   setting is not sent to the model at all and the provider uses its own
   default. When it is on, your value is sent.
 * **Reset all settings** puts everything back to default.
-* Settings are remembered in your browser between visits.
+* Settings you change are remembered in your browser between visits. A setting
+  you never changed follows its default, so an improved default (a prompt, for
+  example) reaches you without a reset. Settings saved before 20 October 2026
+  were all stored, so press reset once on a prompt you never edited.
 * Every run saves the settings it used. In Run history, **Use these settings**
   loads them back, so you can change one knob and run again.
 
@@ -172,7 +175,7 @@ These two only work when Output mode is **Lesson page**.
 | **Components the model may choose** | all except quiz | The visual building blocks the model can pick from |
 | **Allow AI written explanations** | off | Lets the model write flip card definitions and short section notes |
 | **Page style** | one scrolling page | How the finished HTML is read: a scrolling page, or slides one screen at a time |
-| **Slide structure** | AI may regroup and expand | Whether the lesson may be reorganised, or must keep the original slides one for one |
+| **Slide structure** | AI may regroup the slides into screens | Whether the lesson may be reorganised, or must keep the original slides one for one |
 
 **Page style**
 
@@ -187,9 +190,9 @@ These two only work when Output mode is **Lesson page**.
 
 **Slide structure**
 
-* **AI may regroup and expand**: one slide may become several screens and
-  several slides may become one. The number of screens can differ from the
-  original. A screen that is too tall fails the layout check, and the repair
+* **AI may regroup the slides into screens**: one slide may become several
+  screens and several slides may become one. The number of screens can differ
+  from the original. The wording still has to come from the slides. A screen that is too tall fails the layout check, and the repair
   loop asks the model to split it.
 * **Keep the original slides**: the same number of slides, in the same order,
   each with only its own content. The model still chooses the component
@@ -235,6 +238,9 @@ What to expect:
   lecturer approval" and not "failed".
 * Headings and tab names are always written by the model. They are allowed
   when they stay under 12 words.
+* Card and flip card titles should come from the slide's words, and the prompt
+  asks for that. A title the model writes itself is allowed when it has 6 words
+  or fewer, and is listed under AI written text. A longer one fails.
 
 ## Figures
 

@@ -6,8 +6,8 @@ of one of them), spacing and type are fixed, and each component is built so
 that hidden parts can never be clipped when they open.
 
 Text is tagged with data-role so the checks know where it came from:
-"heading" and "ai" are model written, "ui" is ours, anything else must be
-slide text. While <html> has the class "checking", every hidden part is laid
+"heading" and "ai" are model written, "label" (card titles) may be,
+"ui" is ours, anything else must be slide text. While <html> has the class "checking", every hidden part is laid
 out in full, which lets the layout check measure all content at each width.
 """
 from __future__ import annotations
@@ -340,7 +340,7 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool, quiz: 
                 '<p class="hint" data-role="ui">Select a line to show the rest.</p></div>')
 
     if kind == "cards":
-        chips = "".join(f'<div class="chip"><b>{escape(item.title)}</b>{escape(item.text)}</div>'
+        chips = "".join(f'<div class="chip"><b data-role="label">{escape(item.title)}</b>{escape(item.text)}</div>'
                         for item in section.items)
         return f'{lead}<div class="grid">{chips}</div>'
 
@@ -351,7 +351,7 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool, quiz: 
             back = (f'<div class="face back"{AI_ROLE if ai else ""}>'
                     f'<span>{escape(item.text)}</span>{AI_TAG if ai else ""}</div>')
             cards.append('<button class="flip" type="button" aria-pressed="false"><div class="faces">'
-                         f'<div class="face front"><b>{escape(item.title)}</b>'
+                         f'<div class="face front"><b data-role="label">{escape(item.title)}</b>'
                          '<span class="hint" data-role="ui">select to flip</span></div>'
                          f'{back}</div></button>')
         return f'<div class="grid">{"".join(cards)}</div>'

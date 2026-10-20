@@ -64,8 +64,15 @@ async function api(path, options) {
 
 /* ------------------------------------------------------------ persistence */
 function save() {
+  // Only the settings the user changed are kept. A setting left at its default follows the
+  // default, so a default improved later (such as a prompt) reaches users with saved settings.
+  const knobs = state.config.knobs;
   const data = {
-    values: state.values, enabled: state.enabled, theme: state.theme,
+    values: Object.fromEntries(knobs.filter((k) => JSON.stringify(state.values[k.key]) !== JSON.stringify(knobDefault(k)))
+      .map((k) => [k.key, state.values[k.key]])),
+    enabled: Object.fromEntries(knobs.filter((k) => k.optional && state.enabled[k.key] !== knobDefaultEnabled(k))
+      .map((k) => [k.key, state.enabled[k.key]])),
+    theme: state.theme,
     provider: state.provider, model: state.model, deckId: state.deck ? state.deck.id : null,
     // The options each checkbox list had, so an option added later can come in with its default.
     options: Object.fromEntries(state.config.knobs.filter((k) => k.type === "multi")

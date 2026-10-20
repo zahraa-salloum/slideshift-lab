@@ -154,7 +154,7 @@ sliders are hidden, and each chart is printed with its table of numbers.
   still works. Space on a focused button presses that button, so after
   clicking a card use the arrow keys.
 - **Slide structure** chooses how closely the lesson follows the original.
-  With *AI may regroup and expand* the model groups content as it sees fit,
+  With *AI may regroup the slides into screens* the model groups content as it sees fit,
   so the number of screens can differ from the deck. With *Keep the original
   slides* there is one screen for each original slide, in the same order,
   each holding only its own content. The model still picks the component

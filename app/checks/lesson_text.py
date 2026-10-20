@@ -1,6 +1,6 @@
 """Text checks for a lesson page.
 
-A lesson reorganises the slides, so text is sorted into five kinds by the
+A lesson reorganises the slides, so text is sorted into six kinds by the
 data-role the renderer put on it. The role comes from the plan field the
 text was in, never from anything the model claims.
 
@@ -12,6 +12,9 @@ text was in, never from anything the model claims.
   ui            fixed interface words from the renderer. Ignored.
   figure        labels of a diagram rebuilt from a picture. Ignored here,
                 the diagrams check verifies them against the figure.
+  label         card and flip card titles. Slide words when they match the
+                slides. Otherwise the model wrote them: allowed up to
+                MAX_LABEL_WORDS words and listed for the lecturer.
 
 Words are compared without small joining words and without plural endings,
 because a regrouped sentence loses a "the" or turns "encompasses" into
@@ -127,6 +130,9 @@ def role_segments(html: str) -> list[tuple[str, str]]:
     return collector.segments
 
 
+MAX_LABEL_WORDS = 6      # a card title the model wrote must stay this short, so no content hides in it
+
+
 def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_words: list[str],
                       max_heading_words: int, title_texts: list[str] | None = None) -> list[dict]:
     """Return three check results: added text, lost text and AI written text.
@@ -158,9 +164,11 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
                           "detail": f'"{text[:160]}" has the number(s) {", ".join(changed[:5])}, '
                                     "which are not on the slides."})
             continue
+        page_words.update(content_words(text))
+        # A piece that is only numbers (a table cell such as "1" or "1705") is on the page, so it
+        # counts for lost text above. It has no words to check as added text.
         if not any(not word.isdigit() for word in words):
             continue
-        page_words.update(content_words(text))
         if " ".join(words) in allowed_ui:
             continue
         coverage = source.coverage(text)
@@ -171,6 +179,16 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
                                         f"labels, so they must stay under {max_heading_words}."})
             elif coverage < strictness:
                 written.append({"kind": "heading", "detail": f'Heading written by the model: "{text[:140]}"'})
+        elif role == "label":
+            if coverage >= strictness:
+                continue
+            if len(words) > MAX_LABEL_WORDS:
+                added.append({"kind": "added_text",
+                              "detail": f'The card title "{text[:140]}" is not from the slides and has '
+                                        f"{len(words)} words. A title the model writes must stay at "
+                                        f"{MAX_LABEL_WORDS} words or fewer."})
+            else:
+                written.append({"kind": "label", "detail": f'Card title written by the model: "{text[:140]}"'})
         elif coverage >= strictness:
             continue
         elif role == "ai":
@@ -212,6 +230,7 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
     score = closeness([text for text in source_texts if text not in titles], content)
 
     headings = sum(1 for item in written if item["kind"] == "heading")
+    labels = sum(1 for item in written if item["kind"] == "label")
     return [
         {
             "name": "added_text", "label": "No unapproved added text",
@@ -233,8 +252,9 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
             "name": "ai_text", "label": "AI written text",
             "status": "warn" if ai_blocks else "pass",
             "summary": (f"{ai_blocks} piece(s) of new AI text need lecturer approval. " if ai_blocks else "")
-                       + (f"{headings} heading(s) were written by the model." if headings
-                          else ("" if ai_blocks else "The model wrote no text of its own")),
+                       + (f"{headings} heading(s) were written by the model." if headings else "")
+                       + (f"{' ' if headings else ''}{labels} card title(s) were written by the model." if labels else "")
+                       + ("" if ai_blocks or headings or labels else "The model wrote no text of its own"),
             "findings": written[:40],
         },
     ]

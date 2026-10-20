@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (288, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (301, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -79,7 +79,8 @@ structure kept or free).
   Generated pages only load in a sandboxed iframe.
 - Keys live in `.env`. Never print, log or commit them.
 - Text on a generated page is tagged with `data-role` (`heading`, `ai`, `ui`,
-  or none for slide text). The text checks rely on it.
+  `label` for card titles, `figure` for rebuilt diagrams, or none for slide
+  text). The text checks rely on it.
 - Cloudflare streams values instead of text, so the client falls back to a
   plain request for it. Do not rebuild a reply from non text stream pieces.
 
@@ -88,7 +89,7 @@ structure kept or free).
 - No PPTX output yet, only HTML.
 - Pictures and charts are kept as cropped figures. Equations, diagrams drawn
   with shapes and the numbers inside charts are not, unless figure mode is
-  "rebuild", which redraws figures that are pictures. Two real runs so far
+  "rebuild", which redraws figures that are pictures. Three real runs so far
   (Gemini 3.5 Flash Lite). Pictures with no text inside can not be verified.
 - Only Llama 4 Scout on Cloudflare and Gemini 3.5 Flash Lite have been run for
   real. Scout plans plainly and often leaves out component names. Gemini Flash

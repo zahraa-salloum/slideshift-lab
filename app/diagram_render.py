@@ -22,12 +22,12 @@ import re
 from html import escape
 
 TARGET_FONT_PX = 14       # the smallest SVG text allowed on screen (the default smallest text setting)
-FONT = 17                 # SVG text size in drawing units
+FONT = 19                 # SVG text size in drawing units: 16 px on a capped chart, room for automatic fit
 CHAR = 0.56               # average character width, as a share of the font size
 WIDE = {"chart": (640, 300), "flow": 820, "plot": (640, 300)}
 NARROW = {"chart": (330, 280), "flow": 330, "plot": (330, 280)}
 # In slides style a chart or plot is capped in height like a picture, but never under this,
-# which keeps a 300 unit tall drawing's text at 14 px or more. Flows keep their own height,
+# which keeps a 300 unit tall drawing's text near 16 px, so automatic fit can still shrink it. Flows keep their own height,
 # since a tall flow squeezed into the cap would have text too small to read.
 SLIDES_MIN_HEIGHT_PX = 250
 SERIES_CLASSES = 4        # dg-c0 to dg-c3, see CSS
@@ -35,8 +35,8 @@ SERIES_CLASSES = 4        # dg-c0 to dg-c3, see CSS
 CSS = """
 .diagram{position:relative;container-type:inline-size;width:100%;min-width:0;margin:16px 0 0}
 .diagram .dg-title{font-weight:600;margin-bottom:6px}
-.diagram .dg-axis-y{font-size:15px;margin-bottom:2px}
-.diagram .dg-axis-x{font-size:15px;text-align:center;margin-top:2px}
+.diagram .dg-axis-y{font-size:16px;margin-bottom:2px}
+.diagram .dg-axis-x{font-size:16px;text-align:center;margin-top:2px}
 .diagram svg{display:block;width:100%;height:auto;margin:0 auto;overflow:visible;fill:var(--text)}
 .diagram .dg-narrow{display:none}
 .slides .diagram:not([data-kind="flow"]) svg{max-height:max(FLOOR_PX,calc(56vh - 150px))}
@@ -47,35 +47,35 @@ CSS = """
 .dg-bar{fill:var(--dg)}
 .dg-grid{stroke:var(--text);stroke-opacity:.14;stroke-width:1}
 .dg-base{stroke:var(--text);stroke-opacity:.55;stroke-width:1.5}
-.dg-tick{fill:var(--text);font-size:17px}
+.dg-tick{fill:var(--text);font-size:19px}
 .dg-box{fill:var(--background);stroke:var(--primary);stroke-width:2}
-.dg-node{fill:var(--text);font-size:17px}
+.dg-node{fill:var(--text);font-size:19px}
 .dg-edge{fill:none;stroke:var(--text);stroke-opacity:.7;stroke-width:2}
 .dg-back{stroke-dasharray:6 5}
 .dg-arrow{fill:var(--text);fill-opacity:.7}
-.dg-elabel{fill:var(--text);font-size:17px}
+.dg-elabel{fill:var(--text);font-size:19px}
 .dg-lbg{fill:var(--background)}
 .dg-off{display:none}
 .dg-keys{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
 .dg-key{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--primary);border-radius:99px;
-  background:var(--background);color:var(--text);padding:3px 12px;font-size:15px}
+  background:var(--background);color:var(--text);padding:3px 12px;font-size:16px}
 .dg-key .sw{width:14px;height:14px;border-radius:4px;background:var(--dg)}
 .dg-key[aria-pressed="false"]{opacity:.45}
 .dg-tip{position:absolute;pointer-events:none;background:var(--text);color:var(--background);
-  padding:3px 9px;border-radius:6px;font-size:15px;white-space:nowrap;display:none}
+  padding:3px 9px;border-radius:6px;font-size:16px;white-space:nowrap;display:none}
 .dg-tip.on{display:block}
 .dg-eq{font-size:1.25em;padding:8px 0;max-width:100%}
 .dg-eq math{display:block}
 .dg-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;margin-top:8px}
-.dg-param{display:flex;flex-direction:column;font-size:15px}
+.dg-param{display:flex;flex-direction:column;font-size:16px}
 .dg-param input{accent-color:var(--primary);width:100%}
 .dg-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .dg-btn{border:1px solid var(--primary);border-radius:99px;background:var(--background);color:var(--primary);
-  padding:4px 14px;font-size:15px;font-weight:600}
+  padding:4px 14px;font-size:16px;font-weight:600}
 .dg-orig,.dg-data{display:none;margin-top:10px}
 .dg-orig.on{display:block}.dg-data.on{display:table}
 .dg-orig img{display:block;max-width:100%;height:auto;margin:0 auto}
-.dg-data{border-collapse:collapse;font-size:15px}
+.dg-data{border-collapse:collapse;font-size:16px}
 .dg-data th,.dg-data td{border:1px solid var(--primary);padding:3px 10px;text-align:left}
 @media print{
   .diagram{break-inside:avoid}
