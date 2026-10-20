@@ -118,6 +118,9 @@ def generate(context: dict, knobs: dict, system: str, user_text: str) -> str:
     if context.get("repair"):
         sloppy *= 0.2                                     # a repair is usually better, not always
     seed = knobs.get("seed")
+    if context.get("mode") == "diagram":
+        from .diagrams import mock_reply   # imported here, as for lesson mode
+        return mock_reply(context, knobs, sloppy)
     if context.get("mode") == "lesson":
         from .lesson import mock_plan   # imported here because lesson.py is not needed by the other modes
         salt = seed if seed is not None else time.time_ns()

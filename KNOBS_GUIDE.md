@@ -236,6 +236,26 @@ What to expect:
 * Headings and tab names are always written by the model. They are allowed
   when they stay under 12 words.
 
+## Figures
+
+Template and lesson modes only. Raw HTML mode can not place figures.
+
+| Setting | Values | What to expect |
+|---|---|---|
+| Figures on the page | keep, rebuild | **Keep** shows each figure as the picture from the slide, as before, with no extra calls. **Rebuild** sends each figure on its own to the model, which says what it shows. Charts, equations, flows and function plots are drawn again by code, interactive and in the theme colors. One extra call per figure, cached so a rerun is free. The model must accept images |
+| Diagram types to rebuild | line chart, bar chart, equations, flow, function plot | The model may only choose the ticked kinds. Untick all but one to test a single kind |
+| Diagrams that can not be verified | show, fallback | A figure that is a pure picture has no text inside to check the labels against. **Show** draws it anyway and the diagrams check warns. **Fallback** keeps the picture. On ch01, 19 of 21 figures are such pictures |
+| Show original button | on, off | A button under each diagram shows the original picture. Off makes the page smaller |
+
+What to expect:
+
+* A figure that fails any check keeps its picture. The run summary has a
+  figures table with the reason for each one, and the runs CSV counts them.
+* The diagrams check on a page never fails it. It warns for unverified
+  diagrams and fallbacks, so a person compares them with the original.
+* "Verified" means every label and number is printed in the figure. It does
+  not prove each value is on the right label. Compare by hand with Show original.
+
 ## Checks and repair
 
 | Knob | Default | Range | What it does |
@@ -314,6 +334,9 @@ shade off, so type the real brand color when you know it.
    Then untick a few components and see how the plan changes.
 8. **Prompt injection.** Use `samples/sample_deck.pdf`. Slide 5 contains a
    hidden instruction. The added text check should stay green.
+9. **Figures: keep or rebuild.** ch01 with a vision model, figure mode keep,
+   then rebuild. Compare the figures table (rebuilt, unverified, put back and
+   why), the extra cost, and each diagram against its original.
 
 ## When something looks wrong
 

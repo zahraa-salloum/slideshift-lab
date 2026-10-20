@@ -99,7 +99,9 @@ MEASURE_JS = r"""
       range.selectNodeContents(el);
       rect = range.getBoundingClientRect();
       if (rect.width < 1 || rect.height < 1) rect = box;
-      const size = parseFloat(style.fontSize);
+      // SVG text shrinks with its drawing, so its size on screen is the font size times the drawing's scale.
+      const ctm = svgChild && el.getScreenCTM ? el.getScreenCTM() : null;
+      const size = parseFloat(style.fontSize) * (ctm ? Math.hypot(ctm.a, ctm.b) : 1);
       if (size && size < MIN_FONT && style.visibility !== 'hidden') {
         out.small.push(describe(el) + ' at ' + size.toFixed(1) + 'px');
       }
@@ -221,6 +223,44 @@ class LayoutChecker:
         data = self._page.evaluate(MEASURE_JS, [width, height, min_font_px])
         data["probe"] = probed
         return data, shot, list(dict.fromkeys(self.blocked))
+
+
+    def pdf(self, html: str, slide: bool) -> tuple[bytes, dict]:
+        """The page printed to PDF as the browser prints it, and what was on it.
+
+        A template slide prints on one 1280 by 720 page. A lesson prints on A4 pages, using its
+        print styles: every screen and hidden part shown, buttons and sliders hidden, and each
+        chart with its table of numbers. Returns (pdf bytes, {"figures": ids shown, "hidden": ids
+        placed but not shown in print}). Raises RuntimeError when no browser is available.
+        """
+        if not self.available:
+            raise RuntimeError(self.reason or "No browser is available to print the page")
+        self._page.set_viewport_size({"width": config.SLIDE_WIDTH, "height": config.SLIDE_HEIGHT})
+        self._page.set_content(html, wait_until="load", timeout=15000)
+        self._page.emulate_media(media="print")
+        try:
+            seen = self._page.evaluate(PRINT_PROBE)
+            if slide:
+                data = self._page.pdf(width=f"{config.SLIDE_WIDTH}px", height=f"{config.SLIDE_HEIGHT}px",
+                                      print_background=True, page_ranges="1")
+            else:
+                data = self._page.pdf(format="A4", print_background=True,
+                                      margin={"top": "12mm", "bottom": "12mm", "left": "12mm", "right": "12mm"})
+        finally:
+            self._page.emulate_media(media="screen")
+        return data, seen
+
+
+PRINT_PROBE = r"""
+() => {
+  const shown = [], hidden = [];
+  for (const el of document.querySelectorAll('[data-figure]')) {
+    const box = el.getBoundingClientRect();
+    (box.width > 1 && box.height > 1 ? shown : hidden).push(el.getAttribute('data-figure'));
+  }
+  return {figures: shown, hidden: hidden};
+}
+"""
 
 
 def check_layout(data: dict | None, blocked: list[str], reason: str = "") -> dict:

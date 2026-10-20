@@ -1,0 +1,842 @@
+"""Diagram renderer: draws a figure again from the diagram spec the model read from it.
+
+The model only said what the figure shows (diagrams.py). Everything visual is decided
+here: positions come from fixed layout rules, and colors only from the theme variables,
+so a rebuilt chart can not bring in a wrong red or overlapping boxes.
+
+Each chart and flow is drawn twice, a wide version and a narrow one, and the page shows
+the one that fits its width. SVG text shrinks with its picture, so one drawing can not
+be readable on a phone and on a desktop at the same time. The width at which the wide
+version is swapped out is worked out per figure, so its text never falls under
+TARGET_FONT_PX on screen. The layout check measures the real size of SVG text.
+
+Every label is inside data-role="figure". The text checks skip that role, because the
+labels come from the picture, not from the slide text. The diagrams check verifies them
+against the text inside the figure instead (diagrams.check_labels).
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from html import escape
+
+TARGET_FONT_PX = 14       # the smallest SVG text allowed on screen (the default smallest text setting)
+FONT = 17                 # SVG text size in drawing units
+CHAR = 0.56               # average character width, as a share of the font size
+WIDE = {"chart": (640, 300), "flow": 820, "plot": (640, 300)}
+NARROW = {"chart": (330, 280), "flow": 330, "plot": (330, 280)}
+# In slides style a chart or plot is capped in height like a picture, but never under this,
+# which keeps a 300 unit tall drawing's text at 14 px or more. Flows keep their own height,
+# since a tall flow squeezed into the cap would have text too small to read.
+SLIDES_MIN_HEIGHT_PX = 250
+SERIES_CLASSES = 4        # dg-c0 to dg-c3, see CSS
+
+CSS = """
+.diagram{position:relative;container-type:inline-size;width:100%;min-width:0;margin:16px 0 0}
+.diagram .dg-title{font-weight:600;margin-bottom:6px}
+.diagram .dg-axis-y{font-size:15px;margin-bottom:2px}
+.diagram .dg-axis-x{font-size:15px;text-align:center;margin-top:2px}
+.diagram svg{display:block;width:100%;height:auto;margin:0 auto;overflow:visible;fill:var(--text)}
+.diagram .dg-narrow{display:none}
+.slides .diagram:not([data-kind="flow"]) svg{max-height:max(FLOOR_PX,calc(56vh - 150px))}
+.dg-c0{--dg:var(--primary)}.dg-c1{--dg:var(--accent)}.dg-c2{--dg:var(--text)}.dg-c3{--dg:var(--primary)}
+.dg-line{fill:none;stroke:var(--dg);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+.dg-c3 .dg-line,.dg-line.dg-c3{stroke-dasharray:8 6}
+.dg-dot{fill:var(--dg);stroke:var(--background);stroke-width:2}
+.dg-bar{fill:var(--dg)}
+.dg-grid{stroke:var(--text);stroke-opacity:.14;stroke-width:1}
+.dg-base{stroke:var(--text);stroke-opacity:.55;stroke-width:1.5}
+.dg-tick{fill:var(--text);font-size:17px}
+.dg-box{fill:var(--background);stroke:var(--primary);stroke-width:2}
+.dg-node{fill:var(--text);font-size:17px}
+.dg-edge{fill:none;stroke:var(--text);stroke-opacity:.7;stroke-width:2}
+.dg-back{stroke-dasharray:6 5}
+.dg-arrow{fill:var(--text);fill-opacity:.7}
+.dg-elabel{fill:var(--text);font-size:17px}
+.dg-lbg{fill:var(--background)}
+.dg-off{display:none}
+.dg-keys{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.dg-key{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--primary);border-radius:99px;
+  background:var(--background);color:var(--text);padding:3px 12px;font-size:15px}
+.dg-key .sw{width:14px;height:14px;border-radius:4px;background:var(--dg)}
+.dg-key[aria-pressed="false"]{opacity:.45}
+.dg-tip{position:absolute;pointer-events:none;background:var(--text);color:var(--background);
+  padding:3px 9px;border-radius:6px;font-size:15px;white-space:nowrap;display:none}
+.dg-tip.on{display:block}
+.dg-eq{font-size:1.25em;padding:8px 0;max-width:100%}
+.dg-eq math{display:block}
+.dg-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;margin-top:8px}
+.dg-param{display:flex;flex-direction:column;font-size:15px}
+.dg-param input{accent-color:var(--primary);width:100%}
+.dg-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.dg-btn{border:1px solid var(--primary);border-radius:99px;background:var(--background);color:var(--primary);
+  padding:4px 14px;font-size:15px;font-weight:600}
+.dg-orig,.dg-data{display:none;margin-top:10px}
+.dg-orig.on{display:block}.dg-data.on{display:table}
+.dg-orig img{display:block;max-width:100%;height:auto;margin:0 auto}
+.dg-data{border-collapse:collapse;font-size:15px}
+.dg-data th,.dg-data td{border:1px solid var(--primary);padding:3px 10px;text-align:left}
+@media print{
+  .diagram{break-inside:avoid}
+  .dg-keys,.dg-tools,.dg-tip,.dg-params input{display:none}
+  .dg-data{display:table}
+}
+"""
+
+CSS = CSS.replace("FLOOR_PX", f"{SLIDES_MIN_HEIGHT_PX}px")
+
+SCRIPT = """
+(function(){
+function evalRpn(rpn,x,p){var s=[];for(var i=0;i<rpn.length;i++){var t=rpn[i],k=t[0],v=t[1],b,a;
+  if(k==='n'){s.push(v);}else if(k==='v'){s.push(v==='x'?x:p[v]);}
+  else if(k==='u'){s.push(-s.pop());}
+  else if(k==='f'){a=s.pop();s.push(v==='sin'?Math.sin(a):v==='cos'?Math.cos(a):v==='tan'?Math.tan(a):
+    v==='exp'?Math.exp(a):v==='ln'||v==='log'?Math.log(a):v==='sqrt'?Math.sqrt(a):Math.abs(a));}
+  else{b=s.pop();a=s.pop();s.push(v==='+'?a+b:v==='-'?a-b:v==='*'?a*b:v==='/'?a/b:Math.pow(a,b));}}
+  return s[0];}
+function plotPath(c,p){var x0=c.x[0],x1=c.x[1],y0=c.y[0],y1=c.y[1],b=c.box,d='',pen=false,n=c.samples;
+  for(var i=0;i<=n;i++){var x=x0+(x1-x0)*i/n,y=evalRpn(c.rpn,x,p);
+    if(!isFinite(y)||y<y0-(y1-y0)||y>y1+(y1-y0)){pen=false;continue;}
+    var px=b[0]+(x-x0)/(x1-x0)*b[2],py=b[1]+b[3]-(y-y0)/(y1-y0)*b[3];
+    d+=(pen?'L':'M')+px.toFixed(1)+' '+py.toFixed(1);pen=true;}
+  return d;}
+document.querySelectorAll('.diagram').forEach(function(f){
+  var tip=f.querySelector('.dg-tip');
+  f.addEventListener('pointerover',function(e){var t=e.target.closest&&e.target.closest('[data-tip]');
+    if(!t||!tip){return;}tip.textContent=t.getAttribute('data-tip');tip.classList.add('on');
+    var r=f.getBoundingClientRect(),q=t.getBoundingClientRect();
+    tip.style.left=Math.max(0,Math.min(r.width-tip.offsetWidth,q.left-r.left+q.width/2-tip.offsetWidth/2))+'px';
+    tip.style.top=Math.max(0,q.top-r.top-tip.offsetHeight-6)+'px';});
+  f.addEventListener('pointerout',function(e){if(tip&&e.target.closest&&e.target.closest('[data-tip]')){tip.classList.remove('on');}});
+  f.querySelectorAll('.dg-key').forEach(function(k){k.onclick=function(){
+    var on=k.getAttribute('aria-pressed')!=='false';k.setAttribute('aria-pressed',on?'false':'true');
+    f.querySelectorAll('[data-series="'+k.dataset.series+'"]').forEach(function(s){s.classList.toggle('dg-off',on);});};});
+  f.querySelectorAll('.dg-btn').forEach(function(b){b.onclick=function(){
+    var t=f.querySelector('.'+b.dataset.show);if(t){var on=t.classList.toggle('on');b.setAttribute('aria-expanded',on);}};});
+  var inputs=f.querySelectorAll('.dg-params input');
+  if(inputs.length){var update=function(){var p={};inputs.forEach(function(i){p[i.dataset.param]=+i.value;
+      var o=i.parentNode.querySelector('output');if(o){o.textContent=i.value;}});
+    f.querySelectorAll('[data-plot]').forEach(function(path){path.setAttribute('d',plotPath(JSON.parse(path.getAttribute('data-plot')),p));});};
+    inputs.forEach(function(i){i.oninput=update;});}
+});
+})();
+"""
+
+
+class DiagramError(ValueError):
+    """The spec can not be drawn as it is. The figure falls back to its picture."""
+
+
+# ---------------------------------------------------------------- helpers
+def _num(value: float) -> str:
+    """A number as short as it can be written: 2, 2.5, 0.125, 1200000 as 1.2M."""
+    if value == 0:
+        return "0"
+    size = abs(value)
+    if size >= 1e4:
+        # Round amounts are shortened (20K, 1.5M), any other amount is written out (123,456).
+        for divisor, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+            short = float(f"{value / divisor:.3g}")
+            if size >= divisor and abs(short * divisor - value) < 1e-6 * size:
+                return f"{short:g}{suffix}"
+        return f"{value:,.0f}" if value == int(value) else f"{value:,.2f}"
+    return f"{value:.4g}" if size >= 1e-3 else f"{value:.2e}"
+
+
+def _with_unit(value: float, unit: str) -> str:
+    """84%, but 0.86 trillion U.S. dollars: a unit that is a word gets a space."""
+    return _num(value) + (" " if unit[:1].isalnum() else "") + unit if unit else _num(value)
+
+
+def tick_texts(ticks: list[float]) -> list[str]:
+    """Tick labels in one style per axis: when any is shortened (20K), all thousands are (5K, not 5000)."""
+    texts = [_num(t) for t in ticks]
+    if any(text.endswith("K") for text in texts) and all(t % 1000 == 0 for t in ticks):
+        texts = [_num(t) if abs(t) >= 1e4 or t == 0 else f"{t / 1000:g}K" for t in ticks]
+    return texts
+
+
+def nice_ticks(low: float, high: float, count: int = 5) -> list[float]:
+    """Round tick values covering low to high."""
+    if high <= low:
+        high = low + 1
+    raw = (high - low) / max(1, count)
+    power = 10 ** math.floor(math.log10(raw))
+    step = next(s * power for s in (1, 2, 2.5, 5, 10) if s * power >= raw)
+    start = math.floor(low / step) * step
+    ticks = []
+    value = start
+    while (value < high + step * 0.999 or len(ticks) < 2) and len(ticks) < 20:
+        ticks.append(round(value, 10))
+        value += step
+    return ticks         # the last tick is always at or above high, so no data point is drawn off the axis
+
+
+def text_width(text: str, size: float = FONT) -> float:
+    return len(text) * size * CHAR
+
+
+def wrap(text: str, chars: int) -> list[str]:
+    """Words into lines of at most `chars` characters. A longer single word keeps its own line."""
+    lines: list[str] = []
+    for word in text.split():
+        if lines and len(lines[-1]) + 1 + len(word) <= chars:
+            lines[-1] += " " + word
+        else:
+            lines.append(word)
+    return lines or [""]
+
+
+def _svg(width: float, height: float, inner: str, variant: str, label: str) -> str:
+    return (f'<svg class="dg-{variant}" viewBox="0 0 {width:.0f} {height:.0f}" style="max-width:{width:.0f}px" '
+            f'role="img" aria-label="{escape(label)}" xmlns="http://www.w3.org/2000/svg">{inner}</svg>')
+
+
+def _swap_rule(figure_id: str, wide_width: float) -> str:
+    """Show the narrow drawing where the wide one would make its text too small."""
+    need = math.ceil(wide_width * TARGET_FONT_PX / FONT)
+    selector = f'[data-figure="{escape(figure_id)}"]'
+    return (f"<style>@container (max-width:{need - 1}px){{{selector} .dg-wide{{display:none}}"
+            f"{selector} .dg-narrow{{display:block}}}}</style>")
+
+
+# ---------------------------------------------------------------- charts
+def _category_labels(categories: list[str], left: float, slot: float, right_edge: float, baseline: float) -> list[str]:
+    """Labels under the slots: every n-th one, with n as small as it can be while no two touch.
+    Each is centred under its slot, but never out over the axis numbers or past the right edge."""
+    for every in range(1, len(categories) + 1):
+        spots = []
+        for index in range(0, len(categories), every):
+            half = text_width(categories[index]) / 2
+            cx = min(max(left + slot * (index + 0.5), left + half), right_edge - half)
+            spots.append((cx - half, cx + half, cx, categories[index]))
+        if all(a[1] + 8 <= b[0] for a, b in zip(spots, spots[1:])):
+            break
+    return [f'<text class="dg-tick" x="{cx:.1f}" y="{baseline:.1f}" text-anchor="middle">{escape(text)}</text>'
+            for _, _, cx, text in spots]
+
+
+def _chart_svg(spec, width: int, height: int, variant: str) -> str:
+    stacked = spec.kind == "bar_chart" and spec.stacked
+    values = [v for series in spec.series for v in series.values if v is not None]
+    if stacked:          # the axis must reach the top of the tallest stack
+        values = [sum(s.values[i] or 0 for s in spec.series) for i in range(len(spec.categories))]
+    low, high = min(values + [0.0]), max(values + [0.0])
+    ticks = nice_ticks(low, high, 5 if variant == "wide" else 4)
+    low, high = ticks[0], ticks[-1]
+    labels = tick_texts(ticks)
+    label_width = max(text_width(text) for text in labels) + 12
+    left, top, right, bottom = label_width + 4, 12, 12, FONT * 2.2
+    plot_w, plot_h = width - left - right, height - top - bottom
+    y = lambda v: top + plot_h - (v - low) / (high - low) * plot_h       # noqa: E731
+    parts: list[str] = []
+    for tick, text in zip(ticks, labels):
+        parts.append(f'<line class="dg-grid" x1="{left:.1f}" x2="{left + plot_w:.1f}" y1="{y(tick):.1f}" y2="{y(tick):.1f}"/>'
+                     f'<text class="dg-tick" x="{left - 8:.1f}" y="{y(tick) + FONT * 0.35:.1f}" text-anchor="end">{text}</text>')
+    count = len(spec.categories)
+    slot = plot_w / count
+    parts += _category_labels(spec.categories, left, slot, width - right, top + plot_h + FONT * 1.35)
+    if spec.kind == "bar_chart":
+        group = slot * 0.78
+        bar = group if stacked else group / len(spec.series)
+        base = [0.0] * len(spec.categories)          # where the next segment of each stack starts
+        for s_index, series in enumerate(spec.series):
+            bars = []
+            for index, value in enumerate(series.values):
+                if value is None:
+                    continue
+                x = left + slot * index + (slot - group) / 2 + (0 if stacked else bar * s_index)
+                start = base[index] if stacked else 0.0
+                if stacked:
+                    base[index] += value
+                y0, y1 = sorted((y(start), y(start + value)))
+                tip = f"{series.name + ': ' if series.name else ''}{spec.categories[index]}: {_with_unit(value, spec.unit)}"
+                bars.append(f'<rect class="dg-bar" x="{x + 1:.1f}" y="{y0:.1f}" width="{max(1.0, bar - 2):.1f}" '
+                            f'height="{max(1.0, y1 - y0):.1f}" data-tip="{escape(tip)}"/>')
+            parts.append(f'<g class="dg-c{s_index % SERIES_CLASSES}" data-series="{s_index}">{"".join(bars)}</g>')
+    else:
+        for s_index, series in enumerate(spec.series):
+            segments: list[list[tuple[float, float]]] = [[]]
+            dots = []
+            for index, value in enumerate(series.values):
+                if value is None:
+                    segments.append([])
+                    continue
+                point = (left + slot * (index + 0.5), y(value))
+                segments[-1].append(point)
+                tip = f"{series.name + ': ' if series.name else ''}{spec.categories[index]}: {_with_unit(value, spec.unit)}"
+                dots.append(f'<circle class="dg-dot" cx="{point[0]:.1f}" cy="{point[1]:.1f}" r="5" data-tip="{escape(tip)}"/>')
+            lines = "".join('<polyline class="dg-line" points="' + " ".join(f"{px:.1f},{py:.1f}" for px, py in seg) + '"/>'
+                            for seg in segments if len(seg) > 1)
+            parts.append(f'<g class="dg-c{s_index % SERIES_CLASSES}" data-series="{s_index}">{lines}{"".join(dots)}</g>')
+    parts.append(f'<line class="dg-base" x1="{left:.1f}" x2="{left + plot_w:.1f}" y1="{y(0 if low <= 0 <= high else low):.1f}" '
+                 f'y2="{y(0 if low <= 0 <= high else low):.1f}"/>')
+    return _svg(width, height, "".join(parts), variant, spec.title or spec.y_label or "Chart")
+
+
+def _chart(spec, figure_id: str) -> str:
+    keys = ""
+    if len(spec.series) > 1:
+        keys = '<div class="dg-keys">' + "".join(
+            f'<button type="button" class="dg-key dg-c{i % SERIES_CLASSES}" data-series="{i}" aria-pressed="true">'
+            f'<span class="sw"></span>{escape(series.name or f"Series {i + 1}")}</button>'
+            for i, series in enumerate(spec.series)) + "</div>"
+    head = (f'<div class="dg-title">{escape(spec.title)}</div>' if spec.title else "") + keys
+    if spec.y_label:
+        # The unit goes after the axis name, unless the name already says it.
+        unit = f" ({spec.unit})" if spec.unit and spec.unit.lower() not in spec.y_label.lower() else ""
+        head += f'<div class="dg-axis-y">{escape(spec.y_label + unit)}</div>'
+    foot = f'<div class="dg-axis-x">{escape(spec.x_label)}</div>' if spec.x_label else ""
+    wide = _chart_svg(spec, *WIDE["chart"], "wide")
+    narrow = _chart_svg(spec, *NARROW["chart"], "narrow")
+    header = "<tr><th>" + escape(spec.x_label or "") + "</th>" + "".join(
+        f"<th>{escape(s.name or spec.y_label or '')}</th>" for s in spec.series) + "</tr>"
+    rows = "".join("<tr><td>" + escape(category) + "</td>" + "".join(
+        f"<td>{'' if s.values[i] is None else _num(s.values[i])}</td>" for s in spec.series) + "</tr>"
+        for i, category in enumerate(spec.categories))
+    table = f'<table class="dg-data"><thead>{header}</thead><tbody>{rows}</tbody></table>'
+    return (_swap_rule(figure_id, WIDE["chart"][0]) + head + wide + narrow + foot
+            + '<div class="dg-tip" aria-hidden="true"></div>', table)
+
+
+# ---------------------------------------------------------------- equations
+MATHML_TAGS = {"math", "mrow", "mi", "mn", "mo", "mfrac", "msup", "msub", "msubsup", "msqrt", "mroot",
+               "mover", "munder", "munderover", "mtext", "mspace", "mtable", "mtr", "mtd", "mfenced",
+               "mstyle", "mpadded", "mphantom", "menclose", "semantics", "annotation"}
+MATHML_ATTRIBUTES = {"xmlns", "display", "mathvariant", "stretchy", "fence", "separator", "lspace", "rspace",
+                     "columnalign", "rowspacing", "columnspacing", "accent", "accentunder", "linethickness",
+                     "minsize", "maxsize", "movablelimits", "symmetric", "form", "width", "height", "depth",
+                     "open", "close", "separators", "notation", "displaystyle", "scriptlevel", "columnlines",
+                     "rowlines", "frame", "equalrows", "equalcolumns", "align", "encoding", "largeop"}
+# LaTeX that brings its own colors, links or styling. The theme decides colors, so these are refused.
+FORBIDDEN_LATEX = re.compile(r"\\(color|textcolor|colorbox|fcolorbox|pagecolor|href|url|style|class|html|"
+                             r"includegraphics|cssId|require|def|newcommand|input|include)\b")
+_TAG = re.compile(r"<\s*/?\s*([a-zA-Z][\w:-]*)([^>]*)>")
+_ATTRIBUTE = re.compile(r'([a-zA-Z][\w:-]*)\s*=\s*"([^"]*)"')
+
+
+def latex_to_mathml(latex: str) -> str:
+    """MathML for one equation, or DiagramError. Only plain MathML with no colors or links is kept."""
+    if FORBIDDEN_LATEX.search(latex) or any(c in latex for c in "<>&\"'"):
+        raise DiagramError("the equation uses commands that are not allowed (colors, links or markup)")
+    depth = 0
+    for brace in re.findall(r"(?<!\\)[{}]", latex):     # the converter quietly accepts a missing brace
+        depth += 1 if brace == "{" else -1
+        if depth < 0:
+            break
+    if depth != 0:
+        raise DiagramError("the LaTeX has unbalanced braces")
+    try:
+        from latex2mathml.converter import convert
+        markup = convert(latex, display="block")
+    except Exception as error:  # noqa: BLE001 - any parse error means the LaTeX can not be drawn
+        raise DiagramError(f"the LaTeX could not be read ({type(error).__name__})") from error
+    for tag, attributes in _TAG.findall(markup):
+        if tag.lower() not in MATHML_TAGS:
+            raise DiagramError(f"the equation produced the tag <{tag}>, which is not allowed")
+        for name, value in _ATTRIBUTE.findall(attributes):
+            if name.lower() not in MATHML_ATTRIBUTES or "javascript" in value.lower() or "(" in value:
+                raise DiagramError(f"the equation produced the attribute {name}, which is not allowed")
+    return markup
+
+
+def _equation(spec, figure_id: str) -> tuple[str, str]:
+    title = f'<div class="dg-title">{escape(spec.title)}</div>' if spec.title else ""
+    return title + "".join(f'<div class="dg-eq">{latex_to_mathml(latex)}</div>' for latex in spec.equations), ""
+
+
+# ---------------------------------------------------------------- flows
+def _ranks(spec) -> tuple[dict[str, int], set[tuple[str, str]]]:
+    """Rank of each node by longest path, and the back edges that close a loop (drawn as dashed curves)."""
+    ids = [node.id for node in spec.nodes]
+    out: dict[str, list[str]] = {node_id: [] for node_id in ids}
+    for edge in spec.edges:
+        out[edge.source].append(edge.target)
+    back: set[tuple[str, str]] = set()
+    state: dict[str, int] = {}
+
+    def visit(node_id: str) -> None:
+        state[node_id] = 1
+        for target in out[node_id]:
+            if state.get(target) == 1 or target == node_id:
+                back.add((node_id, target))
+            elif target not in state:
+                visit(target)
+        state[node_id] = 2
+
+    for node_id in ids:
+        if node_id not in state:
+            visit(node_id)
+    rank = {node_id: 0 for node_id in ids}
+    for _ in ids:                                   # longest path over the forward edges
+        for edge in spec.edges:
+            if (edge.source, edge.target) not in back and rank[edge.target] < rank[edge.source] + 1:
+                rank[edge.target] = rank[edge.source] + 1
+    return rank, back
+
+
+def flow_layout(spec, max_width: float, down: bool) -> dict:
+    """Boxes, arrow routes and label spots for a flow. Positions come only from these rules.
+
+    Each rank (longest path from a start) is a row when the flow runs down, or a column when it
+    runs right. A row too wide for `max_width` wraps onto more rows. Arrows only travel through
+    the empty space between rows and through the gaps between boxes in a row, and a loop back
+    goes round the outside, so no arrow can cross a box. flow_problems() checks that anyway.
+
+    Returns {"width", "height", "boxes": {id: (x, y, w, h, lines)},
+    "edges": [(points, label, back, source, target)], "labels": [(x, y, w, h) or None]}.
+    """
+    chars = 16 if max_width < 500 else 20
+    line_h = FONT * 1.25
+    gap_across, gap_along, margin = 26.0, 56.0, 16.0
+    label_size = {id(edge): (text_width(edge.label) + 10, FONT * 1.35) for edge in spec.edges if edge.label}
+    if not down and label_size:
+        # Across a column gap a label lies flat, so the gap is made wide enough for the longest one.
+        gap_along = max(gap_along, max(w for w, _ in label_size.values()) + 16)
+    # Work in (across, along) units: along is the direction of the flow.
+    size: dict[str, tuple[float, float, list[str]]] = {}
+    for node in spec.nodes:
+        lines = wrap(node.label, chars)
+        w = min(max(84.0, max(text_width(line) for line in lines) + 26), max_width - 2 * margin)
+        h = len(lines) * line_h + 18
+        size[node.id] = (w, h, lines) if down else (h, w, lines)
+    rank, back = _ranks(spec)
+    chain: dict[int, list[str]] = {}
+    for node in spec.nodes:
+        chain.setdefault(rank[node.id], []).append(node.id)
+    # Two sweeps of the barycenter rule, to cut crossings.
+    order = {node.id: i for i, node in enumerate(spec.nodes)}
+    parents: dict[str, list[str]] = {node.id: [] for node in spec.nodes}
+    for edge in spec.edges:
+        if (edge.source, edge.target) not in back:
+            parents[edge.target].append(edge.source)
+    for _ in range(2):
+        for r in sorted(chain):
+            chain[r].sort(key=lambda item: sum(order[p] for p in parents[item]) / len(parents[item])
+                          if parents[item] else order[item])
+            for i, item in enumerate(chain[r]):
+                order[item] = r * 1000 + i
+    limit = max_width - 2 * margin if down else 1e9
+    rows: list[list[str]] = []
+    for r in sorted(chain):
+        current: list[str] = []
+        used = 0.0
+        for item in chain[r]:
+            if current and used + gap_across + size[item][0] > limit:
+                rows.append(current)
+                current, used = [], 0.0
+            used += (gap_across if current else 0) + size[item][0]
+            current.append(item)
+        rows.append(current)
+    widths = [sum(size[i][0] for i in row) + gap_across * (len(row) - 1) for row in rows]
+    total_a = max(widths) + 2 * margin
+    place: dict[str, tuple[float, float, float, float]] = {}       # (across, along, extent across, extent along)
+    bands: list[tuple[float, float, list[tuple[float, float]]]] = []   # (start, end, box spans across)
+    along = margin
+    for row, row_w in zip(rows, widths):
+        a = (total_a - row_w) / 2
+        depth = max(size[i][1] for i in row)
+        spans = []
+        for item in row:
+            w, h, _ = size[item]
+            place[item] = (a, along, w, h)      # aligned to the start of its band
+            spans.append((a, a + w))
+            a += w + gap_across
+        bands.append((along, along + depth, spans))
+        along += depth + gap_along
+    total_l = along - gap_along + margin
+    band_of = {item: index for index, row in enumerate(rows) for item in row}
+
+    def gap_near(spans: list[tuple[float, float]], target: float) -> float:
+        """The middle of the free corridor in a band nearest to `target`."""
+        free = [spans[0][0] - gap_across / 2] + [(a[1] + b[0]) / 2 for a, b in zip(spans, spans[1:])]             + [spans[-1][1] + gap_across / 2]
+        return min(free, key=lambda value: abs(value - target))
+
+    corridor = total_a - margin / 2          # loops back run down the far side, outside every box
+    loop_label = max((label_size[id(edge)][0 if down else 1] for edge in spec.edges
+                      if id(edge) in label_size and ((edge.source, edge.target) in back
+                                                     or band_of[edge.target] <= band_of[edge.source])), default=0)
+    if loop_label:
+        total_a = corridor + 6 + loop_label + margin / 2       # room for loop labels beside the corridor
+    routes: list[tuple[list[tuple[float, float]], str, bool, str, str]] = []
+    for edge in spec.edges:
+        sa, sl, sw, sh = place[edge.source]
+        ta, tl, tw, th = place[edge.target]
+        s_band, t_band = band_of[edge.source], band_of[edge.target]
+        out = bands[s_band][1] + gap_along / 2           # the free space just after the source's band
+        if (edge.source, edge.target) in back or t_band <= s_band:
+            above = bands[t_band][0] - gap_along / 2 if t_band > 0 else bands[t_band][0] - margin / 2
+            points = [(sa + sw / 2, sl + sh), (sa + sw / 2, out), (corridor, out), (corridor, above),
+                      (ta + tw / 2, above), (ta + tw / 2, tl)]
+            routes.append((points, edge.label, True, edge.source, edge.target))
+            total_l = max(total_l, out + margin / 2)
+            continue
+        points = [(sa + sw / 2, sl + sh)]
+        if sl + sh < bands[s_band][1]:
+            points.append((sa + sw / 2, bands[s_band][1]))     # out of its own band before turning
+        for start, end, spans in bands[s_band + 1:t_band]:
+            # Straight through a gap in each band in between.
+            line = points[-1][0] + (ta + tw / 2 - points[-1][0]) * 0.5
+            gap = gap_near(spans, line)
+            points += [(gap, start - gap_along / 4), (gap, end + gap_along / 4)]
+        points.append((ta + tw / 2, tl))
+        routes.append((points, edge.label, False, edge.source, edge.target))
+    labels = []
+    for points, label, is_back, *_ in routes:
+        if not label:
+            labels.append(None)
+            continue
+        w, h = text_width(label) + 10, FONT * 1.35
+        if is_back:
+            # Beside the corridor, on the outside, where there are no boxes.
+            p, q = points[2], points[3]
+            labels.append((corridor + 6 + (w if down else h) / 2, (p[1] + q[1]) / 2, w, h))
+            continue
+        # On the longest stretch of the arrow that runs along the flow.
+        p, q = max(zip(points, points[1:]), key=lambda pair: abs(pair[1][1] - pair[0][1]))
+        labels.append(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, w, h))
+
+    def to_xy(a: float, l: float) -> tuple[float, float]:
+        return (a, l) if down else (l, a)
+
+    boxes = {}
+    for node in spec.nodes:
+        a, l, ea, el = place[node.id]
+        x, y = to_xy(a, l)
+        boxes[node.id] = (x, y, ea, el, size[node.id][2]) if down else (x, y, el, ea, size[node.id][2])
+    edges = [([to_xy(a, l) for a, l in points], label, is_back, source, target)
+             for points, label, is_back, source, target in routes]
+    spots = []
+    for spot in labels:
+        if spot is None:
+            spots.append(None)
+        else:
+            cx, cy = to_xy(spot[0], spot[1])
+            spots.append((cx - spot[2] / 2, cy - spot[3] / 2, spot[2], spot[3]))
+    width, height = to_xy(total_a, total_l)
+    return {"width": width, "height": height, "boxes": boxes, "edges": edges, "labels": spots}
+
+
+def _hits(a: tuple[float, float, float, float], b: tuple[float, float, float, float], pad: float = 0) -> bool:
+    return (a[0] < b[0] + b[2] + pad and b[0] < a[0] + a[2] + pad
+            and a[1] < b[1] + b[3] + pad and b[1] < a[1] + a[3] + pad)
+
+
+def _crosses(p: tuple[float, float], q: tuple[float, float], box: tuple[float, float, float, float]) -> bool:
+    """Whether the segment p to q passes through the inside of a box (its edge may be touched)."""
+    x, y, w, h = box[0] + 2, box[1] + 2, box[2] - 4, box[3] - 4
+    steps = max(2, int(math.dist(p, q) / 4))
+    return any(x < p[0] + (q[0] - p[0]) * t / steps < x + w and y < p[1] + (q[1] - p[1]) * t / steps < y + h
+               for t in range(steps + 1))
+
+
+def flow_problems(layout: dict) -> list[str]:
+    """Overlaps in a flow layout: box on box, label on box or label, edge through a box it does not join."""
+    issues: list[str] = []
+    boxes = {item: box[:4] for item, box in layout["boxes"].items()}
+    names = list(boxes)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if _hits(boxes[a], boxes[b]):
+                issues.append(f"boxes {a} and {b} overlap")
+    labels = [label for label in layout["labels"] if label]
+    for i, label in enumerate(labels):
+        for name, box in boxes.items():
+            if _hits(label, box):
+                issues.append(f"an edge label overlaps box {name}")
+        for other in labels[i + 1:]:
+            if _hits(label, other):
+                issues.append("two edge labels overlap")
+    for points, _, back, source, target in layout["edges"]:
+        if back:
+            continue
+        for name, box in boxes.items():
+            if name not in (source, target) and any(_crosses(p, q, box) for p, q in zip(points, points[1:])):
+                issues.append(f"the arrow from {source} to {target} runs through box {name}")
+    return issues
+
+
+def _flow_svg(spec, max_width: float, down: bool, variant: str, figure_id: str) -> tuple[str, float, list[str]]:
+    layout = flow_layout(spec, max_width, down)
+    issues = flow_problems(layout)
+    marker = f"dg-arrow-{re.sub(r'[^a-zA-Z0-9]', '', figure_id)}-{variant}"
+    parts = [f'<defs><marker id="{marker}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
+             f'orient="auto-start-reverse"><path class="dg-arrow" d="M0 0L10 5L0 10z"/></marker></defs>']
+    for points, _, back, _, _ in layout["edges"]:
+        d = "M" + " L".join(f"{x:.1f} {y:.1f}" for x, y in points)
+        parts.append(f'<path class="dg-edge{" dg-back" if back else ""}" d="{d}" marker-end="url(#{marker})"/>')
+    for (points, label, *_), spot in zip(layout["edges"], layout["labels"]):
+        if label and spot:
+            x, y, w, h = spot
+            parts.append(f'<rect class="dg-lbg" x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="4"/>'
+                         f'<text class="dg-elabel" x="{x + w / 2:.1f}" y="{y + h / 2 + FONT * 0.35:.1f}" text-anchor="middle">'
+                         f'{escape(label)}</text>')
+    for x, y, w, h, lines in layout["boxes"].values():
+        parts.append(f'<rect class="dg-box" x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="10"/>')
+        first = y + h / 2 - (len(lines) - 1) * FONT * 1.25 / 2 + FONT * 0.35
+        for i, line in enumerate(lines):
+            parts.append(f'<text class="dg-node" x="{x + w / 2:.1f}" y="{first + i * FONT * 1.25:.1f}" '
+                         f'text-anchor="middle">{escape(line)}</text>')
+    svg = _svg(layout["width"], layout["height"], "".join(parts), variant, spec.title or "Diagram")
+    return svg, layout["width"], [f"{variant}: {issue}" for issue in issues]
+
+
+def _flow(spec, figure_id: str) -> tuple[str, str]:
+    wide, wide_width, issues = _flow_svg(spec, WIDE["flow"], spec.direction == "down", "wide", figure_id)
+    narrow, _, more = _flow_svg(spec, NARROW["flow"], True, "narrow", figure_id)
+    if issues + more:
+        raise DiagramError("the diagram could not be laid out without overlaps (" + "; ".join((issues + more)[:3]) + ")")
+    title = f'<div class="dg-title">{escape(spec.title)}</div>' if spec.title else ""
+    return _swap_rule(figure_id, wide_width) + title + wide + narrow, ""
+
+
+# ---------------------------------------------------------------- function plots
+FUNCTIONS = {"sin", "cos", "tan", "exp", "log", "ln", "sqrt", "abs"}
+CONSTANTS = {"pi": math.pi, "e": math.e}
+_EXPRESSION_TOKEN = re.compile(r"\s*(?:(\d+(?:\.\d*)?|\.\d+)|([a-zA-Z]+)|(\*\*|[-+*/^()]))")
+PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2, "u": 3, "^": 4}
+
+
+def to_rpn(expression: str, parameters: set[str]) -> list[list]:
+    """The expression as a postfix list such as [["v","x"],["n",2],["o","^"]], or DiagramError.
+
+    Only numbers, x, the parameters, pi, e, + - * / ^, brackets and the functions in FUNCTIONS
+    are allowed. "2x" and "a sin(x)" mean multiplication. The browser runs the same list (SCRIPT),
+    never the expression itself.
+    """
+    raw: list[tuple[str, object]] = []
+    position = 0
+    text = expression.strip()
+    while position < len(text):
+        match = _EXPRESSION_TOKEN.match(text, position)
+        if not match or match.end() == position:
+            raise DiagramError(f"the expression has a character that is not allowed: {text[position]!r}")
+        number, name, operator = match.groups()
+        position = match.end()
+        if number:
+            raw.append(("n", float(number)))
+        elif name:
+            # A run of letters like "ax" is a product of single letter names, unless it is a function.
+            word = name.lower() if name.lower() in FUNCTIONS | set(CONSTANTS) else name
+            if word in FUNCTIONS:
+                raw.append(("f", word))
+            elif word in CONSTANTS:
+                raw.append(("n", CONSTANTS[word]))
+            else:
+                for letter in word:
+                    if letter != "x" and letter not in parameters:
+                        raise DiagramError(f"the expression uses '{letter}', which is not x or a parameter")
+                    raw.append(("v", letter))
+        else:
+            raw.append(("o", "^" if operator == "**" else operator))
+    # Implicit multiplication between a value and what follows it.
+    tokens: list[tuple[str, object]] = []
+    for token in raw:
+        if tokens:
+            last = tokens[-1]
+            ends_value = last[0] in ("n", "v") or last == ("o", ")")
+            starts_value = token[0] in ("n", "v", "f") or token == ("o", "(")
+            if ends_value and starts_value:
+                tokens.append(("o", "*"))
+        tokens.append(token)
+    for token, following in zip(tokens, tokens[1:] + [("", "")]):
+        if token[0] == "f" and following != ("o", "("):
+            raise DiagramError(f"write {token[1]}(...) with brackets")
+    output: list[list] = []
+    stack: list[tuple[str, object]] = []
+    expect_value = True
+    for kind, value in tokens:
+        if kind in ("n", "v"):
+            output.append([kind, value])
+            expect_value = False
+        elif kind == "f":
+            stack.append((kind, value))
+        elif value == "(":
+            stack.append((kind, value))
+            expect_value = True
+        elif value == ")":
+            while stack and stack[-1] != ("o", "("):
+                output.append(list(_op(stack.pop())))
+            if not stack:
+                raise DiagramError("the expression has an unmatched bracket")
+            stack.pop()
+            if stack and stack[-1][0] == "f":
+                output.append(["f", stack.pop()[1]])
+            expect_value = False
+        else:
+            operator = "u" if expect_value and value in "+-" else value
+            if operator == "u" and value == "+":
+                continue
+            if expect_value and operator != "u":
+                raise DiagramError(f"the expression has '{value}' where a value is expected")
+            # A sign in front of a value waits for it, so it never takes an operator off the stack.
+            while operator != "u" and stack and stack[-1][0] in ("o", "u") and stack[-1][1] != "(":
+                top = "u" if stack[-1][0] == "u" else stack[-1][1]
+                if PRECEDENCE[top] > PRECEDENCE[operator] or (PRECEDENCE[top] == PRECEDENCE[operator] and operator != "^" and operator != "u"):
+                    output.append(list(_op(stack.pop())))
+                else:
+                    break
+            stack.append(("u", "-") if operator == "u" else ("o", operator))
+            expect_value = True
+    while stack:
+        top = stack.pop()
+        if top == ("o", "("):
+            raise DiagramError("the expression has an unmatched bracket")
+        output.append(list(_op(top)))
+    depth = 0
+    for kind, _ in output:
+        depth += {"n": 1, "v": 1, "u": 0, "f": 0}.get(kind, -1)
+        if depth < 1:
+            raise DiagramError("the expression is not complete")
+    if depth != 1:
+        raise DiagramError("the expression is not complete")
+    return output
+
+
+def _op(token: tuple[str, object]) -> tuple[str, object]:
+    return ("u", "-") if token[0] == "u" else ("o", token[1]) if token[0] == "o" else token
+
+
+def evaluate_rpn(rpn: list[list], x: float, parameters: dict[str, float]) -> float:
+    stack: list[float] = []
+    try:
+        for kind, value in rpn:
+            if kind == "n":
+                stack.append(value)
+            elif kind == "v":
+                stack.append(x if value == "x" else parameters[value])
+            elif kind == "u":
+                stack.append(-stack.pop())
+            elif kind == "f":
+                a = stack.pop()
+                stack.append({"sin": math.sin, "cos": math.cos, "tan": math.tan, "exp": math.exp,
+                              "log": math.log, "ln": math.log, "sqrt": math.sqrt, "abs": abs}[value](a))
+            else:
+                b, a = stack.pop(), stack.pop()
+                stack.append(a + b if value == "+" else a - b if value == "-" else a * b if value == "*"
+                             else a / b if value == "/" else a ** b)
+        result = stack[0]
+        return float(result) if isinstance(result, (int, float)) and math.isfinite(result) else math.nan
+    except (ValueError, ZeroDivisionError, OverflowError, TypeError, KeyError):
+        return math.nan
+
+
+SAMPLES = 200
+
+
+def plot_range(spec, rpn: list[list]) -> tuple[float, float]:
+    """The y range: the spec's own, or what the curve covers at the default parameters, ignoring spikes."""
+    if spec.y_min is not None and spec.y_max is not None and spec.y_max > spec.y_min:
+        return spec.y_min, spec.y_max
+    defaults = {p.name: p.default for p in spec.parameters}
+    values = sorted(v for v in (evaluate_rpn(rpn, spec.x_min + (spec.x_max - spec.x_min) * i / SAMPLES, defaults)
+                                for i in range(SAMPLES + 1)) if math.isfinite(v))
+    if len(values) < SAMPLES // 4:
+        raise DiagramError("the function has no values to draw in this x range")
+    low, high = values[len(values) // 20], values[-1 - len(values) // 20]
+    spread = high - low
+    # The true ends are kept unless they are spikes, such as near an asymptote.
+    if values[0] >= low - spread:
+        low = values[0]
+    if values[-1] <= high + spread:
+        high = values[-1]
+    if high - low < 1e-9:
+        low, high = low - 1, high + 1
+    return low, high
+
+
+def _plot_svg(spec, rpn, y_range, width: int, height: int, variant: str, figure_id: str) -> str:
+    x_ticks = nice_ticks(spec.x_min, spec.x_max, 6 if variant == "wide" else 4)
+    x_ticks = [t for t in x_ticks if spec.x_min <= t <= spec.x_max]
+    y_ticks = nice_ticks(*y_range, 5 if variant == "wide" else 4)
+    y0, y1 = y_ticks[0], y_ticks[-1]
+    y_texts, x_texts = tick_texts(y_ticks), tick_texts(x_ticks)
+    left = max(text_width(text) for text in y_texts) + 16
+    top, right, bottom = 12, 14, FONT * 2.2
+    box = [left, top, width - left - right, height - top - bottom]
+    px = lambda v: box[0] + (v - spec.x_min) / (spec.x_max - spec.x_min) * box[2]    # noqa: E731
+    py = lambda v: box[1] + box[3] - (v - y0) / (y1 - y0) * box[3]                    # noqa: E731
+    parts = []
+    for tick, text in zip(y_ticks, y_texts):
+        parts.append(f'<line class="dg-grid" x1="{box[0]:.1f}" x2="{box[0] + box[2]:.1f}" y1="{py(tick):.1f}" y2="{py(tick):.1f}"/>'
+                     f'<text class="dg-tick" x="{box[0] - 8:.1f}" y="{py(tick) + FONT * 0.35:.1f}" text-anchor="end">{text}</text>')
+    for tick, text in zip(x_ticks, x_texts):
+        parts.append(f'<line class="dg-grid" x1="{px(tick):.1f}" x2="{px(tick):.1f}" y1="{box[1]:.1f}" y2="{box[1] + box[3]:.1f}"/>'
+                     f'<text class="dg-tick" x="{px(tick):.1f}" y="{box[1] + box[3] + FONT * 1.35:.1f}" text-anchor="middle">{text}</text>')
+    if y0 <= 0 <= y1:
+        parts.append(f'<line class="dg-base" x1="{box[0]:.1f}" x2="{box[0] + box[2]:.1f}" y1="{py(0):.1f}" y2="{py(0):.1f}"/>')
+    if spec.x_min <= 0 <= spec.x_max:
+        parts.append(f'<line class="dg-base" x1="{px(0):.1f}" x2="{px(0):.1f}" y1="{box[1]:.1f}" y2="{box[1] + box[3]:.1f}"/>')
+    curve = {"rpn": rpn, "x": [spec.x_min, spec.x_max], "y": [y0, y1], "box": [round(b, 1) for b in box],
+             "samples": SAMPLES}
+    defaults = {p.name: p.default for p in spec.parameters}
+    d, pen = "", False
+    for i in range(SAMPLES + 1):
+        x = spec.x_min + (spec.x_max - spec.x_min) * i / SAMPLES
+        value = evaluate_rpn(rpn, x, defaults)
+        if not math.isfinite(value) or not y0 - (y1 - y0) <= value <= y1 + (y1 - y0):
+            pen = False
+            continue
+        d += f"{'L' if pen else 'M'}{px(x):.1f} {py(value):.1f}"
+        pen = True
+    clip = f"dg-clip-{re.sub(r'[^a-zA-Z0-9]', '', figure_id)}-{variant}"
+    parts.append(f'<clipPath id="{clip}"><rect x="{box[0]}" y="{box[1]}" width="{box[2]}" height="{box[3]}"/></clipPath>'
+                 f'<g class="dg-c0" clip-path="url(#{clip})"><path class="dg-line" d="{d}" '
+                 f"data-plot='{escape(json.dumps(curve), quote=True)}'/></g>")
+    return _svg(width, height, "".join(parts), variant, spec.title or spec.expression)
+
+
+def _function_plot(spec, figure_id: str) -> tuple[str, str]:
+    names = {p.name for p in spec.parameters}
+    rpn = to_rpn(spec.expression, names)
+    if not spec.x_max > spec.x_min:
+        raise DiagramError("the x range is empty")
+    for p in spec.parameters:
+        if not p.min < p.max or not p.min <= p.default <= p.max:
+            raise DiagramError(f"parameter {p.name} has a range that does not hold its default")
+    y_range = plot_range(spec, rpn)
+    wide = _plot_svg(spec, rpn, y_range, *WIDE["plot"], "wide", figure_id)
+    narrow = _plot_svg(spec, rpn, y_range, *NARROW["plot"], "narrow", figure_id)
+    sliders = ""
+    if spec.parameters:
+        sliders = '<div class="dg-params">' + "".join(
+            f'<label class="dg-param"><span>{escape(p.name)} = <output>{_num(p.default)}</output></span>'
+            f'<input type="range" data-param="{escape(p.name)}" min="{p.min}" max="{p.max}" '
+            f'step="{(p.max - p.min) / 100:.6g}" value="{p.default}"></label>' for p in spec.parameters) + "</div>"
+    title = f'<div class="dg-title">{escape(spec.title)}</div>' if spec.title else ""
+    formula = f'<div class="dg-axis-y">y = {escape(spec.expression)}</div>'
+    foot = f'<div class="dg-axis-x">{escape(spec.x_label or "x")}</div>'
+    return _swap_rule(figure_id, WIDE["plot"][0]) + title + formula + wide + narrow + foot + sliders, ""
+
+
+# ---------------------------------------------------------------- the figure
+RENDERERS = {"line_chart": _chart, "bar_chart": _chart, "equation": _equation, "flow": _flow,
+             "function_plot": _function_plot}
+
+
+def render(spec, figure_id: str, original: dict | None = None, show_original: bool = True) -> str:
+    """The <figure> for one rebuilt diagram, or DiagramError when it can not be drawn well.
+
+    `original` is the picture from figures.sources(). With `show_original` a button shows it
+    under the diagram, so a reader can compare the two.
+    """
+    body, table = RENDERERS[spec.kind](spec, figure_id)
+    tools, extras = [], ""
+    if table:
+        tools.append('<button type="button" class="dg-btn" data-show="dg-data" aria-expanded="false" '
+                     'data-role="ui">Show the numbers</button>')
+        extras += table
+    if show_original and original:
+        tools.append('<button type="button" class="dg-btn" data-show="dg-orig" aria-expanded="false" '
+                     'data-role="ui">Show original</button>')
+        extras += (f'<div class="dg-orig"><img src="{escape(original["src"])}" alt="{escape(original["alt"])}" '
+                   f'width="{int(original["width"])}" height="{int(original["height"])}"></div>')
+    toolbar = f'<div class="dg-tools">{"".join(tools)}</div>' if tools else ""
+    return (f'<figure class="fig diagram" data-figure="{escape(figure_id)}" data-kind="{spec.kind}" '
+            f'data-role="figure">{body}{toolbar}{extras}</figure>')
+
+
+def page_assets(html: str) -> tuple[str, str]:
+    """(css, script) to add to a page that shows at least one rebuilt diagram, else empty strings."""
+    return (CSS, SCRIPT) if 'class="fig diagram"' in html else ("", "")

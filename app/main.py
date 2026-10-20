@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 
 from . import config, errors, ingest, knobs, llm, palettes, pipeline
+from .checks import LayoutChecker
 from .schemas import RunRequest
 
 config.ensure_dirs()
@@ -22,7 +23,7 @@ app = FastAPI(title="SlideShift Lab", docs_url="/api/docs", redoc_url=None)
 SLIDE_CSP = ("sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; "
              "script-src 'unsafe-inline'; img-src data:; font-src data:")
 CSV_KNOBS = ["output_mode", "input_mode", "temperature", "top_p", "top_k", "seed", "max_tokens", "effort",
-             "enhancement", "slides_per_call", "deck_context", "context_before", "context_after", "repeats", "repair_loops", "auto_fit", "auto_nest"]
+             "enhancement", "slides_per_call", "deck_context", "context_before", "context_after", "repeats", "repair_loops", "auto_fit", "auto_nest", "figure_mode"]
 
 
 def _check_id(value: str) -> str:
@@ -154,7 +155,8 @@ def runs_csv() -> PlainTextResponse:
                      "first_token_mean_seconds", "tokens_per_second", "render_seconds", "browser_seconds",
                      "check_seconds", "browser_start_seconds", "other_seconds", "wall_seconds",
                      "deck_read_seconds", "usage_units", "usage_unit_name",
-                     *[f"errors_{kind}" for kind in errors.LABELS], "slides_with_image"])
+                     *[f"errors_{kind}" for kind in errors.LABELS], "slides_with_image",
+                     "figures", "figures_rebuilt", "figures_unverified", "figures_kept", "figures_fallback"])
     for run in pipeline.list_runs():
         summary = run.get("summary") or {}
         checks = summary.get("checks") or {}
@@ -173,6 +175,7 @@ def runs_csv() -> PlainTextResponse:
                "usage_units", "usage_unit_name")],
             *[((summary.get("error_types") or {}).get(kind) or {}).get("count", 0) for kind in errors.LABELS],
             sum(1 for value in (run.get("slide_input") or {}).values() if value != "text"),
+            *[(summary.get("diagrams") or {}).get(key) for key in ("figures", "rebuilt", "unverified", "kept", "fallback")],
         ])
     return PlainTextResponse(buffer.getvalue(), media_type="text/csv",
                              headers={"Content-Disposition": 'attachment; filename="slideshift_runs.csv"'})
@@ -199,6 +202,25 @@ def run_slide_html(run_id: str, number: int, repeat: int) -> Response:
         raise HTTPException(404, "No output for this slide")
     return HTMLResponse(path.read_text(encoding="utf-8"),
                         headers={"Content-Security-Policy": SLIDE_CSP, "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/api/runs/{run_id}/slides/{number}/{repeat}/pdf")
+def run_slide_pdf(run_id: str, number: int, repeat: int) -> Response:
+    """The generated page printed to PDF by the same browser the layout check uses.
+    A lesson prints on A4 pages with its print styles, a template slide on one 1280 by 720 page."""
+    run = pipeline.get_run(_check_id(run_id))
+    path = config.RUNS_DIR / run_id / f"s{number}_r{repeat}.html"
+    if not run or not path.exists():
+        raise HTTPException(404, "No output for this slide")
+    lesson = run["knobs"].get("output_mode") == "lesson"
+    with LayoutChecker() as browser:
+        try:
+            data, _ = browser.pdf(path.read_text(encoding="utf-8"), slide=not lesson)
+        except RuntimeError as error:
+            raise HTTPException(503, str(error)) from error
+    name = "lesson" if lesson else f"slide_{number}"
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}_{run_id}.pdf"'})
 
 
 @app.get("/api/runs/{run_id}/slides/{number}/{repeat}/png")

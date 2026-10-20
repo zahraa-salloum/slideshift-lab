@@ -9,6 +9,7 @@ from __future__ import annotations
 from html import escape
 
 from .config import SLIDE_HEIGHT, SLIDE_WIDTH
+from .diagram_render import page_assets
 from .figures import figure_html
 from .schemas import Item, SlideSpec, Theme
 
@@ -191,6 +192,9 @@ def render_slide(spec: SlideSpec, theme: Theme, number: int, total: int,
                  "below": SLIDE_HEIGHT - 14}
     variables = ";".join(f"--{name}:{value}" for name, value in theme.colors().items())
     inner, script = _body(spec, figures or {})
+    diagram_css, diagram_script = page_assets(inner)
+    css += diagram_css
+    script += diagram_script
     page_class = "pageno cover-pageno" if spec.layout == "title" else "pageno"
     script_tag = f"<script>{script}</script>" if script else ""
     return (

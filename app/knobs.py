@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from . import lesson, prompts
+from . import diagrams, lesson, prompts
 
 COMPONENTS = list(prompts.COMPONENT_DOCS.keys())
 
@@ -288,6 +288,47 @@ KNOBS: list[dict[str, Any]] = [
             ["keep", "The same number of slides as the original, in the same order, each with only its own content. The model still picks the best component inside each slide. Two extra checks enforce it: Original slides kept, and text compared slide by slide."],
         ],
         "note": "With kept slides shown as slides there is no separate title screen, so the count matches the original exactly.",
+    },
+    # -------------------------------------------------------------- figures
+    {
+        "key": "figure_mode", "group": "Figures", "label": "Figures on the page",
+        "type": "select", "default": "keep",
+        "options": [["keep", "Keep the original pictures"], ["rebuild", "Rebuild as diagrams where possible"]],
+        "help": "What happens to the pictures, charts and diagrams cropped from the slides. Template and lesson modes only.",
+        "expect": [
+            ["keep", "Every figure is shown as the picture from the slide, exactly as before. No extra model calls."],
+            ["rebuild", "Each figure is sent on its own to the model, which says what it shows. Charts, equations, flows and function plots are drawn again by code, interactive and in the theme colors. One extra call per figure (cached, so a rerun is free). Any figure that fails a check keeps its picture, and the reason is listed."],
+        ],
+        "note": "The model must accept images. The figure is the only picture sent, with the slide title.",
+    },
+    {
+        "key": "diagram_kinds", "group": "Figures", "label": "Diagram types to rebuild",
+        "type": "multi", "default": list(diagrams.KINDS),
+        "options": [[kind, diagrams.KIND_NAMES[kind]] for kind in diagrams.KINDS],
+        "help": "The kinds of diagram the model may choose. Anything else keeps its picture.",
+        "expect": [
+            ["all", "The model picks the kind that fits each figure."],
+            ["fewer", "Fewer rebuilt figures, and fewer ways to go wrong. Useful to test one kind at a time."],
+        ],
+    },
+    {
+        "key": "unverified_diagrams", "group": "Figures", "label": "Diagrams that can not be verified",
+        "type": "select", "default": "show",
+        "options": [["show", "Show them, with a warning"], ["fallback", "Keep the original picture"]],
+        "help": "Labels are checked against the text inside the figure. A figure that is a pure picture has no such text, so what the model read can not be checked.",
+        "expect": [
+            ["show", "More figures rebuilt. The diagrams check warns for each one, so a person can compare it with the original."],
+            ["fallback", "Only diagrams whose labels were verified are shown. On decks made of screenshots, most figures stay pictures."],
+        ],
+    },
+    {
+        "key": "show_original", "group": "Figures", "label": "Show original button",
+        "type": "bool", "default": True,
+        "help": "Adds a button under each rebuilt diagram that shows the original picture.",
+        "expect": [
+            ["on", "Readers can compare the diagram with the slide. The page is larger, since the picture is inside it."],
+            ["off", "Smaller page, but nobody can see what the diagram was rebuilt from."],
+        ],
     },
     # --------------------------------------------------------------- checks
     {

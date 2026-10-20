@@ -16,6 +16,7 @@ import re
 from html import escape
 from typing import Callable
 
+from .diagram_render import page_assets
 from .figures import figure_html
 from .schemas import Theme
 
@@ -177,6 +178,14 @@ td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
   .slides.js .wrap{height:auto}
   .slides.js .screen{display:block;height:auto;overflow:visible;break-after:page}
   .slides.js .nav,.slides.js .bar{display:none}
+  /* On paper nothing can be clicked open, so every hidden part is printed. */
+  :root .reveal .a{grid-template-rows:1fr}
+  :root .faces{display:block;transform:none}
+  :root .face{transform:none;backface-visibility:visible;margin-bottom:6px}
+  :root .pane{display:block;margin-bottom:8px}
+  :root [hidden]{display:block}
+  .fig,.card,.chip,.callout{break-inside:avoid}
+  .sec>h2{break-after:avoid}
 }
 
 /* Layout check mode: every hidden part is laid out in full so it can be measured. */
@@ -565,6 +574,7 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
     body = "".join(f'<div class="screen"{attributes}><div class="inner"'
                    + (f' style="zoom:{fit[index]}"' if index in fit else "") + f'>{inner}</div></div>'
                    for index, (attributes, inner) in enumerate(screens))
+    diagram_css, diagram_script = page_assets(body)
     classes = " ".join(name for name, on in (("slides", layout == "slides"), ("kept", bool(keep_slides))) if on)
     class_attribute = f' class="{classes}"' if classes else ""
     return (
@@ -572,7 +582,7 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
         f'<html lang="en"{class_attribute}><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{escape(plan.title or 'Lesson')}</title>"
-        f"<style>:root{{{theme_variables(theme)}}}{CSS}</style></head>"
+        f"<style>:root{{{theme_variables(theme)}}}{CSS}{diagram_css}</style></head>"
         f'<body><main class="wrap">{body}</main>{NAV if layout == "slides" else ""}'
-        f"<script>{SCRIPT}</script></body></html>"
+        f"<script>{SCRIPT}{diagram_script}</script></body></html>"
     )

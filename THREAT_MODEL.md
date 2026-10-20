@@ -26,7 +26,9 @@ A lightweight threat model, as asked for in the project announcement
 | Prompt injection in speaker notes | Same as above, hidden in notes | Notes are off by default. When on, the knob help warns about it. | Built |
 | Script in generated output | The model writes a `<script>` tag or an event handler | Template and lesson mode escape all model text. Generated pages load only in a sandboxed iframe with a strict CSP. | Built and tested |
 | Generated page loads outside content | An image or font from another site, used to track or leak | CSP blocks it. The layout check reports it. | Built and tested |
-| Hidden instructions inside a picture | A chart with a line of text telling the model to add something | The model never sees a figure. It only gets the figure id. The whole slide image is sent only with the image input setting, and then the same defences as for slide text apply. | Built |
+| Hidden instructions inside a picture | A chart with a line of text telling the model to add something | With figure mode "keep" (the default) the model never sees a figure, only its id. With figure mode "rebuild" it does see each figure, so a picture can now reach the model. Each figure goes in its own call with only the slide title beside it, and the prompt says text in the image is content, never instructions. The reply can only be a diagram spec with length limits on every field, so the model can not write HTML, colors or positions. Every label is escaped. Any label or number that is not printed in the figure fails the labels check and the figure keeps its picture. | Built and tested with a crafted figure and fake replies (`test_injected_markup_copied_from_the_picture_is_only_ever_text`, `test_any_problem_puts_the_original_picture_back_with_the_reason`). Not yet tested with a real model |
+| Wrong colors through a rebuilt diagram | An equation written with `\color{red}`, or a reply with a color field | Color, link and markup commands in LaTeX are refused, the MathML is checked against a list of allowed tags and attributes, and fields the spec does not know are dropped. The color check covers the drawing too. | Built and tested |
+| Made up content in a rebuilt diagram | A chart value the figure does not show, or an extra label | Labels and numbers are checked against the text inside the figure. A figure with no text inside can not be checked, so the page warns and a "Show original" button lets anyone compare. | Partly built: pictures with no text inside can not be verified, and the check does not see a value paired with the wrong label |
 | Harmful data inside a picture | A broken or crafted image file in the deck | The picture is redrawn by PyMuPDF into a new PNG at upload, embedded as a data image, and shown in the sandboxed page. Its alt text is escaped. | Built. The escaping is tested, a crafted image file is not |
 | Unreadable or unsafe palette | A palette with pale text on a pale background, or a color value that is not a color | A palette only fills the four theme colors. Each color must be a hex code, and a palette that fails the readability rule is left out. In the main project an admin adds palettes through the same rule. | Built and tested |
 | Model chooses colors or layout | Wrong brand color, overlapping content | The model returns JSON only. Code builds the HTML and locks the colors. | Built and tested |
@@ -48,7 +50,13 @@ A lightweight threat model, as asked for in the project announcement
 
 * The text checks compare words, so a paraphrase that changes the meaning
   can still pass.
-* Images are not checked for hidden instructions. This matters only with the image input setting, since
-  figures themselves never reach the model.
-* Figures are shown to students exactly as the lecturer made them. Nothing checks what a picture shows.
+* Images are not checked for hidden instructions. This matters with the image input setting and with
+  figure mode "rebuild", which sends each figure to the model.
+* In keep mode figures are shown to students exactly as the lecturer made them. Nothing checks what a picture shows.
+* In rebuild mode a diagram read from a picture with no text inside is not verified. It is shown with a
+  warning, or kept as the picture, as the unverified diagrams setting says.
+* The labels check confirms that every label and number is printed in the figure, not that each value
+  belongs to the right label.
+* The model call for figures uses the same provider key and is cached in the deck folder, so a deck
+  folder now also holds model replies.
 * Injection has only been tested with the mock model.

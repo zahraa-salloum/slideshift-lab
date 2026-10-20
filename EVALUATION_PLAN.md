@@ -33,6 +33,7 @@ Most of these are already in the runs CSV (`/api/runs.csv`).
 | Schema valid on first try | no | not yet |
 | Repair success rate | no | not yet |
 | Lecturer rating from 1 to 5 | no | not yet |
+| Figures rebuilt, unverified, kept and put back | no | yes, `figures_` columns |
 
 ## Baselines
 
@@ -105,6 +106,79 @@ ch01 slides 6 to 18, lesson mode, slides style, temperature 0.7, one repair loop
 Both failed the lost text check, mostly on the rank column of the table on
 slides 16 and 17. Tables in PDFs are now read as tables (failure matrix row
 44), so this comparison has to be run again before it counts.
+
+## Figures: keep or rebuild as diagrams
+
+* **Question:** do rebuilt diagrams stay faithful to the slide, and how many
+  figures can be rebuilt at all?
+* **Runs:** the same decks with figure mode "keep" and "rebuild", same model,
+  3 repeats each. A vision model is needed for rebuild.
+* **Figure set:** the 21 figures of ch01 (19 are pictures with no text inside)
+  plus one deck with equations and one with native PowerPoint charts, still to collect.
+* **Metrics, all in the runs CSV and the figures table of each run:**
+  * share of figures rebuilt, kept as pictures by the model, and put back after a problem
+  * share of rebuilt figures whose labels were verified, and share unverified
+  * reasons for falling back, counted (`errors_diagram_fallback`)
+  * extra tokens, cost and time of the figure step (one call per figure, cached on reruns)
+  * colors and layout checks on pages with diagrams, at phone, tablet and desktop
+* **By hand:** for every rebuilt figure, compare the diagram with the original
+  using the Show original button and note whether each value sits on the right
+  label. The labels check can not see that (failure matrix row 61).
+
+### First real run, one run, not yet evidence
+
+Gemini 3.5 Flash Lite, run e9fa54586946, 20 October 2026. ch01 slides 11 to 21,
+lesson mode in slides style, figure mode rebuild, temperature 0.7.
+
+| Figure | What the model did | Compared with the original by hand |
+|---|---|---|
+| s12f1 cost of cybercrime | Bar chart, all 12 values exactly right | Put back by two bugs of ours (failure matrix rows 62 and 63). Fixed, it would now show as unverified |
+| s15f1 severity by year | Bar chart, 21 years by 3 levels | Values close to the picture, but the chart is stacked and was drawn side by side (row 64, fixed) |
+| s19f1 VulnDB against CVE | Bar chart, 7 years by 2 series | Values within about 1% of the picture. Its axis was labelled ten times too small (row 65, fixed) |
+| s18f1 scatter plots | Keep | Right, scatter plots are not a kind we draw |
+| s21f1 dense chart | Keep, "too many bars to transcribe reliably" | Right, as the prompt asks |
+
+* **Labels check:** none of the three charts could be verified, because their
+  numbers are inside the pictures.
+* **Cost:** the figure step used 8,239 input and 861 output tokens, $0.0046 of
+  the run's $0.0194 at paid prices.
+* **Time:** 158 of the 257 model seconds went to the figure step, 18 to 48
+  seconds per figure, one figure at a time.
+* **The lesson** failed only on lost text, from the table rows of slides 16 and
+  17 (row 44). Colors, layout and figures passed.
+
+### Second real run, with the fixes, one run, not yet evidence
+
+Gemini 3.5 Flash Lite, run ec077b829adb, 20 October 2026. ch01 slides 10 to 24,
+same settings as the first run.
+
+| Figure | What the model did | Compared with the original by hand |
+|---|---|---|
+| s12f1 cost of cybercrime | Bar chart, all 12 values exactly right | Rebuilt this time, unverified (rows 62 and 63 fixed) |
+| s15f1 severity by year | Stacked bar chart, 21 years by 3 levels | Drawn stacked now. Values rounded to the nearest 50, close to the picture |
+| s19f1 VulnDB against CVE | Bar chart, 7 years by 2 series | Values within about 1%, axis now right |
+| s18f1 scatter plots | Keep | Right |
+| s21f1 word frequency | Bar chart, 50 words | Rebuilt this time, where the first run kept it. Every word right, values within about 2%. The two tallest bars run off the top of the original, so their values are the axis limit, not the real counts |
+
+* **Figures:** 4 of 5 rebuilt, 1 kept by the model, 0 put back. All 4 unverified,
+  since their numbers are inside the pictures.
+* **Cost:** the figure step used 8,379 input and 1,950 output tokens, about
+  $0.0074 of the run's $0.0263 at paid prices.
+* **Time:** 87 of the 151 model seconds went to the figure step, 11 to 23
+  seconds per figure. The first run took 158 seconds for the same figures, so
+  the provider's speed varies a lot.
+* **The lesson failed on:**
+  * lost text from the table rows of slides 16 and 17 (row 44 again)
+  * two figure ids the model made up for the table slides (s16f1, s17f1),
+    caught by the figures check. The repair call did not fix them
+  * two tall screens. One was caused by the rebuilt chart (row 67, fixed). The
+    other comes from the plan, which put the points of two slides and a chart
+    on one screen. It is too tall with the picture too
+* **What the two runs show:** the model reads chart values well, and keeps a
+  figure it can not read. The same figure can get a different answer in two
+  runs (s21f1). Our own code caused most of the problems, and each is now a test.
+* **To do:** 3 repeats, a deck where figures have their own text so labels can
+  be verified, and text recognition for pictures (row 60).
 
 ## Repeats
 

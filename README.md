@@ -98,7 +98,45 @@ Pictures, charts and diagrams that are pictures on the slide are kept.
   screen would start without one. Llama 4 Scout left every figure untitled
   and put charts above their titles.
 - Diagrams drawn with PowerPoint shapes, and numbers inside charts, are not
-  read. A chart that is a picture stays a picture.
+  read. A chart that is a picture stays a picture, unless figures are rebuilt.
+
+### Rebuilding figures as diagrams
+
+The **Figures on the page** setting has two values. **Keep** (the default) is
+everything above. **Rebuild** draws figures again as live diagrams:
+
+- **A vision model reads each figure** on its own, with only the slide title,
+  and returns a small JSON spec (`app/diagrams.py`): a line or bar chart,
+  equations in LaTeX, a flow of boxes and arrows, a function plot, or "keep"
+  for a photo or anything else. It never writes colors, positions or markup.
+  One call per figure, cached in the deck folder so a rerun is free.
+- **Code draws the spec** (`app/diagram_render.py`) as inline SVG or MathML,
+  using only the theme colors. Bar charts may be stacked. Charts show values on hover, series can be
+  switched off, and a "Show the numbers" table is there for screen readers
+  and print. Function plots get a slider per parameter. Flows are laid out by
+  code, and arrows only travel through free space, so boxes can not overlap.
+  Each drawing comes in a wide and a narrow version, so its text never gets
+  under 14 px on a phone.
+- **Checks before a diagram is shown:** the spec fits its rules, the LaTeX
+  converts with no colors or links, the expression uses only a small grammar,
+  the flow has no overlaps, and every label and number is printed in the
+  figure (the PDF text inside its area). Any problem puts the original picture
+  back, and the reason is listed in the run's figures table and counted as
+  `diagram_fallback`.
+- **Pictures with no text inside** (most of ch01) can not be verified. The
+  **Diagrams that can not be verified** setting shows them with a warning or
+  keeps the picture. A **Show original** button under every diagram lets
+  anyone compare.
+- The page's **diagrams check** says how many of its figures were rebuilt,
+  and warns for unverified ones and fallbacks. It never fails a page, since a
+  problem already put the picture back.
+
+### PDF
+
+Every result has a **Download as PDF** link. The same browser that runs the
+layout check prints the page: a lesson on A4 pages, a template slide on one
+1280 by 720 page. In print every hidden part is shown open, buttons and
+sliders are hidden, and each chart is printed with its table of numbers.
 
 - **Components the model may choose** is a list of checkboxes. Untick what
   you do not want. The quiz is unticked by default. A plan that uses an
@@ -247,7 +285,7 @@ to one mode only. KNOBS_GUIDE.md has the full table.
 | No added footer text | Text in a footer or header that is not on the source slide. A footer is a `<footer>` or `<header>` tag or any element whose class or id names one, such as `div.slide-footer`. A page number is allowed | template, raw HTML |
 | Structure kept | A leftover bullet mark shown as text, a sub-bullet shown as a main bullet, a plain line shown with a bullet, one paragraph split into several items | template, raw HTML |
 | AI written text | Lists the headings the model wrote and any new AI text that needs lecturer approval. Also flags a quiz whose correct answer is not in the slides. A warning, not a failure | lesson |
-| Figures from the slides | A figure from the slides that is missing, an unknown figure id, a figure shown twice, and with "Keep the original slides" a figure placed with another slide | template, lesson |
+| Figures from the slides | A figure from the slides that is missing, a figure shown twice, and with "Keep the original slides" a figure placed with another slide | template, lesson |
 | Original slides kept | With "Keep the original slides": a section built from more than one slide, slides out of order, a slide with no section. Text is then also compared slide by slide, so content moved to another slide shows as added there and lost here | lesson |
 | Layout | Content outside the slide, overlaps, clipped boxes, tiny text, external files. In lesson mode: measured at phone, tablet and desktop width, and sideways scrolling counts as a failure. With the slides page style, a screen too tall to fit is reported: it fails when the model is free to split it, and is only noted when the slides are kept | all |
 
@@ -339,9 +377,15 @@ tool such as Langfuse.
 - **No PowerPoint output.** Only HTML is built. A PPTX renderer from the same
   lesson plan is the next piece.
 - **Equations and diagrams drawn with shapes are not carried into the
-  output.** Pictures and charts are (see Figures above). Equations come
-  through as text, often garbled. A diagram built from PowerPoint shapes keeps
-  its text but loses its drawing.
+  output** in keep mode. Pictures and charts are (see Figures above).
+  Equations come through as text, often garbled. A diagram built from
+  PowerPoint shapes keeps its text but loses its drawing. Rebuild mode can
+  redraw equations and diagrams that are pictures, but no real model has read
+  a figure yet, and native PowerPoint charts are not read from the PPTX.
+- **Rebuilt diagrams are only partly verified.** The labels check confirms
+  that each label and number is printed in the figure, not that a value
+  belongs to the right label, and a picture with no text inside can not be
+  checked at all.
 - **Real models are lightly tested.** So far only Llama 4 Scout on Cloudflare
   and Gemini 3.5 Flash Lite have been run for real. The Claude path and the other providers have only
   been run against a fake provider in the tests.
@@ -499,6 +543,13 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
   (a key named after a component, a figure id, or only text), code fills it in
   and shows a warning, counted as `component_named` in the runs CSV. Before,
   the whole plan was rejected. Failure matrix row 39.
+
+**Figure ids that do not exist**
+- When the model lists a figure id that is not a figure of the slides (s16f1
+  for a table slide), code leaves it out and shows a warning, counted as
+  `figure_dropped` in the runs CSV. A figure section left with nothing to show
+  is removed. Before, the figures check failed the page and the repair call did
+  not fix it. Failure matrix row 68.
 
 **Ready made palettes**
 - Added a palette list above the theme colors. Picking one fills the four

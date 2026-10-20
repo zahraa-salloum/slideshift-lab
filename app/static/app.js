@@ -487,6 +487,22 @@ function inputLine(run) {
     : "Slide input auto: every slide was sent as text only." });
 }
 
+/* Figure mode "rebuild": what happened to each figure, with the reason when it kept its picture. */
+function diagramLine(run) {
+  const records = run.diagrams || [];
+  if (!records.length) return null;
+  const s = (run.summary && run.summary.diagrams) || {};
+  const head = `Figures: ${s.rebuilt || 0} of ${records.length} rebuilt as diagrams`
+    + (s.unverified ? ` (${s.unverified} could not be verified)` : "")
+    + `, ${s.kept || 0} kept as pictures by the model, ${s.fallback || 0} put back after a problem.`;
+  return h("details", { class: "more" }, h("summary", { text: head }),
+    h("div", { class: "tablewrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Figure", "Slide", "Kind", "Result", "Labels", "Reason"].map((t) => h("th", { text: t })))),
+      h("tbody", {}, records.map((r) => h("tr", {},
+        [r.figure, String(r.slide), r.kind || "", r.status, r.labels || "", (r.cached ? "(cached) " : "") + (r.reason || "")]
+          .map((t) => h("td", { text: t }))))))));
+}
+
 /* Failed calls and unusable replies, counted by type (app/errors.py). */
 function errorLine(s) {
   const types = Object.values(s.error_types || {});
@@ -527,7 +543,7 @@ function renderSummary() {
     ? `Layout measured in ${run.browser}.` : `Layout check skipped: ${run.browser}`;
   $("summary").replaceChildren(...[
     h("p", { class: "hint", text: `${run.provider} / ${run.model}, ${MODE_NAMES[run.knobs.output_mode] || run.knobs.output_mode} mode. ${browser}` }),
-    stats, usageLine(s), timeLine(s), inputLine(run), errorLine(s), ...rows,
+    stats, usageLine(s), timeLine(s), inputLine(run), diagramLine(run), errorLine(s), ...rows,
     run.status !== "done" ? h("p", { class: "status error", text: run.error }) : null,
   ].filter(Boolean));
 }
@@ -638,6 +654,7 @@ function cardBody(number, result, base, rerender) {
   const sent = result.attempts.find((a) => a.kind === "generate");
   body.append(h("details", { class: "more" }, h("summary", { text: "Model reply, slide spec and request settings" }),
     result.has_html ? h("p", {}, h("a", { href: base + "/html", target: "_blank", rel: "noopener", text: "Open the generated slide in a new tab" }),
+      " . ", h("a", { href: base + "/pdf", text: "Download as PDF" }),
       result.has_screenshot ? [" . ", h("a", { href: base + "/png", target: "_blank", rel: "noopener", text: "Screenshot used by the checks" })] : null) : null,
     h("b", { text: "Settings actually sent to the provider" }), h("pre", { text: JSON.stringify(sent ? sent.sent : {}, null, 1) }),
     result.spec ? [h("b", { text: "Slide spec (what the model chose)" }), h("pre", { text: JSON.stringify(result.spec, null, 1) })] : null,
@@ -682,7 +699,8 @@ function renderLessonCard(variants) {
       LESSON_WIDTHS.map(([label, w]) => h("button", {
         type: "button", class: "ghost" + (w === width ? " on" : ""), text: w ? `${label} (${w} px)` : label,
         onclick: () => { state.lessonWidth = w; rerender(); } })),
-      h("a", { href: base + "/html", target: "_blank", rel: "noopener", text: "Open in a new tab" })));
+      h("a", { href: base + "/html", target: "_blank", rel: "noopener", text: "Open in a new tab" }),
+      h("a", { href: base + "/pdf", text: "Download as PDF", title: "Printed by the browser. Interactive parts are printed open, charts with their numbers." })));
     if (run.knobs.lesson_layout === "slides") {
       view.append(h("p", { class: "hint", text: "Shown as slides. Click inside the page, then press Space or the arrow keys, or use Previous and Next." }));
     }

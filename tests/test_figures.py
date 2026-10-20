@@ -120,12 +120,20 @@ def test_a_dropped_figure_fails(deck):
     assert check["status"] == "fail" and check["findings"][0]["kind"] == "missing_figure"
 
 
-def test_an_unknown_or_repeated_figure_id_fails(deck):
+def test_an_unknown_figure_id_is_left_out_with_a_warning_and_a_repeated_one_fails(deck):
+    """Run ec077b829adb: the model listed s16f1 and s17f1 for two table slides that have no figures.
+    An id that is not a figure of the slide can never be shown, so code leaves it out and says so,
+    as it does when it fills in a missing component name. The run counts it as figure_dropped."""
     slides, sources = deck
     knobs = knob_defs.validate({})
-    unknown = figure_check(evaluate(spec(slides[0], figure_ids=["s1f1", "s9f9"]), slides[0], 4, THEME, knobs,
-                                    None, False, sources)["checks"])
-    assert unknown["status"] == "fail" and unknown["findings"][0]["kind"] == "unknown_figure"
+    outcome = evaluate(spec(slides[0], figure_ids=["s1f1", "s9f9", "s2f1"]), slides[0], 4, THEME, knobs,
+                       None, False, sources)
+    checks = {check["name"]: check for check in outcome["checks"]}
+    assert checks["figures"]["status"] == "pass"
+    assert checks["format"]["status"] == "warn"
+    finding = checks["format"]["findings"][0]
+    assert "s9f9" in finding["detail"] and "s2f1" in finding["detail"] and finding["error_type"] == "figure_dropped"
+    assert outcome["spec"]["figures"] == ["s1f1"]
     repeated = figure_check(evaluate(spec(slides[0], figure_ids=["s1f1", "s1f1"]), slides[0], 4, THEME, knobs,
                                      None, False, sources)["checks"])
     assert repeated["findings"][0]["kind"] == "repeated_figure"
@@ -193,6 +201,21 @@ def test_kept_slides_catch_a_figure_moved_to_another_slide(deck):
     moved = full_plan(slides, first_figures=("s1f1", "s2f1")).replace('"figures": ["s2f1"]', '"figures": []')
     check = figure_check(lesson.evaluate(moved, slides, THEME, knobs, None, False, sources)["checks"])
     assert [finding["kind"] for finding in check["findings"]] == ["moved_figure"]
+
+
+def test_a_lesson_leaves_out_figure_ids_that_are_not_on_its_slides(deck):
+    slides, sources = deck
+    knobs = knob_defs.validate({"lesson_components": list(lesson.COMPONENTS)})
+    plan = json.loads(full_plan(slides))
+    plan["sections"][2]["figures"] = ["s3f1"]                     # slide 3 has no figure
+    plan["sections"].append({"component": "figure", "heading": "", "source_slides": [3], "figures": ["s16f1"]})
+    outcome = lesson.evaluate(json.dumps(plan), slides, THEME, knobs, None, False, sources)
+    checks = {check["name"]: check for check in outcome["checks"]}
+    assert checks["figures"]["status"] == "pass", checks["figures"]["findings"]
+    assert checks["format"]["status"] == "warn"
+    assert "s3f1" in checks["format"]["findings"][0]["detail"] and "s16f1" in checks["format"]["findings"][0]["detail"]
+    # The figure section had nothing left to show, so it is gone too.
+    assert len(outcome["spec"]["sections"]) == 4 and outcome["spec"]["sections"][2]["figures"] == []
 
 
 def test_a_figure_section_needs_a_figure():

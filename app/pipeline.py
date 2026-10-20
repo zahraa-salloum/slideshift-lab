@@ -18,7 +18,7 @@ from pathlib import Path
 import pymupdf
 from pydantic import ValidationError
 
-from . import config, errors, figures as figure_tools, knobs as knob_defs, lesson, prompts, replies
+from . import config, diagrams, errors, figures as figure_tools, knobs as knob_defs, lesson, prompts, replies
 from .checks import LayoutChecker, has_overflow, run_checks, visible_text
 from .checks.structure import nest_items
 from .llm import LLMError, LLMResult, call_llm
@@ -350,6 +350,8 @@ def evaluate(chunk: str | None, slide: SlideIR, total: int, theme: Theme, knobs:
     elif knobs["output_mode"] == "template":
         spec, problems = parse_template(chunk, knobs["components"])
         if spec:
+            spec.figures, dropped = figure_tools.drop_unknown(spec.figures, [slide])
+            problems += figure_tools.dropped_note(dropped)
             html = render_slide(spec, theme, slide.number, total, 1.0, knobs["min_font_px"], figures)
     else:
         html, problems = parse_raw_html(chunk)
@@ -364,18 +366,21 @@ def evaluate(chunk: str | None, slide: SlideIR, total: int, theme: Theme, knobs:
         return outcome
     checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
                                     theme.colors(), knobs, browser, slide.outline(), timings)
-    outcome["checks"] = [_format_check(problems, fatal=False)] + checks + _figure_checks(spec, slide, html)
+    outcome["checks"] = [_format_check(problems, fatal=False)] + checks + _figure_checks(spec, slide, html, figures)
     outcome["screenshot"] = screenshot
     return outcome
 
 
-def _figure_checks(spec: SlideSpec | None, slide: SlideIR, html: str) -> list[dict]:
-    """The figures check of one slide, or nothing when the slide has no figures to check."""
+def _figure_checks(spec: SlideSpec | None, slide: SlideIR, html: str,
+                   figures: dict[str, dict] | None = None) -> list[dict]:
+    """The figures check of one slide, and the diagrams check when figures were rebuilt,
+    or nothing when the slide has no figures to check."""
     if spec is None:
         return [figure_tools.skipped("Raw HTML mode can not place figures")] if slide.figures else []
     check = figure_tools.check_figures([(figure_id, [slide.number]) for figure_id in spec.figures], [slide],
                                        html=html)
-    return [check] if check else []
+    rebuilt = diagrams.page_check(html, figures)
+    return [found for found in (check, rebuilt) if found]
 
 
 def auto_nest(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: dict,
@@ -405,7 +410,7 @@ def auto_nest(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: di
     checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
                                     theme.colors(), knobs, browser, outline, timings)
     return {**outcome, "html": html, "spec": spec.model_dump(), "screenshot": screenshot,
-            "checks": [outcome["checks"][0]] + checks + _figure_checks(spec, slide, html), "note": note,
+            "checks": [outcome["checks"][0]] + checks + _figure_checks(spec, slide, html, figures), "note": note,
             "timings": timings}
 
 
@@ -427,7 +432,7 @@ def auto_fit(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: dic
         checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
                                         theme.colors(), knobs, browser, slide.outline(), timings)
         best = {**outcome, "html": html, "scale": scale, "screenshot": screenshot,
-                "checks": [outcome["checks"][0]] + checks + _figure_checks(spec, slide, html), "timings": timings}
+                "checks": [outcome["checks"][0]] + checks + _figure_checks(spec, slide, html, figures), "timings": timings}
         layout = next(check for check in checks if check["name"] == "layout")
         if not has_overflow(layout):
             break
@@ -656,6 +661,25 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
     _store_result(run, LESSON_SLIDE, repeat, best, attempts)
 
 
+def _rebuild_figures(run: dict, deck: Deck, provider: dict, slides: list[SlideIR], figures: dict[str, dict]) -> None:
+    """Figure mode "rebuild": every figure is read by the model and drawn again where it passes
+    its checks (diagrams.py). `figures` is updated in place, so every page after this uses it."""
+    knobs = run["knobs"]
+
+    def call(system: str, user: str, images: list[bytes], context: dict) -> LLMResult:
+        return call_llm(provider, run["model"], system, user, images, knobs, context)
+
+    def progress(message: str) -> None:
+        with _LOCK:
+            run["progress"]["message"] = message
+
+    records = diagrams.rebuild(slides, figures, provider, run["model"], knobs, config.DECKS_DIR / deck.id,
+                               call, lambda: run["id"] in _CANCELLED, progress)
+    with _LOCK:
+        run["diagrams"] = records
+    _save(run)
+
+
 def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
     knobs = run["knobs"]
     started = time.perf_counter()
@@ -665,6 +689,8 @@ def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
     consecutive_errors = 0
     figures = figure_tools.sources(config.DECKS_DIR / deck.id, slides)
     try:
+        if knobs["figure_mode"] == "rebuild" and places_figures(knobs) and figures:
+            _rebuild_figures(run, deck, provider, slides, figures)
         browser_started = time.perf_counter()
         with LayoutChecker() as browser:
             with _LOCK:
@@ -729,8 +755,10 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
             bucket = checks.setdefault(check["name"], {"label": check["label"], "pass": 0, "fail": 0,
                                                        "warn": 0, "skipped": 0})
             bucket[check["status"]] = bucket.get(check["status"], 0) + 1
-    input_tokens = sum(entry["input_tokens"] for entry in results)
-    output_tokens = sum(entry["output_tokens"] for entry in results)
+    figure_step = diagrams.summary(run.get("diagrams") or [])
+    # The figure reading calls are part of the run, so their tokens are part of its cost.
+    input_tokens = sum(entry["input_tokens"] for entry in results) + figure_step["input_tokens"]
+    output_tokens = sum(entry["output_tokens"] for entry in results) + figure_step["output_tokens"]
     passed = sum(1 for entry in results if entry["status"] == "pass")
     money = cost_fields(provider, run["model"], input_tokens, output_tokens, passed)
 
@@ -747,6 +775,7 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
     error_types: dict[str, dict] = {}
     found = [entry["error_type"] for entry in results if entry.get("error_type")]
     found += [kind for entry in results for attempt in entry["attempts"] for kind in attempt.get("errors", [])]
+    found += ["diagram_fallback" for record in run.get("diagrams") or [] if record["status"] == "fallback"]
     for kind in found:
         bucket = error_types.setdefault(kind, {"label": errors.LABELS.get(kind, kind), "count": 0})
         bucket["count"] += 1
@@ -759,7 +788,7 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
     generation = sum(attempt["generation"] for attempt in attempts if attempt.get("generation"))
     generated = sum(attempt["output_tokens"] for attempt in attempts if attempt.get("generation"))
     tool = {key: round(sum((entry.get("timings") or {}).get(key, 0) for entry in results), 2) for key in TOOL_STEPS}
-    model_seconds = round(sum(entry["latency"] for entry in results), 2)
+    model_seconds = round(sum(entry["latency"] for entry in results) + figure_step["seconds"], 2)
     browser_start = run.get("browser_start_seconds") or 0.0
 
     return {
@@ -778,7 +807,10 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
         # Failed calls and unusable replies by type, across every attempt (see errors.py).
         "error_types": error_types,
         "input_tokens": input_tokens, "output_tokens": output_tokens,
-        "calls": sum(entry["calls"] for entry in results),
+        "calls": sum(entry["calls"] for entry in results)
+                 + sum(1 for record in run.get("diagrams") or [] if record["input_tokens"]),
+        # The figure step (figure mode "rebuild"): figures rebuilt, kept, put back, and its own tokens.
+        "diagrams": figure_step if run.get("diagrams") else None,
         "retries": sum(a["retries"] for entry in results for a in entry["attempts"]),
         "model_seconds": model_seconds,
         "wall_seconds": round(wall_seconds, 2),

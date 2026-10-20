@@ -5,7 +5,7 @@ format check. A browser problem is tagged on the layout check. summarise() count
 """
 from __future__ import annotations
 
-from .replies import COMPONENT_NAMED, EXTRA_TEXT, POINTS_MOVED
+from .replies import COMPONENT_NAMED, EXTRA_TEXT, FIGURE_DROPPED, POINTS_MOVED
 
 LABELS = {
     # The model call failed, so there is no reply.
@@ -24,8 +24,11 @@ LABELS = {
     "extra_text": "Extra text after the JSON (ignored, the plan was used)",
     "points_moved": "Points written as text, turned into a list by code",
     "component_named": "Section had no component name, filled in by code",
+    "figure_dropped": "Figure id not on the slides, left out by code",
     # Our own tools.
     "browser": "Browser could not render the page",
+    # Figure mode "rebuild": a figure kept its original picture because its diagram failed a check.
+    "diagram_fallback": "Figure could not be rebuilt, original picture used",
 }
 
 # How each reply problem written in pipeline.py and lesson.py starts. Anything else is a
@@ -41,6 +44,7 @@ _REPLY_STARTS = (
     (EXTRA_TEXT, "extra_text"),
     (POINTS_MOVED, "points_moved"),
     (COMPONENT_NAMED, "component_named"),
+    (FIGURE_DROPPED, "figure_dropped"),
 )
 
 

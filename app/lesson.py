@@ -18,7 +18,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import errors, figures as figure_tools, replies
+from . import diagrams, errors, figures as figure_tools, replies
 from .checks.colors import check_colors
 from .checks.layout import LayoutChecker
 from .checks.lesson_text import Source, check_lesson_text
@@ -597,6 +597,15 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
         problems = ["The model returned nothing for this lesson."]
     if truncated:
         problems = problems + ["The reply hit the max output tokens limit and was cut off."]
+    if plan is not None:
+        dropped: list[str] = []
+        for section in plan.sections:
+            section.figures, gone = figure_tools.drop_unknown(section.figures, slides)
+            dropped += gone
+        # A figure section with no figure and no text left has nothing to show.
+        plan.sections = [section for section in plan.sections
+                         if not (section.component == "figure" and not section.figures and not section.text.strip())]
+        problems = problems + figure_tools.dropped_note(dropped)
     outcome = {"html": None, "spec": plan.model_dump() if plan else None, "raw": reply or "",
                "scale": 1.0, "screenshot": None, "timings": timings}
     if plan is None:
@@ -682,6 +691,7 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
         *text_checks,
         *([_kept_check(plan, slides, knobs["include_notes"])] if keep else []),
         *([figure_check] if figure_check else []),
+        *([rebuilt] if (rebuilt := diagrams.page_check(html, figures)) else []),
         _layout_check(per_width, blocked, reason, _tall_screens(screen_sizes), tall_fails=not keep, fitted=fitted),
     ]
     if browser is not None and not per_width:

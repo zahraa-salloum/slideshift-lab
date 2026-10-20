@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (187, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (288, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -51,6 +51,8 @@ app/ingest.py          PDF and PPTX reading
 app/llm.py             one call_llm() for every provider
 app/errors.py          error types, counted per run and in the runs CSV
 app/figures.py         pictures cropped at upload, placed by id, the figures check
+app/diagrams.py        figure mode "rebuild": diagram spec, figure reading call, labels check, fallback
+app/diagram_render.py  draws a diagram spec as SVG or MathML in the theme colors
 app/knobs.py           every setting, defined once, used by the UI and the server
 app/static/            the single page UI (plain JavaScript, no build step)
 providers.json         providers, model shortlists, prices
@@ -85,7 +87,9 @@ structure kept or free).
 
 - No PPTX output yet, only HTML.
 - Pictures and charts are kept as cropped figures. Equations, diagrams drawn
-  with shapes and the numbers inside charts are not.
+  with shapes and the numbers inside charts are not, unless figure mode is
+  "rebuild", which redraws figures that are pictures. Two real runs so far
+  (Gemini 3.5 Flash Lite). Pictures with no text inside can not be verified.
 - Only Llama 4 Scout on Cloudflare and Gemini 3.5 Flash Lite have been run for
   real. Scout plans plainly and often leaves out component names. Gemini Flash
   Lite followed the format and planned a richer lesson.

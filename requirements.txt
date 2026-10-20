@@ -4,6 +4,7 @@ python-multipart
 python-dotenv
 pydantic
 pymupdf
+latex2mathml
 python-pptx
 httpx
 anthropic

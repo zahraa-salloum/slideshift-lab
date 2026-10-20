@@ -1,6 +1,6 @@
 """Text checks for a lesson page.
 
-A lesson reorganises the slides, so text is sorted into four kinds by the
+A lesson reorganises the slides, so text is sorted into five kinds by the
 data-role the renderer put on it. The role comes from the plan field the
 text was in, never from anything the model claims.
 
@@ -10,6 +10,8 @@ text was in, never from anything the model claims.
   ai            quiz questions and explanations. Allowed only in the places
                 the lecturer ticked, labelled on the page, listed for approval.
   ui            fixed interface words from the renderer. Ignored.
+  figure        labels of a diagram rebuilt from a picture. Ignored here,
+                the diagrams check verifies them against the figure.
 
 Words are compared without small joining words and without plural endings,
 because a regrouped sentence loses a "the" or turns "encompasses" into
@@ -144,7 +146,7 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
 
     for text, role in role_segments(html):
         words = tokens(text)
-        if role == "ui":
+        if role in ("ui", "figure"):        # a rebuilt diagram's labels are verified by the diagrams check
             continue
         if role != "ai":
             page_texts.append(text)

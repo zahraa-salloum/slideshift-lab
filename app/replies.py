@@ -12,6 +12,7 @@ import json
 EXTRA_TEXT = "Extra text after the JSON was ignored"      # errors.py counts this as "extra_text"
 POINTS_MOVED = "Points written as text were turned into a list by code"     # and this as "points_moved"
 COMPONENT_NAMED = "Missing component names were filled in by code"         # and this as "component_named"
+FIGURE_DROPPED = "Figure ids that are not figures of these slides were left out by code"   # "figure_dropped"
 
 
 def read_object(text: str) -> tuple[object, str]:

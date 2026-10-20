@@ -7,6 +7,10 @@ slides is shown exactly once. The pixels inside a figure are the lecturer's own,
 the color check does not look inside them.
 
 Diagrams drawn with shapes (not pictures) are not found yet.
+
+With the figure mode setting on "rebuild", a figure the model could read is drawn again
+as a diagram (diagrams.py). Its source then carries "diagram", and figure_html shows that
+instead of the picture, under the same data-figure id, so the figures check is unchanged.
 """
 from __future__ import annotations
 
@@ -131,12 +135,28 @@ def prompt_line(slide: SlideIR) -> str:
     return "[figures] " + ", ".join(figure.id for figure in slide.figures) if slide.figures else ""
 
 
+def drop_unknown(ids: list[str], slides: list[SlideIR]) -> tuple[list[str], list[str]]:
+    """(ids that are figures of `slides`, ids that are not). A model sometimes lists an id for a slide
+    with no figure (s16f1 for a table slide). It can never be shown, so code leaves it out and the
+    reply gets a warning (replies.FIGURE_DROPPED), not a failed figures check."""
+    owned = {figure.id for slide in slides for figure in slide.figures}
+    return [i for i in ids if i in owned], [i for i in ids if i not in owned]
+
+
+def dropped_note(dropped: list[str]) -> list[str]:
+    from .replies import FIGURE_DROPPED
+    return [f"{FIGURE_DROPPED}: {', '.join(dict.fromkeys(dropped))}."] if dropped else []
+
+
 def figure_html(ids: list[str], known: dict[str, dict]) -> str:
-    """The <figure> elements for `ids`. An id with no picture is left out (the figures check reports it)."""
+    """The <figure> elements for `ids`. An id with no picture is left out (the figures check reports it).
+    A figure rebuilt as a diagram is shown as that diagram."""
     parts = []
     for figure_id in dict.fromkeys(ids):
         figure = known.get(figure_id)
-        if figure:
+        if figure and figure.get("diagram"):
+            parts.append(figure["diagram"])
+        elif figure:
             parts.append(f'<figure class="fig" data-figure="{escape(figure_id)}">'
                          f'<img src="{escape(figure["src"])}" alt="{escape(figure["alt"])}" '
                          f'width="{int(figure["width"])}" height="{int(figure["height"])}"></figure>')

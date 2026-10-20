@@ -55,6 +55,8 @@ class _TextCollector(HTMLParser):
 
     @staticmethod
     def _marks(tag: str, attrs: list) -> str:
+        if dict(attrs).get("data-role") == "figure":
+            return "figure"
         if tag in PLACE_TAGS:
             return tag
         names = " ".join(value or "" for name, value in attrs if name in ("class", "id"))
@@ -77,7 +79,8 @@ class _TextCollector(HTMLParser):
         if tag not in ("br", "img", "hr", "meta", "link", "input"):
             self._stack.append((tag, self._marks(tag, attrs)))
         for name, value in attrs:
-            if name in ("alt", "title", "aria-label", "placeholder") and value and not self._skip_depth:
+            if (name in ("alt", "title", "aria-label", "placeholder") and value and not self._skip_depth
+                    and not self._in_figure()):
                 self.segments.append((" ".join(value.split()), f"{name} attribute"))
 
     def handle_endtag(self, tag):
@@ -90,8 +93,12 @@ class _TextCollector(HTMLParser):
                 pass
 
     def handle_data(self, data):
-        if not self._skip_depth:
+        if not self._skip_depth and not self._in_figure():
             self._buffer.append(data)
+
+    def _in_figure(self) -> bool:
+        """Inside a rebuilt diagram. Its labels come from the picture and are verified by the diagrams check."""
+        return any(place == "figure" for _, place in self._stack)
 
     def close(self):
         super().close()
