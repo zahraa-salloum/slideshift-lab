@@ -79,4 +79,5 @@ def public_provider(provider: dict) -> dict:
         "ready": provider["ready"],
         "missing": provider["missing"],
         "models": provider["models"],
+        "reference_tasks": provider.get("reference_tasks", []),
     }

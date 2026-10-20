@@ -346,8 +346,17 @@ def _call_anthropic(provider: dict, model: str, system: str, user_text: str, ima
 
 
 # ------------------------------------------------------------- model lists
-def list_models(provider: dict) -> list[str]:
-    """Ask the provider which models exist. Raises LLMError on failure."""
+def list_reference_models(provider: dict) -> dict[str, list[str]]:
+    """Models of other kinds (reference_tasks in providers.json, such as Cloudflare's image models),
+    grouped by task. Shown for reference only: the lab can not run them, so they never join the
+    list a run is picked from. Raises LLMError on failure."""
+    return {task: list_models(provider, task) for task in provider.get("reference_tasks", [])}
+
+
+def list_models(provider: dict, task: str | None = None) -> list[str]:
+    """Ask the provider which models exist. Raises LLMError on failure.
+
+    task replaces models_task, for list_reference_models."""
     kind = provider["type"]
     if kind == "mock":
         return [entry["id"] for entry in provider["models"]]
@@ -367,7 +376,7 @@ def list_models(provider: dict) -> list[str]:
     # Cloudflare whose list is not at <base_url>/models.
     url = provider.get("models_url") or provider["base_url"] + "/models"
     id_field = provider.get("models_id_field")
-    wanted_task = provider.get("models_task")
+    wanted_task = task or provider.get("models_task")
     names: set[str] = set()
     page = 1
     while page <= MAX_MODEL_PAGES:

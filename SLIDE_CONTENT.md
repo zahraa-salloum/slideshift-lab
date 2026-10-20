@@ -64,12 +64,12 @@ scope for now (state it clearly in the report).
 | Content | What the lab does today | Plan | Priority |
 |---|---|---|---|
 | Text, bullets, sub bullets | Read from PDF and PowerPoint with bullet levels. Checked for added, lost and changed text and for bullet structure. | Keep as it is | done |
-| Images | Done. Cropped at upload and placed by id. The figures check fails a missing, unknown, repeated or moved figure. | Crop each picture from the slide, give it an id, and let the model place it by id in a component. Code sizes it. The layout check treats it as a box so overlap is still caught. A new check fails a page where a picture from the slides is missing. | 1 |
+| Images | Done. Cropped at upload and placed by id. The figures check fails a missing, unknown, repeated or moved figure. | Crop each picture from the slide, give it an id, and let the model place it by id in a component. Code sizes it. The layout check treats it as a box so overlap is still caught. A new check fails a page where a picture from the slides is missing. Later, optional new pictures made by an image model, approved by the lecturer first (see Ideas for later). | 1 (crop), 3 (new pictures) |
 | Diagrams drawn as one picture | Done, same as images | Same as images | done |
-| Diagrams built from shapes | Text inside shapes is read, the drawing is lost | Crop the area of the slide image that holds the shape group and treat it as one picture | 1 |
-| Charts | Done as pictures | Crop as a picture first. Later, for PowerPoint charts, read the numbers and offer them as a table. | 1 (picture), 2 (data) |
+| Diagrams built from shapes | Text inside shapes is read, the drawing is lost | Crop the area of the slide image that holds the shape group and treat it as one picture. Later, rebuild simple diagrams as figures drawn by code (see Ideas for later). | 1 (crop), 2 (drawn by code) |
+| Charts | Done as pictures | Crop as a picture first. Later, read the numbers into a table and draw an interactive chart with code (see Ideas for later). | 1 (picture), 2 (data) |
 | Tables | PowerPoint tables are read as rows of text. PDF tables are not detected. Lesson mode has a table component. | Read PowerPoint tables as real rows and cells. Detect PDF tables with PyMuPDF. A check fails a page where a row or cell is lost. | 1 |
-| Equations | Read as plain text, often broken | First check whether our test decks have equations. If they do, crop each one as a picture so it is never shown wrong. | 2 |
+| Equations | Read as plain text, often broken | First check whether our test decks have equations. If they do, crop each one as a picture so it is never shown wrong. Later, turn each one into LaTeX and render it with code (see Ideas for later). | 2 (crop), 2 (LaTeX) |
 | Code snippets | Read as normal text, so spacing and line breaks can be lost | Detect monospace text and keep it as a code block with its spacing. Add a code component. A check fails code that was changed. | 2 |
 | Icons and clip art | Counted as pictures | Skip very small pictures and logos so they do not clutter the lesson | 2 |
 | Hyperlinks | Only the visible text is kept | Keep the address and show it as a link. Escape it like any other text. | 2 |
@@ -100,3 +100,93 @@ scope for now (state it clearly in the report).
 
 Every item adds rows to FAILURE_MATRIX.md as it is built. Images also add a
 row to THREAT_MODEL.md, since a picture can hide instructions.
+
+## Ideas for later
+
+Three of these read a picture and turn it into data that code can draw. Only
+the last one makes new pictures. Reading is safer than making, because every
+number and symbol can be checked against the slide.
+
+### Charts as interactive charts
+
+Read the numbers behind a chart into a table. The model returns a small JSON
+description (title, axis labels, units, and each series with its points).
+Code checks it and draws an interactive chart in the theme colors.
+
+Where the numbers come from, most accurate first:
+
+1. **PowerPoint charts** keep their real data inside the file. Code reads the
+   exact numbers, with no model.
+2. **PDF charts drawn as lines and shapes** can be read by code from the
+   drawing and mapped to the axis values. Exact, with no model.
+3. **Charts that are pictures** need a vision model. The values are
+   approximate, so the page says so.
+
+Checks:
+
+* Axis labels and the title must match text on the slide.
+* Every value must sit inside the axis range, and x values must be in order.
+* Draw the extracted data as a picture and compare it with the original.
+* The lecturer sees the original and the new chart side by side and approves.
+
+Evidence: make test charts with known numbers and measure how far the read
+values are from the truth. Slide 12 (Cyber Crime) and the Security Trends
+slides in `ch01.pdf` are real test cases.
+
+### Equations as LaTeX
+
+Turn each equation into LaTeX and render it with KaTeX, so it stays sharp,
+can be copied and scales on a phone.
+
+Where the equation comes from, most accurate first:
+
+1. **PowerPoint equations** are stored as Office Math. Code converts them to
+   LaTeX exactly, with no model.
+2. **PDF text** sometimes holds the symbols, often out of order. A hint only.
+3. **Pictures of equations** need a vision model or a tool built for reading
+   math, such as an open LaTeX OCR model.
+
+Checks:
+
+* KaTeX must render the LaTeX without an error. Free and deterministic.
+* Render it as a picture and compare it with the original.
+* Math symbols found in the PDF text must all appear in the LaTeX.
+* The lecturer approves before students see it.
+
+Safety: LaTeX from a model is untrusted. Run KaTeX with its trust option off
+so commands such as `\href` cannot add links or HTML, and ship KaTeX with the
+page instead of loading it from the internet.
+
+### Diagrams drawn by code
+
+For simple diagrams (a triangle of three ideas, a cycle, a flow of boxes),
+the model describes the parts and their labels in JSON and code draws an SVG
+in the theme colors. Every label must come from the slide, and the layout
+check catches overlap. This covers diagrams built from shapes, which are lost
+today.
+
+### New pictures with lecturer approval
+
+For the main project, an optional flow:
+
+1. Ask whether the lecturer wants new pictures at all. The default keeps the
+   originals.
+2. Sort pictures by type. Photos and decoration may be remade. Charts and
+   diagrams with real numbers or labels go to the ideas above instead, since
+   an image model would invent them.
+3. Make a new version only for the pictures the lecturer picks.
+4. Show the original and the new version side by side. The lecturer approves,
+   asks again with a note, or keeps the original.
+5. Only an approved picture replaces the original. Figures are placed by id,
+   so the file behind the id changes and the plan stays the same.
+
+Rules:
+
+* New pictures are marked as AI made on the page.
+* Ask the image model for no text, because the text checks cannot read
+  pixels and image models garble text.
+* Save who approved each picture and when. The share of approved pictures is
+  evidence for the evaluation.
+* Students only ever see approved pictures.
+* Update THREAT_MODEL.md first: unsuitable content, slide content sent to an
+  outside service, and storing the files.

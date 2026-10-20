@@ -255,6 +255,8 @@ function renderProviders(extraModels) {
   const modelSelect = $("modelSelect");
   modelSelect.replaceChildren(...ids.map((id) => h("option", { value: id, text: id })));
   if (!ids.length) modelSelect.append(h("option", { value: "", text: "no shortlist, fetch the list or type an id" }));
+  $("fetchReference").hidden = !(provider.reference_tasks || []).length;
+  $("referenceModels").replaceChildren();
   if (ids.includes(state.model)) { modelSelect.value = state.model; $("modelCustom").value = ""; }
   else if (state.model && !extraModels) $("modelCustom").value = state.model;
   updateModelHint();
@@ -811,6 +813,20 @@ async function init() {
       renderProviders(data.models);
       hint.textContent = `${data.models.length} models listed by the provider.`;
     } catch (e) { hint.textContent = e.message; }
+  });
+  // Other kinds of model (Cloudflare's image models) for reference only. They are shown as plain
+  // text, never as options, because the lab can not run them yet.
+  $("fetchReference").addEventListener("click", async () => {
+    const box = $("referenceModels");
+    box.replaceChildren(h("p", { class: "hint", text: "Asking the provider for its other models." }));
+    try {
+      const data = await api(`/api/providers/${state.provider}/reference-models`);
+      box.replaceChildren(
+        h("p", { class: "hint", text: "For reference only. The lab can not run these yet. See USABLE_MODELS.md for prices." }),
+        ...Object.entries(data.groups).map(([task, names]) =>
+          h("details", { class: "more" }, h("summary", { text: `${task} (${names.length})` }),
+            h("ul", {}, names.map((name) => h("li", { text: name }))))));
+    } catch (e) { box.replaceChildren(h("p", { class: "hint", text: e.message })); }
   });
   $("reloadProviders").addEventListener("click", async () => {
     state.config.providers = (await api("/api/config")).providers;

@@ -96,6 +96,48 @@ prepaid credits.
 * Input mode can stay on auto for models that read images. For the others, set **Slide input** to text.
 * The free allowance resets every day at 00:00 UTC. Once it is used up, calls fail until the reset.
 
+### Image models (for future features)
+
+The lab does not use these yet. Its model list only shows text models, so
+this list was read straight from the Cloudflare API on 2026-10-20. Prices are
+from the same pricing page. Cloudflare bills images by 512x512 tiles and by
+steps, so the "One 1024x1024 image" column is our own rough estimate, assuming
+4 steps for the fast models and 20 for the others. The free allowance is
+10,000 neurons a day.
+
+#### Making pictures (text to image)
+
+For the "new pictures with lecturer approval" idea in `SLIDE_CONTENT.md`.
+
+| Model | One 1024x1024 image | Free images a day | Notes |
+|---|---|---|---|
+| `@cf/black-forest-labs/flux-1-schnell` | about 58 neurons ($0.0006) | about 170 | Fast and very cheap. The one to try first |
+| `@cf/black-forest-labs/flux-2-klein-4b` | about 105 neurons ($0.001) | about 95 | Newer FLUX, small and cheap |
+| `@cf/black-forest-labs/flux-2-klein-9b` | about 1,360 neurons ($0.015) | about 7 | Better quality, priced per megapixel |
+| `@cf/black-forest-labs/flux-2-dev` | about 3,000 neurons ($0.03) | about 3 | Highest FLUX quality, billed per step, so slow and costly |
+| `@cf/leonardo/phoenix-1.0` | about 2,300 neurons ($0.025) | about 4 | Leonardo model, known for following prompts closely |
+| `@cf/leonardo/lucid-origin` | about 2,800 neurons ($0.03) | about 3 | Leonardo model for realistic pictures |
+| `@cf/bytedance/stable-diffusion-xl-lightning` | no price listed | unknown | Older and fast |
+| `@cf/stabilityai/stable-diffusion-xl-base-1.0` | no price listed | unknown | Older, lower quality than FLUX |
+| `@cf/lykon/dreamshaper-8-lcm` | no price listed | unknown | Older, tuned for an artistic style |
+| `@cf/runwayml/stable-diffusion-v1-5-inpainting` | no price listed | unknown | Edits only part of a picture. Could remove a watermark or old text from a slide picture |
+
+#### Reading pictures (image to text)
+
+For the chart and equation ideas in `SLIDE_CONTENT.md`. The text models above
+that read images can do this too.
+
+| Model | Price (in / out) | Notes |
+|---|---|---|
+| `@cf/moondream/moondream3.1-9B-A2B` | 0.30 / 1.00 per 1M tokens | A small vision model built for describing and reading pictures. Worth a test on charts |
+| `@cf/llava-hf/llava-1.5-7b-hf` | no price listed | Old and weak. Use the vision text models instead |
+
+#### Not useful for us
+
+| Model | Why |
+|---|---|
+| `@cf/microsoft/resnet-50` | Sorts photos into everyday object classes (cat, car). It cannot tell a chart from a photo reliably |
+
 ## Google Gemini
 
 List fetched in the lab on 2026-10-20. The list is long and only part of it

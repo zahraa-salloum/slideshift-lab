@@ -52,6 +52,16 @@ def provider_models(provider_id: str) -> dict:
         raise HTTPException(502, str(error)) from error
 
 
+@app.get("/api/providers/{provider_id}/reference-models")
+def provider_reference_models(provider_id: str) -> dict:
+    try:
+        return {"groups": llm.list_reference_models(config.get_provider(provider_id))}
+    except KeyError as error:
+        raise HTTPException(404, str(error)) from error
+    except llm.LLMError as error:
+        raise HTTPException(502, str(error)) from error
+
+
 # -------------------------------------------------------------------- decks
 @app.post("/api/decks")
 def upload_deck(file: UploadFile = File(...)) -> dict:
