@@ -51,10 +51,12 @@ def test_slides_in_the_same_call_are_not_repeated_as_context():
 
 
 def test_the_prompt_carries_the_nearby_text_without_slide_markers():
-    _, user, _ = pipeline.build_prompt(DECK, [DECK.slides[3]], THEME, knobs())
+    _, user, _ = pipeline.build_prompt(DECK, [DECK.slides[3]], THEME, knobs(instruction_style="negative"))
     assert "Body of slide 3" in user and "Body of slide 5" in user
     assert "Body of slide 2" not in user and "Body of slide 6" not in user
     assert "context only" in user and "Do not copy" in user
+    _, user, _ = pipeline.build_prompt(DECK, [DECK.slides[3]], THEME, knobs())
+    assert "context only" in user and "take their text only from them" in user
     assert "=== SLIDE 3 ===" not in user and "=== SLIDE 5 ===" not in user   # not mistaken for slides to convert
     assert "=== SLIDE 4 ===" in user
 

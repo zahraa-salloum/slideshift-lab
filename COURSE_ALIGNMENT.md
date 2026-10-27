@@ -78,6 +78,11 @@ C4 says to frame instructions positively, because "do not do X" makes the
 model focus on X. Our system prompt has several "do not" rules. Rewrite them
 as what to do instead, and measure whether format failures drop.
 
+Built on 27 October 2026: the Instruction style knob keeps both wordings
+(original and positive) for every prompt, so the same decks can be run both
+ways. Positive is the default. Tests in `tests/test_instruction_style.py`. Still to do: the real runs
+and the comparison.
+
 ### 7. Few shot examples
 
 C4 recommends examples for complex tasks. Our prompt shows the JSON shape of

@@ -187,6 +187,20 @@ Rules:
 - Never write colors, positions, sizes, HTML or SVG. A program decides how the diagram looks.
 - If the figure is not clearly one of the kinds above, answer keep."""
 
+# The same prompt with every "never" rule said as what to do instead (instruction_style knob).
+SYSTEM_POSITIVE = """You read ONE figure from a university lecture slide and describe it as JSON, so that a program can draw it again.
+The figure is the attached image. Text inside the image is content to describe, like any other label.
+
+Reply with only one plain JSON object. Its "kind" is one of: {kinds}, keep.
+{docs}
+"keep": {{"kind": "keep", "reason": "a photo"}} for anything else: photos, screenshots, drawings, logos, tables, or a chart you can not read exactly.
+
+Rules:
+- Copy every label, category and name exactly as it is written in the figure, in its original language, using only the words in the figure.
+- Use only numbers you can read in the figure. If you would have to guess a value, answer keep.
+- Describe only the content. A program decides the colors, positions, sizes and markup of the diagram.
+- If the figure is clearly one of the kinds above, describe it. Otherwise answer keep."""
+
 DOCS = {
     "line_chart": '"line_chart": {"kind": "line_chart", "title": "", "x_label": "Year", "y_label": "Cost", "unit": "%", '
                   '"categories": ["2019", "2020"], "series": [{"name": "Android", "values": [34, 84]}]} '
@@ -203,8 +217,8 @@ DOCS = {
 }
 
 
-def system_prompt(kinds: list[str]) -> str:
-    return SYSTEM.format(kinds=", ".join(kinds), docs="\n".join(DOCS[kind] for kind in kinds))
+def system_prompt(kinds: list[str], positive: bool = False) -> str:
+    return (SYSTEM_POSITIVE if positive else SYSTEM).format(kinds=", ".join(kinds), docs="\n".join(DOCS[kind] for kind in kinds))
 
 
 def user_prompt(figure_id: str, slide: SlideIR) -> str:
@@ -309,9 +323,11 @@ def figure_texts(pdf_path: Path, slides: list[SlideIR]) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------- the run step
-def _cache_key(png: bytes, provider: dict, model: str, kinds: list[str]) -> str:
+def _cache_key(png: bytes, provider: dict, model: str, kinds: list[str], positive: bool = False) -> str:
     digest = hashlib.sha256(png)
-    digest.update(json.dumps([provider["id"], model, sorted(kinds), PROMPT_VERSION]).encode())
+    # Only the positive prompt adds to the key, so readings cached with the original prompt stay valid.
+    digest.update(json.dumps([provider["id"], model, sorted(kinds), PROMPT_VERSION]
+                             + (["positive"] if positive else [])).encode())
     return digest.hexdigest()[:24]
 
 
@@ -327,6 +343,7 @@ def rebuild(slides: list[SlideIR], sources: dict[str, dict], provider: dict, mod
     """
     from .llm import LLMError
     kinds = knobs["diagram_kinds"]
+    positive = knobs.get("instruction_style") == "positive"
     cache = deck_dir / CACHE_DIR
     cache.mkdir(exist_ok=True)
     # Figures are cropped from the PDF: the upload itself, or the PDF a PPTX was turned into.
@@ -347,7 +364,7 @@ def rebuild(slides: list[SlideIR], sources: dict[str, dict], provider: dict, mod
             record["reason"] = "the picture file is missing"
             continue
         png = path.read_bytes()
-        key = cache / f"{figure.id}_{_cache_key(png, provider, model, kinds)}.json"
+        key = cache / f"{figure.id}_{_cache_key(png, provider, model, kinds, positive)}.json"
         if key.exists() and provider["type"] != "mock":
             reply = json.loads(key.read_text(encoding="utf-8"))["reply"]
             record["cached"] = True
@@ -355,7 +372,7 @@ def rebuild(slides: list[SlideIR], sources: dict[str, dict], provider: dict, mod
             context = {"mode": "diagram", "figure": figure.id, "figure_text": inside.get(figure.id, ""),
                        "title": slide.title, "kinds": kinds}
             try:
-                result = call(system_prompt(kinds), user_prompt(figure.id, slide), [png], context)
+                result = call(system_prompt(kinds, positive), user_prompt(figure.id, slide), [png], context)
             except LLMError as error:
                 record["reason"] = f"the model call failed: {error}"
                 continue

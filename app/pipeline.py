@@ -139,13 +139,15 @@ def places_figures(knobs: dict) -> bool:
     return knobs["output_mode"] != "raw_html"
 
 
-def _with_legend(slides: list[SlideIR], text: str, figures: bool = False) -> str:
+def _with_legend(slides: list[SlideIR], text: str, figures: bool = False, knobs: dict | None = None) -> str:
     """Put the reading notes the slides need in front of them, so they reach the model even
     when the prompts were edited in the UI."""
+    knobs = knobs or {}
     bullets = any(paragraph.bullet for slide in slides for element in slide.elements
                   for paragraph in element.paragraphs)
-    notes = ([prompts.SOURCE_LEGEND] if bullets else []) + \
-            ([figure_tools.FIGURES_NOTE] if figures and any(slide.figures for slide in slides) else [])
+    notes = ([prompts.pick(knobs, prompts.SOURCE_LEGEND, prompts.SOURCE_LEGEND_POSITIVE)] if bullets else []) + \
+            ([prompts.pick(knobs, figure_tools.FIGURES_NOTE, figure_tools.FIGURES_NOTE_POSITIVE)]
+             if figures and any(slide.figures for slide in slides) else [])
     return "\n\n".join(notes + [text])
 
 
@@ -215,7 +217,7 @@ def slides_block(deck: Deck, slides: list[SlideIR], knobs: dict) -> tuple[str, l
         text_shown = text_shown or text_visible
         blocks.append(format_slide(slide, knobs["include_notes"], text_visible, index, places_figures(knobs)))
     text = "\n\n".join(blocks)
-    return (_with_legend(slides, text, places_figures(knobs)) if text_shown else text), images
+    return (_with_legend(slides, text, places_figures(knobs), knobs) if text_shown else text), images
 
 
 def neighbours(deck: Deck, slides: list[SlideIR], before: int, after: int) -> list[SlideIR]:
@@ -240,9 +242,27 @@ def neighbours_block(deck: Deck, slides: list[SlideIR], knobs: dict) -> str:
         lines = [f"--- nearby slide {slide.number}, context only ---"]
         lines += [_element_text(element) for element in slide.elements if element.kind != "notes"] or ["(no text)"]
         blocks.append("\n".join(lines))
-    return ("Nearby slides, for context only. Do not copy any text from them and do not convert them. "
-            "Convert only the slides marked " + prompts.SLIDE_MARKER.replace("{n}", "n") + " below.\n\n"
+    note = prompts.pick(knobs, prompts.NEIGHBOURS_NOTE, prompts.NEIGHBOURS_NOTE_POSITIVE)
+    return (prompts.fill(note, {"marker": prompts.SLIDE_MARKER.replace("{n}", "n")}) + "\n\n"
             + "\n\n".join(blocks) + "\n\n")
+
+
+# The original and the positive default of each system prompt knob.
+SYSTEM_DEFAULTS = {
+    "system_template": (prompts.SYSTEM_TEMPLATE, prompts.SYSTEM_TEMPLATE_POSITIVE),
+    "system_raw": (prompts.SYSTEM_RAW, prompts.SYSTEM_RAW_POSITIVE),
+    "system_lesson": (lesson.SYSTEM_LESSON, lesson.SYSTEM_LESSON_POSITIVE),
+}
+
+
+def system_text(knobs: dict, key: str) -> str:
+    """The system prompt of knob `key`. Left at either default it follows the instruction style.
+    A prompt edited in the UI is used as written."""
+    text = knobs[key]
+    original, positive_text = SYSTEM_DEFAULTS[key]
+    if text not in (original, positive_text):
+        return text
+    return positive_text if prompts.positive(knobs) else original
 
 
 def build_prompt(deck: Deck, slides: list[SlideIR], theme: Theme, knobs: dict) -> tuple[str, str, list[bytes]]:
@@ -252,7 +272,7 @@ def build_prompt(deck: Deck, slides: list[SlideIR], theme: Theme, knobs: dict) -
     outline = ""
     if knobs["deck_context"] == "outline":
         titles = "\n".join(f"{slide.number}. {slide.title or '(no title)'}" for slide in deck.slides)
-        outline = f"Deck outline, for context only. Do not copy text from it.\n{titles}\n\n"
+        outline = f"{prompts.pick(knobs, prompts.OUTLINE_NOTE, prompts.OUTLINE_NOTE_POSITIVE)}\n{titles}\n\n"
     elif knobs["deck_context"] == "neighbours":
         outline = neighbours_block(deck, slides, knobs)
 
@@ -260,13 +280,14 @@ def build_prompt(deck: Deck, slides: list[SlideIR], theme: Theme, knobs: dict) -
         "theme": "\n".join(f"--{name}: {value}" for name, value in theme.colors().items()),
         "components": "\n".join([f"- {prompts.COMPONENT_DOCS[name]}" for name in knobs["components"]]
                                 + [prompts.ITEMS_NOTE]),
-        "enhancement": prompts.ENHANCEMENT_TEXT[knobs["enhancement"]],
+        "enhancement": prompts.pick(knobs, prompts.ENHANCEMENT_TEXT[knobs["enhancement"]],
+                                    prompts.ENHANCEMENT_TEXT_POSITIVE[knobs["enhancement"]]),
         "count": str(len(slides)),
         "outline": outline,
         "slides": slides_text,
     }
     system_key = "system_template" if knobs["output_mode"] == "template" else "system_raw"
-    return prompts.fill(knobs[system_key], values), prompts.fill(knobs["user_prompt"], values), images
+    return prompts.fill(system_text(knobs, system_key), values), prompts.fill(knobs["user_prompt"], values), images
 
 
 # ------------------------------------------------------------------ parsing
@@ -590,7 +611,7 @@ def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: S
             "number": str(slide.number),
             "findings": _findings_text(best["checks"]),
             "slides": _with_legend([slide], format_slide(slide, knobs["include_notes"], True, None,
-                                                         places_figures(knobs)), places_figures(knobs)),
+                                                         places_figures(knobs)), places_figures(knobs), knobs),
             "previous": best["raw"][:12000],
         }
         system, _, images = build_prompt(deck, [slide], theme, knobs)
@@ -625,7 +646,7 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
     with _LOCK:
         run["progress"]["message"] = "Planning the lesson" + (f", repeat {repeat}" if knobs["repeats"] > 1 else "")
     slides_text, images = slides_block(deck, slides, knobs)
-    system = prompts.fill(knobs["system_lesson"], lesson.prompt_values(knobs))
+    system = prompts.fill(system_text(knobs, "system_lesson"), lesson.prompt_values(knobs))
     context = {"slides": [slide.model_dump() for slide in slides], "theme": theme.colors(), "mode": "lesson",
                "include_notes": knobs["include_notes"], "repeat": repeat, "repair": False, "attempt": 0}
     try:

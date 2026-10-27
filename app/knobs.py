@@ -408,20 +408,31 @@ KNOBS: list[dict[str, Any]] = [
     },
     # -------------------------------------------------------------- prompts
     {
+        "key": "instruction_style", "group": "Prompts", "label": "Instruction style",
+        "type": "select", "default": "positive",
+        "options": [["negative", "Original (\"do not\" rules)"], ["positive", "Positive (what to do instead)"]],
+        "help": "How the built in rules are worded. Lecture C4 says a \"do not X\" rule makes the model focus on X, so the positive style says what to do instead. It changes every system prompt left at its default, the reading notes, the enhancement text and the figure reading prompt. A system prompt you edited below is sent as written.",
+        "expect": [
+            ["original", "The prompts the runs before 27 October 2026 used. Use it as the baseline."],
+            ["positive", "The default. Same rules, said as what to do. Compare format, added text and footer failures with the original on the same decks and seeds."],
+        ],
+        "note": "The prompt boxes below show the positive text. With the original style the original version is sent in their place while they are unchanged.",
+    },
+    {
         "key": "system_template", "group": "Prompts", "label": "System prompt (template mode)",
-        "type": "textarea", "default": prompts.SYSTEM_TEMPLATE,
+        "type": "textarea", "default": prompts.SYSTEM_TEMPLATE_POSITIVE,
         "help": "The standing instructions when the model fills templates. Placeholders: {components} {enhancement} {theme}",
         "expect": [],
     },
     {
         "key": "system_raw", "group": "Prompts", "label": "System prompt (raw HTML mode)",
-        "type": "textarea", "default": prompts.SYSTEM_RAW,
+        "type": "textarea", "default": prompts.SYSTEM_RAW_POSITIVE,
         "help": "The standing instructions when the model writes HTML itself. Placeholders: {theme} {enhancement}",
         "expect": [],
     },
     {
         "key": "system_lesson", "group": "Prompts", "label": "System prompt (lesson mode)",
-        "type": "textarea", "default": lesson.SYSTEM_LESSON,
+        "type": "textarea", "default": lesson.SYSTEM_LESSON_POSITIVE,
         "help": "The standing instructions for the lesson planner. Placeholders: {components} {explanations}",
         "expect": [],
     },

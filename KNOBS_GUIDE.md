@@ -54,6 +54,7 @@ the most confusion, so check it first when a knob seems to do nothing.
 | Text match strictness | yes | yes | yes |
 | Allowed interface words | yes | yes | yes |
 | Smallest allowed text | yes | yes | yes |
+| Instruction style | yes | yes | yes (also the figure reading prompt) |
 | System prompt (template mode) | yes | no | no |
 | System prompt (raw HTML mode) | no | yes | no |
 | System prompt (lesson mode) | no | no | yes |
@@ -302,6 +303,15 @@ What to expect:
 All prompts can be edited. **Restore default text** under each one brings the
 original back.
 
+**Instruction style** chooses how the built in rules are worded. Positive,
+the default, says every rule as what to do, because lecture C4 says a "do not
+X" rule makes the model focus on X. Original keeps the "do not" rules the runs
+before 27 October 2026 used. It changes the three system prompts while they are left at
+their default, the reading notes for bullets and figures, the deck context
+notes, the enhancement text and the figure reading prompt. A system prompt you
+edited is sent as written. The boxes show the positive text. The style
+is saved with each run and is a column in the runs CSV.
+
 | Prompt | Used in | Placeholders |
 |---|---|---|
 | System prompt (template mode) | Template | {components} {enhancement} {theme} |
@@ -343,6 +353,9 @@ shade off, so type the real brand color when you know it.
 9. **Figures: keep or rebuild.** ch01 with a vision model, figure mode keep,
    then rebuild. Compare the figures table (rebuilt, unverified, put back and
    why), the extra cost, and each diagram against its original.
+10. **Positive instructions.** Same decks, model and seed, Repeats 3, once with
+    Instruction style original and once positive. Compare format, added text
+    and footer failures in the runs CSV.
 
 ## When something looks wrong
 

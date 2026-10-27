@@ -37,6 +37,10 @@ FIGURES_NOTE = ('Some slides list figures, for example "[figures] s3f1". Each id
                 'diagram on that slide. Put every figure id in the "figures" list of the slide or section that '
                 'shows its content, for example "figures": ["s3f1"], and use each id once. A program places the '
                 'picture, so never describe a figure and never add text about it.')
+FIGURES_NOTE_POSITIVE = ('Some slides list figures, for example "[figures] s3f1". Each id stands for a picture, '
+                         'chart or diagram on that slide. Put every figure id in the "figures" list of the slide or '
+                         'section that shows its content, for example "figures": ["s3f1"], and use each id once. '
+                         'A program places the picture, so the id is all the figure needs.')
 
 
 # -------------------------------------------------------------- at upload
