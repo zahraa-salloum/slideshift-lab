@@ -171,9 +171,29 @@ def test_each_equation_gets_the_full_width_and_stays_readable(browser):
         page.set_content(html, wait_until="load")
         boxes = page.evaluate("""() => [...document.querySelectorAll('.dg-eq')].map(box => {
             const math = box.querySelector('math'), section = box.closest('.sec');
-            return {box: box.getBoundingClientRect().width, section: section.getBoundingClientRect().width,
+            return {box: box.closest('.diagram').getBoundingClientRect().width,
+                    section: section.getBoundingClientRect().width,
                     size: parseFloat(getComputedStyle(math).fontSize)}; })""")
         assert len(boxes) == 3
         for box in boxes:
             assert box["box"] >= 0.95 * box["section"], (width, box)      # a row of its own, not a narrow column
             assert box["size"] >= smallest, (width, box)                    # shrunk to fit, but never unreadable
+
+
+def test_show_original_sits_beside_an_equation_and_below_it_on_a_phone(browser):
+    """Run 996411ca6fc3: a row of its own per button made slide 26 (four equations) 28% too tall."""
+    if not browser.available:
+        pytest.skip(browser.reason)
+    html = equation_page("scroll", browser)["html"]
+    page = browser._page
+    for width, beside in ((1280, True), (390, False)):
+        page.set_viewport_size({"width": width, "height": 720})
+        page.set_content(html, wait_until="load")
+        places = page.evaluate("""() => [...document.querySelectorAll('.diagram')].map(figure => {
+            const eqs = figure.querySelector('.dg-eqs').getBoundingClientRect(),
+                  button = figure.querySelector('[data-show="dg-orig"]').getBoundingClientRect();
+            return {beside: button.left >= eqs.right && button.top < eqs.bottom,
+                    below: button.top >= eqs.bottom - 1}; })""")
+        assert len(places) == 3
+        for place in places:
+            assert place["beside" if beside else "below"], (width, place)

@@ -223,6 +223,38 @@ mode rebuild.
   the new ones are equation lines that were lost before. The deck has to be
   uploaded again for this, since figures are cut at upload.
 
+### Second equation run, one run, not yet evidence
+
+Gemini 3.5 Flash Lite, run 996411ca6fc3, 28 October 2026. Same slides and
+settings, on the deck uploaded again with the fixes.
+
+* **Reading:** 5 equation figures, all read correctly by hand, including the
+  line that was lost before (row 78). No blank pictures and no hidden text.
+* **As run:** colors, added text, lost text (100%) and figures passed. The
+  layout check failed on one screen 28% too tall, slide 26 with four equations
+  (row 85).
+* **Replayed with the fix, same reply:** the layout check passes.
+* **Still open:** the model put both labels before the equations again (row
+  83), and slide 25's equation is repeated on slide 26 (row 84).
+
+### Third equation run, one run, not yet evidence
+
+Gemini 3.5 Flash Lite, run 82d28784ae3b, 28 October 2026. Same slides and
+settings, with the row 85 fix.
+
+* **Passed every check**, the first equation run to do so. The layout check
+  passes on phone, tablet and desktop, and slide 26 fits one desktop screen.
+* **Reading:** the 5 equations are right again. Read again from scratch, one
+  figure came back as one line joined with a space where the second run gave
+  two lines, so the same picture can be read a little differently.
+* **Repair:** the first plan added a sentence of its own ("Recall and extension
+  to neural networks:"). The repair call removed it.
+* **Cost and time:** $0.0063 at paid prices, 12 model seconds, 8 of them for
+  the five figures.
+* **By hand:** slide 26 became a compare section whose two columns hold only
+  the labels, with all four equations below both columns. The labels are
+  still not beside their equations (row 83).
+
 ## Repeats
 
 * Run each setting at least 3 times to see how stable it is.

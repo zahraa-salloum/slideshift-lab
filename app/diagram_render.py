@@ -67,6 +67,10 @@ CSS = """
 .dg-tip.on{display:block}
 .dg-eq{padding:8px 0;max-width:100%;overflow-x:auto;overflow-y:hidden;container-type:inline-size}
 .dg-eq math{display:block;font-size:clamp(EQ_MIN_PX,calc(100cqi / var(--eqw,0.01)),1.25em)}
+.diagram[data-kind="equation"]{display:flex;flex-wrap:wrap;align-items:center;column-gap:16px}
+.dg-eqs{flex:1 1 260px;min-width:0}
+.diagram[data-kind="equation"]>.dg-tools{margin-top:0}
+.diagram[data-kind="equation"]>.dg-orig{flex-basis:100%}
 .dg-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;margin-top:8px}
 .dg-param{display:flex;flex-direction:column;font-size:16px}
 .dg-param input{accent-color:var(--primary);width:100%}
@@ -385,8 +389,11 @@ def _equation(spec, figure_id: str) -> tuple[str, str]:
     title = f'<div class="dg-title">{escape(spec.title)}</div>' if spec.title else ""
     # data-scroll: on a screen too narrow even at the smallest size, the equation scrolls inside
     # its own box instead of running into the page (the layout check notes it, it does not fail).
-    return title + "".join(f'<div class="dg-eq" data-scroll="x">{latex_to_mathml(latex)}</div>'
-                           for latex in spec.equations), ""
+    # One box for all lines, so the buttons can sit beside them (a row of buttons under each
+    # equation made a slide of four equations 28% too tall, run 996411ca6fc3).
+    return ('<div class="dg-eqs">' + title
+            + "".join(f'<div class="dg-eq" data-scroll="x">{latex_to_mathml(latex)}</div>'
+                      for latex in spec.equations) + "</div>"), ""
 
 
 # ---------------------------------------------------------------- flows
