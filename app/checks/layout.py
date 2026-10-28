@@ -15,7 +15,7 @@ from .. import config
 
 MEASURE_JS = r"""
 ([W, H, MIN_FONT]) => {
-  const out = {overflow: [], overlaps: [], clipped: [], small: [], colors: [], page: null};
+  const out = {overflow: [], overlaps: [], clipped: [], small: [], colors: [], page: null, scrolls: []};
   const MEDIA = new Set(['IMG', 'SVG', 'CANVAS', 'VIDEO', 'TABLE', 'IFRAME']);
   const describe = el => {
     let name = el.tagName.toLowerCase();
@@ -82,13 +82,17 @@ MEASURE_JS = r"""
       if (parseFloat(style.strokeWidth) > 0) addColor('stroke', style.stroke, el);
     }
 
-    // clipped or scrolling boxes
+    // clipped or scrolling boxes. A box the page made to scroll sideways on purpose (data-scroll="x",
+    // a wide equation on a phone) is reported apart, as long as nothing is cut off from top to bottom.
     if (el !== document.body && !svgChild && ['hidden', 'clip', 'auto', 'scroll'].some(
         v => style.overflowX === v || style.overflowY === v)) {
-      if (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2) {
-        out.clipped.push(describe(el));
-      }
+      const tall = el.scrollHeight > el.clientHeight + 2, wide = el.scrollWidth > el.clientWidth + 2;
+      if (wide && !tall && el.getAttribute('data-scroll') === 'x') out.scrolls.push(describe(el));
+      else if (tall || wide) out.clipped.push(describe(el));
     }
+    // Inside such a box only the part on screen counts.
+    const scroller = el.parentElement ? el.parentElement.closest('[data-scroll="x"]') : null;
+    const view = scroller ? scroller.getBoundingClientRect() : null;
 
     // content boxes used for the overflow and overlap tests
     let rect = null;
@@ -101,12 +105,20 @@ MEASURE_JS = r"""
       if (rect.width < 1 || rect.height < 1) rect = box;
       // SVG text shrinks with its drawing, so its size on screen is the font size times the drawing's scale.
       const ctm = svgChild && el.getScreenCTM ? el.getScreenCTM() : null;
-      const size = parseFloat(style.fontSize) * (ctm ? Math.hypot(ctm.a, ctm.b) : 1);
+      // Indices and limits in an equation are smaller by design, so an equation is measured at its own size.
+      const math = el.closest('math');
+      const size = math ? parseFloat(getComputedStyle(math).fontSize)
+                        : parseFloat(style.fontSize) * (ctm ? Math.hypot(ctm.a, ctm.b) : 1);
       if (size && size < MIN_FONT && style.visibility !== 'hidden') {
         out.small.push(describe(el) + ' at ' + size.toFixed(1) + 'px');
       }
     }
     if (!rect) continue;
+    if (view) {
+      const l = Math.max(rect.left, view.left), r = Math.min(rect.right, view.right);
+      if (r - l < 1) continue;
+      rect = {left: l, right: r, top: rect.top, bottom: rect.bottom, width: r - l, height: rect.height};
+    }
     if (rect.right > W + 2 || rect.bottom > H + 2 || rect.left < -2 || rect.top < -2) {
       out.overflow.push(describe(el) + ' reaches ' + Math.round(rect.right) + ' x ' + Math.round(rect.bottom));
     }
@@ -279,7 +291,7 @@ def check_layout(data: dict | None, blocked: list[str], reason: str = "") -> dic
     findings += [{"kind": "overflow", "detail": f"Outside the slide: {item}"} for item in data["overflow"][:10]]
     findings += [{"kind": "overlap", "detail": item} for item in data["overlaps"][:10]]
     findings += [{"kind": "clipped", "detail": f"Content is cut off or scrolls inside {item}"}
-                 for item in data["clipped"][:10]]
+                 for item in (data["clipped"] + data.get("scrolls", []))[:10]]
     findings += [{"kind": "small_text", "detail": f"Text too small: {item}"} for item in data["small"][:10]]
     findings += [{"kind": "external", "detail": f"Tried to load an external file: {url}"} for url in blocked[:10]]
 

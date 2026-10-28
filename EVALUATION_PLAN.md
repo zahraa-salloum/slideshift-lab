@@ -202,6 +202,27 @@ same settings.
 * **Correction to the first comparison above:** both runs there really did drop
   the rank column. In the three runs since, the model kept it.
 
+### First equation run, one run, not yet evidence
+
+Gemini 3.5 Flash Lite, run f2522d729837, 27 October 2026. Feed Forward Neural
+Networks BackProp.pdf, slides 25 and 26, lesson mode in slides style, figure
+mode rebuild.
+
+* **Reading:** all four equation pictures were read as LaTeX, and compared by
+  hand with the slides they are right. They can not be verified automatically,
+  since the pictures have no text of their own (shown as unverified).
+* **As run, the lesson failed the layout check:** the equations sat side by
+  side and overlapped (row 75). Two empty boxes and a hidden line came from the
+  animation step on slide 25 (rows 76 and 77), and one equation line was lost
+  at upload (row 78).
+* **Replayed with the fixes, same equations:** each equation has its own row,
+  the layout check passes on phone, tablet and desktop, and the rendering
+  matches the slide (rows 80 and 81). On a phone the two long equations sit at
+  14 px and scroll inside their box.
+* **Deck read again:** 119 figures on 41 slides instead of 33 on 17. Most of
+  the new ones are equation lines that were lost before. The deck has to be
+  uploaded again for this, since figures are cut at upload.
+
 ## Repeats
 
 * Run each setting at least 3 times to see how stable it is.

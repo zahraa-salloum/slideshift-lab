@@ -56,7 +56,9 @@ COMPONENTS: dict[str, tuple[str, str]] = {
     "callout": ("One key statement or definition that deserves to stand alone.",
                 '{"component": "callout", "heading": "...", "text": "the statement"}'),
     "figure": ("A picture, chart or diagram from the slides that has no text of its own to go with it, for "
-               "example a slide with only a title and a chart. Any other section may also carry figures.",
+               "example a slide with only a title and a chart. Any other section may also carry figures. "
+               "When a line of slide text introduces a figure, such as a label above an equation, give that "
+               "line and its figure a section of their own, so they stay together.",
                '{"component": "figure", "heading": "...", "figures": ["s3f1"]}'),
     "quiz": ("Two to four multiple choice questions that test the lesson. This is new text written by you, "
              "so every fact in it must come from the slides.",
@@ -146,7 +148,10 @@ SCREEN_PROBE = """() => Array.from(document.querySelectorAll('.screen')).map(s =
     if (!Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim())) return;
     /* SVG text shrinks with its drawing, so its size on screen is its font size times the drawing's scale. */
     const ctm = el.closest('svg') && el.getScreenCTM ? el.getScreenCTM() : null;
-    const px = parseFloat(getComputedStyle(el).fontSize) * (ctm ? Math.hypot(ctm.a, ctm.b) : 1);
+    /* Indices in an equation are smaller by design, so an equation counts at its own size. */
+    const math = el.closest('math');
+    const px = math ? parseFloat(getComputedStyle(math).fontSize)
+                    : parseFloat(getComputedStyle(el).fontSize) * (ctm ? Math.hypot(ctm.a, ctm.b) : 1);
     if (px && (!smallest || px < smallest)) smallest = px; });
   const joined = Array.from(s.querySelectorAll('[data-joined]')).map(x => +x.dataset.joined);
   const size = [s.scrollHeight, s.clientHeight, smallest, inner ? s.scrollHeight - inner.offsetHeight : 0, joined];
@@ -462,6 +467,9 @@ def _layout_check(per_width: dict[str, dict], blocked: list[str], reason: str,
                      for item in data["clipped"][:5]]
         findings += [{"kind": "small_text", "detail": f"{at} text is too small: {item}"}
                      for item in data["small"][:5]]
+        findings += [{"kind": "note", "detail": f"{at} this is too wide even at the smallest size, so it "
+                                                f"scrolls sideways inside its own box: {item}"}
+                     for item in data.get("scrolls", [])[:5]]
     findings += [{"kind": "external", "detail": f"Tried to load an external file: {url}"} for url in blocked[:10]]
     findings += [{"kind": "tall_screen" if tall_fails else "note", "detail": detail}
                  for detail in (tall_screens or [])[:10]]

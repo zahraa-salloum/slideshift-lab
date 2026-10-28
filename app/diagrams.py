@@ -306,18 +306,29 @@ def check_labels(spec, figure_text: str, strictness: float) -> tuple[str, list[s
 
 # ---------------------------------------------------------------- the text inside a figure
 def figure_texts(pdf_path: Path, slides: list[SlideIR]) -> dict[str, str]:
-    """The PDF text inside each figure's area, by figure id. Empty for a pure picture."""
+    """The PDF text inside each figure's area, by figure id. Empty for a pure picture.
+
+    A figure uses the box saved at upload. A deck read before boxes were saved falls back to
+    the areas found now, but only when they still match its figures one for one, so a changed
+    rule never pairs a figure with the text of another."""
     from .figures import find_areas
     found: dict[str, str] = {}
     if not pdf_path.exists():
         return found
     with pymupdf.open(pdf_path) as doc:
-        areas = find_areas(doc)
+        areas = None
         for slide in slides:
             index = slide.number - 1
-            if not 0 <= index < len(areas):
+            if not 0 <= index < doc.page_count:
                 continue
-            for figure, (rect, _) in zip(slide.figures, areas[index]):
+            if all(figure.box for figure in slide.figures):
+                rects = [pymupdf.Rect(figure.box) for figure in slide.figures]
+            else:
+                areas = areas if areas is not None else find_areas(doc)
+                rects = [rect for rect, _ in areas[index]]
+                if len(rects) != len(slide.figures):
+                    continue
+            for figure, rect in zip(slide.figures, rects):
                 found[figure.id] = " ".join(doc[index].get_text(clip=rect).split())
     return found
 

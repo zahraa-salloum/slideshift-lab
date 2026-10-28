@@ -30,6 +30,11 @@ MAX_AREA = 0.9            # a picture covering more than this is a background or
 REPEAT_SHARE = 0.5        # a picture on more than this share of the pages is a logo
 MAX_WIDTH_PX = 1400       # figures are saved at most this wide
 MIN_SHAPE_PT = 20         # a drawn shape shorter than this on both sides is a bullet mark, not part of a diagram
+MIN_STRIP_PT = 20         # a picture this tall or more and STRIP_RATIO times as wide is a line of an equation
+STRIP_RATIO = 4
+BLANK_SHARE = 0.995       # an area this much in one color shows nothing (it is covered, for example)
+MAX_COVERED = 0.5         # a picture with more than this share painted over by later shapes is hidden
+SEE_ZOOM = 1.5            # page render used to tell what is really visible
 
 _SHOWN = re.compile(r'data-figure="([^"]+)"')
 
@@ -49,6 +54,57 @@ def _is_inside(inner: pymupdf.Rect, outer: pymupdf.Rect) -> bool:
             and inner.x1 <= outer.x1 + 2 and inner.y1 <= outer.y1 + 2)
 
 
+def see(page: pymupdf.Page) -> pymupdf.Pixmap:
+    """The page as a reader sees it, for blank()."""
+    return page.get_pixmap(matrix=pymupdf.Matrix(SEE_ZOOM, SEE_ZOOM), alpha=False)
+
+
+def blank(seen: pymupdf.Pixmap, rect: pymupdf.Rect, background: tuple | None = None) -> bool:
+    """Whether `rect` (page points) shows nothing on the rendered page: one color only, and with
+    `background`, that color. A picture or text under a covering shape, as on the earlier steps
+    of an animated slide, is blank."""
+    area = (rect * pymupdf.Matrix(SEE_ZOOM, SEE_ZOOM)).irect & seen.irect
+    if area.is_empty:
+        return True
+    share, color = seen.color_topusage(area)
+    return share >= BLANK_SHARE and (background is None or tuple(color) == tuple(background))
+
+
+def _covered(log: list, rect: pymupdf.Rect) -> float:
+    """The share of picture `rect` that shapes drawn after it paint over, from the page's drawing
+    order (`log` is page.get_bboxlog()). The earlier steps of an animated slide hide pictures
+    under boxes like this, and a cover with borders or text on it is not one plain color."""
+    start = next((index for index, (kind, box) in enumerate(log)
+                  if kind == "fill-image" and all(abs(a - b) <= 1.5 for a, b in zip(box, rect))), None)
+    if start is None:
+        return 0.0
+    later = [pymupdf.Rect(box) for kind, box in log[start + 1:] if kind in ("fill-path", "fill-image", "fill-shade")]
+    if not later:
+        return 0.0
+    points = [pymupdf.Point(rect.x0 + (i + 0.5) * rect.width / 24, rect.y0 + (j + 0.5) * rect.height / 8)
+              for i in range(24) for j in range(8)]
+    return sum(any(point in box for box in later) for point in points) / len(points)
+
+
+def _strip(rect: pymupdf.Rect) -> bool:
+    return rect.height >= MIN_STRIP_PT and rect.width >= STRIP_RATIO * rect.height
+
+
+def _join_strips(found: list[tuple[int, int, pymupdf.Rect]]) -> list[tuple[int, int, pymupdf.Rect]]:
+    """Pieces of one equation line, drawn as pictures side by side, become one area."""
+    strips = sorted((item for item in found if _strip(item[2])), key=lambda item: item[2].x0)
+    joined: list[tuple[int, int, pymupdf.Rect]] = []
+    for xref, width, rect in strips:
+        last = joined[-1] if joined else None
+        if last:
+            shared = min(last[2].y1, rect.y1) - max(last[2].y0, rect.y0)
+            if shared >= 0.5 * min(last[2].height, rect.height) and rect.x0 - last[2].x1 <= 2 * rect.height:
+                joined[-1] = (last[0], last[1] + width, last[2] | rect)
+                continue
+        joined.append((xref, width, rect))
+    return [item for item in found if not _strip(item[2])] + joined
+
+
 def find_areas(doc: pymupdf.Document) -> list[list[tuple[pymupdf.Rect, int]]]:
     """For each page, the areas of its figures as (rect, picture width in pixels), top to bottom."""
     placed: list[list[tuple[int, int, pymupdf.Rect]]] = []
@@ -66,12 +122,21 @@ def find_areas(doc: pymupdf.Document) -> list[list[tuple[pymupdf.Rect, int]]]:
     for page, found in zip(doc, placed):
         page_area = page.rect.width * page.rect.height
         kept: list[tuple[pymupdf.Rect, int]] = []
-        for xref, pixel_width, rect in found:
-            if rect.is_empty or min(rect.width, rect.height) < MIN_SIDE_PT:
+        seen = background = None
+        log = page.get_bboxlog() if found else []
+        shown = [item for item in found if _covered(log, item[2]) <= MAX_COVERED]
+        for xref, pixel_width, rect in _join_strips(shown):
+            if rect.is_empty or rect.width * rect.height > MAX_AREA * page_area:
                 continue
-            if not MIN_AREA * page_area <= rect.width * rect.height <= MAX_AREA * page_area:
+            if not _strip(rect) and (min(rect.width, rect.height) < MIN_SIDE_PT
+                                     or rect.width * rect.height < MIN_AREA * page_area):
                 continue
             if doc.page_count >= 3 and pages_with[xref] > REPEAT_SHARE * doc.page_count:
+                continue
+            if seen is None:
+                seen = see(page)
+                background = seen.color_topusage()[1]
+            if blank(seen, rect, background):
                 continue
             kept.append((rect, pixel_width))
         # A picture that sits inside a bigger one is part of it.
@@ -115,7 +180,8 @@ def extract(pdf_path: Path, slides: list[SlideIR], out_dir: Path) -> None:
                 figure_id = f"s{slide.number}f{index}"
                 name = f"figure_{figure_id}.png"
                 pixmap.save(out_dir / name)
-                slide.figures.append(Figure(id=figure_id, file=name, width=pixmap.width, height=pixmap.height))
+                slide.figures.append(Figure(id=figure_id, file=name, width=pixmap.width, height=pixmap.height,
+                                            box=[round(value, 2) for value in rect]))
 
 
 # -------------------------------------------------------------- at a run

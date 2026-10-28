@@ -64,6 +64,7 @@ button{font:inherit;color:inherit;text-align:left;cursor:pointer}
 .slides .fig img{max-height:56vh}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;align-items:center}
 .slides .figs .fig img{max-height:46vh}
+.figs>.diagram[data-kind="equation"]{grid-column:1/-1}
 .points>li{position:relative;padding-left:26px;margin-top:10px}
 .points>li:first-child{margin-top:0}
 .points>li::before{content:"";position:absolute;left:4px;top:.62em;width:9px;height:9px;border-radius:2px;background:var(--accent)}

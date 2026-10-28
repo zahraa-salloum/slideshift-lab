@@ -54,6 +54,8 @@ class Figure(BaseModel):
     file: str
     width: int
     height: int
+    # Where it sits on the PDF page, in points. Empty for decks uploaded before it was saved.
+    box: list[float] = Field(default_factory=list)
 
 
 class SlideIR(BaseModel):

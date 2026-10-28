@@ -31,6 +31,7 @@ NARROW = {"chart": (330, 280), "flow": 330, "plot": (330, 280)}
 # since a tall flow squeezed into the cap would have text too small to read.
 SLIDES_MIN_HEIGHT_PX = 250
 SERIES_CLASSES = 4        # dg-c0 to dg-c3, see CSS
+EQUATION_MIN_PX = 14      # an equation shrinks to fit its box down to this size, then scrolls inside it
 
 CSS = """
 .diagram{position:relative;container-type:inline-size;width:100%;min-width:0;margin:16px 0 0}
@@ -64,8 +65,8 @@ CSS = """
 .dg-tip{position:absolute;pointer-events:none;background:var(--text);color:var(--background);
   padding:3px 9px;border-radius:6px;font-size:16px;white-space:nowrap;display:none}
 .dg-tip.on{display:block}
-.dg-eq{font-size:1.25em;padding:8px 0;max-width:100%}
-.dg-eq math{display:block}
+.dg-eq{padding:8px 0;max-width:100%;overflow-x:auto;overflow-y:hidden;container-type:inline-size}
+.dg-eq math{display:block;font-size:clamp(EQ_MIN_PX,calc(100cqi / var(--eqw,0.01)),1.25em)}
 .dg-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;margin-top:8px}
 .dg-param{display:flex;flex-direction:column;font-size:16px}
 .dg-param input{accent-color:var(--primary);width:100%}
@@ -84,7 +85,7 @@ CSS = """
 }
 """
 
-CSS = CSS.replace("FLOOR_PX", f"{SLIDES_MIN_HEIGHT_PX}px")
+CSS = CSS.replace("FLOOR_PX", f"{SLIDES_MIN_HEIGHT_PX}px").replace("EQ_MIN_PX", f"{EQUATION_MIN_PX}px")
 
 SCRIPT = """
 (function(){
@@ -101,6 +102,17 @@ function plotPath(c,p){var x0=c.x[0],x1=c.x[1],y0=c.y[0],y1=c.y[1],b=c.box,d='',
     var px=b[0]+(x-x0)/(x1-x0)*b[2],py=b[1]+b[3]-(y-y0)/(y1-y0)*b[3];
     d+=(pen?'L':'M')+px.toFixed(1)+' '+py.toFixed(1);pen=true;}
   return d;}
+// Each equation's natural width in em, measured once off screen (hidden slides measure as 0).
+// CSS then sizes it to its box: 100cqi / --eqw, between EQUATION_MIN_PX and its normal size.
+var eqs=document.querySelectorAll('.dg-eq');
+if(eqs.length){var probe=document.createElement('div');
+  probe.style.cssText='position:absolute;left:-99999px;top:0;visibility:hidden;width:max-content;font-size:100px';
+  document.body.appendChild(probe);
+  eqs.forEach(function(box){var m=box.querySelector('math');if(!m){return;}
+    var c=m.cloneNode(true);c.style.fontSize='100px';probe.appendChild(c);
+    var w=c.getBoundingClientRect().width;probe.removeChild(c);
+    if(w>0){box.style.setProperty('--eqw',(w/100*1.02).toFixed(3));}});
+  probe.remove();}
 document.querySelectorAll('.diagram').forEach(function(f){
   var tip=f.querySelector('.dg-tip');
   f.addEventListener('pointerover',function(e){var t=e.target.closest&&e.target.closest('[data-tip]');
@@ -338,12 +350,43 @@ def latex_to_mathml(latex: str) -> str:
         for name, value in _ATTRIBUTE.findall(attributes):
             if name.lower() not in MATHML_ATTRIBUTES or "javascript" in value.lower() or "(" in value:
                 raise DiagramError(f"the equation produced the attribute {name}, which is not allowed")
+    # TeX puts a thin space after \log, \sin and the like unless a bracket follows. The browser
+    # does not, so "\log h" came out as "logh".
+    return _limits_above_and_below(_FUNCTION_NAME.sub(r'\1<mspace width="0.1667em"></mspace>', markup))
+
+
+_SCRIPTS = {"msubsup": "munderover", "msub": "munder", "msup": "mover"}
+_BIG_OPERATOR = re.compile(r"<(msubsup|msub|msup)><mo>&#x(?:02211|0220F|02210|022C3|022C2);</mo>")
+
+
+def _limits_above_and_below(markup: str) -> str:
+    """A sum or product in a displayed equation has its limits above and below it. Inside
+    \\left[ ... \\right] the converter puts them beside it instead, so those are moved."""
+    while match := _BIG_OPERATOR.search(markup):
+        tag = match.group(1)
+        depth, position = 0, match.start()
+        for found in re.finditer(rf"<(/?){tag}>", markup[match.start():]):
+            depth += -1 if found.group(1) else 1
+            if depth == 0:
+                position = match.start() + found.start()
+                break
+        new = _SCRIPTS[tag]
+        markup = (markup[:match.start()] + f"<{new}>" + markup[match.start() + len(tag) + 2:position]
+                  + f"</{new}>" + markup[position + len(tag) + 3:])
     return markup
+
+
+_FUNCTION_NAME = re.compile(r"(<mi>(?:log|ln|lg|exp|sin|cos|tan|cot|sec|csc|sinh|cosh|tanh|arcsin|arccos|arctan|"
+                            r"max|min|sup|inf|lim|det|dim|ker|arg|deg|gcd|Pr)</mi>)"
+                            r"(?!<mo[^>]*>(?:\(|\[|&#x00028;|&#x0005B;|\|))")
 
 
 def _equation(spec, figure_id: str) -> tuple[str, str]:
     title = f'<div class="dg-title">{escape(spec.title)}</div>' if spec.title else ""
-    return title + "".join(f'<div class="dg-eq">{latex_to_mathml(latex)}</div>' for latex in spec.equations), ""
+    # data-scroll: on a screen too narrow even at the smallest size, the equation scrolls inside
+    # its own box instead of running into the page (the layout check notes it, it does not fail).
+    return title + "".join(f'<div class="dg-eq" data-scroll="x">{latex_to_mathml(latex)}</div>'
+                           for latex in spec.equations), ""
 
 
 # ---------------------------------------------------------------- flows

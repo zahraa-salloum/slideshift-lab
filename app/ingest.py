@@ -66,14 +66,21 @@ def _is_marker(span: dict, following: dict | None) -> bool:
 
 
 def _pdf_rows(page: pymupdf.Page) -> list[dict]:
-    """One entry per visual line of text, in the order the PDF stores them."""
+    """One entry per visual line of text, in the order the PDF stores them. A line that shows
+    nothing on the rendered page (covered by a shape, as on the earlier steps of an animated
+    slide) is left out, since it is not on the slide a reader sees."""
     lines: list[dict] = []
+    seen = None
     for block in page.get_text("dict").get("blocks", []):
         if block.get("type") != 0:
             continue
         for line in block.get("lines", []):
             spans = [span for span in line.get("spans", []) if span.get("text")]
             if not any(span["text"].strip() for span in spans):
+                continue
+            if seen is None:
+                seen = figures.see(page)
+            if figures.blank(seen, pymupdf.Rect(line["bbox"])):
                 continue
             x0, y0, x1, _ = line["bbox"]
             last = lines[-1] if lines else None

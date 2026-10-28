@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (310, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (322, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -89,8 +89,11 @@ structure kept or free).
 - No PPTX output yet, only HTML.
 - Pictures and charts are kept as cropped figures. Equations, diagrams drawn
   with shapes and the numbers inside charts are not, unless figure mode is
-  "rebuild", which redraws figures that are pictures. Three real runs so far
-  (Gemini 3.5 Flash Lite). Pictures with no text inside can not be verified.
+  "rebuild", which redraws figures that are pictures. Four real runs so far
+  (Gemini 3.5 Flash Lite), one with equations. Pictures with no text inside
+  can not be verified. Text and pictures hidden under a shape (animation
+  steps) are left out at upload. An animation step and its full slide still
+  both become content.
 - Only Llama 4 Scout on Cloudflare and Gemini 3.5 Flash Lite have been run for
   real. Scout plans plainly and often leaves out component names. Gemini Flash
   Lite followed the format and planned a richer lesson.
