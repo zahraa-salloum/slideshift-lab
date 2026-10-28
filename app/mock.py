@@ -122,10 +122,10 @@ def generate(context: dict, knobs: dict, system: str, user_text: str) -> str:
         from .diagrams import mock_reply   # imported here, as for lesson mode
         return mock_reply(context, knobs, sloppy)
     if context.get("mode") == "lesson":
-        from .lesson import mock_plan   # imported here because lesson.py is not needed by the other modes
+        from .lesson import mock_patch, mock_plan   # imported here because lesson.py is not needed by the other modes
         salt = seed if seed is not None else time.time_ns()
         rng = random.Random(f"{salt}-lesson-{context.get('repeat', 0)}-{context.get('attempt', 0)}")
-        return mock_plan(context, knobs, sloppy, rng)
+        return (mock_patch if context.get("previous") else mock_plan)(context, knobs, sloppy, rng)
     parts = []
     for slide in context.get("slides", []):
         salt = seed if seed is not None else time.time_ns()

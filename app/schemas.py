@@ -163,6 +163,21 @@ def uneven_rows(headers: list[str], rows: list[list[str]]) -> bool:
     return len(widths) > 1
 
 
+# The fields each template layout puts on the slide (render.py). "title" and "figures" are checked elsewhere.
+CONTENT_FIELDS = ("subtitle", "text", "items", "left", "right", "headers", "rows", "question", "options",
+                  "explanation")
+SHOWN_FIELDS: dict[str, set[str]] = {
+    "title": {"subtitle"},
+    "bullets": {"items"},
+    "steps": {"items"},
+    "two_column": {"left", "right"},
+    "table": {"text", "headers", "rows"},
+    "callout": {"text", "items"},
+    "figure": {"text"},
+    "quiz": {"question", "options", "explanation"},
+}
+
+
 class SlideSpec(BaseModel):
     """One slide as described by the model in template mode."""
     layout: Layout
@@ -197,6 +212,14 @@ class SlideSpec(BaseModel):
         issues: list[str] = []
         if self.layout not in allowed_layouts:
             issues.append(f"layout '{self.layout}' is not in the allowed list {allowed_layouts}")
+        # A field the layout does not show would vanish from the slide with no check noticing it
+        # (run 5e0fc2abf03c, slide 12: a caption put in "items" of a figure slide).
+        shown = SHOWN_FIELDS[self.layout]
+        for name in CONTENT_FIELDS:
+            if name not in shown and getattr(self, name):
+                issues.append(f"layout '{self.layout}' does not show '{name}', so that text would be lost. "
+                              f"Put it in a field this layout shows ({', '.join(sorted(shown))}) or choose "
+                              "another layout")
         if self.layout in ("bullets", "steps") and not self.items:
             issues.append(f"layout '{self.layout}' needs a non empty items list")
         elif self.layout == "steps" and len(self.items) < 2:

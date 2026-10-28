@@ -17,6 +17,7 @@ BASE_FONT_PX = 24
 SMALLEST_EM = 0.85          # the smallest scaled text in the stylesheet (table cells)
 FIT_SCALES = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5]
 WIDE = 1.4                  # a figure this many times wider than tall goes under the text, not beside it
+DENSE_ROWS = 8              # a table with more rows gets tighter rows, so a long one still fits the slide
 
 CSS = """
 *{box-sizing:border-box}
@@ -46,6 +47,9 @@ ol>li::before{content:counter(step);position:absolute;left:0;top:0;color:var(--p
 table{border-collapse:collapse;width:100%%;font-size:0.85em}
 th{background:var(--primary);color:var(--background);text-align:left;padding:10px 14px}
 td{padding:10px 14px;border-bottom:2px solid var(--primary)}
+table.dense{line-height:1.2}
+table.dense th,table.dense td{padding:0.25em 0.6em}
+.caption{margin:0 0 14px 0}
 .callout{border-left:12px solid var(--accent);padding:6px 0 6px 28px;font-size:1.3em;margin-bottom:24px}
 .controls{margin-top:22px}
 button{font:inherit;font-size:0.85em;padding:8px 22px;margin-right:12px;cursor:pointer;
@@ -157,6 +161,7 @@ def _content(spec: SlideSpec) -> tuple[str, str]:
             columns.append(f'<div class="col">{heading}{_list(column.items if column else [])}</div>')
         return f'<div class="cols">{"".join(columns)}</div>', ""
 
+    caption = f'<p class="caption">{escape(spec.text)}</p>' if spec.text else ""
     if spec.layout == "table":
         header = ""
         if spec.headers:
@@ -164,14 +169,15 @@ def _content(spec: SlideSpec) -> tuple[str, str]:
         rows = "".join(
             "<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>" for row in spec.rows
         )
-        return f"<table>{header}{rows}</table>", ""
+        dense = ' class="dense"' if len(spec.rows) > DENSE_ROWS else ""
+        return f"{caption}<table{dense}>{header}{rows}</table>", ""
 
     if spec.layout == "callout":
         box = f'<div class="callout">{escape(spec.text)}</div>' if spec.text else ""
         return box + (_list(spec.items) if spec.items else ""), ""
 
     if spec.layout == "figure":
-        return "", ""
+        return caption, ""
 
     # quiz
     options = "".join(f'<button type="button">{escape(option)}</button>' for option in spec.options)

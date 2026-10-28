@@ -16,7 +16,7 @@ import re
 import time
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError, field_validator
 
 from . import diagrams, errors, figures as figure_tools, prompts, replies
 from .checks.colors import check_colors
@@ -139,7 +139,7 @@ RULE_SLIDES_KEEP = ('The lesson is shown as slides, with one screen for each ori
                     'sections of a slide compact.')
 # Reads each screen as the reader sees it: [content height, screen height], in screen order.
 # Per screen: [content height, screen height, smallest text in px, height of the screen's own padding,
-# the figure sections that joined it (lesson_render.render_lesson, alone)].
+# the figure sections that joined it (lesson_render.render_lesson, alone), the plan sections on it].
 SCREEN_PROBE = """() => Array.from(document.querySelectorAll('.screen')).map(s => {
   const shown = s.classList.contains('active'); s.classList.add('active');
   const inner = s.querySelector('.inner');
@@ -154,10 +154,13 @@ SCREEN_PROBE = """() => Array.from(document.querySelectorAll('.screen')).map(s =
                     : parseFloat(getComputedStyle(el).fontSize) * (ctm ? Math.hypot(ctm.a, ctm.b) : 1);
     if (px && (!smallest || px < smallest)) smallest = px; });
   const joined = Array.from(s.querySelectorAll('[data-joined]')).map(x => +x.dataset.joined);
-  const size = [s.scrollHeight, s.clientHeight, smallest, inner ? s.scrollHeight - inner.offsetHeight : 0, joined];
+  const sections = [...new Set(Array.from(s.querySelectorAll('[data-section]')).map(x => +x.dataset.section))];
+  const size = [s.scrollHeight, s.clientHeight, smallest, inner ? s.scrollHeight - inner.offsetHeight : 0, joined,
+                sections];
   if (!shown) s.classList.remove('active'); return size; })"""
 MAX_FIT = 1.15        # a screen up to 15% too tall is shrunk to fit by code, a taller one stays a failure
 
+# Used only when the previous reply gave no usable plan, so there is nothing to patch.
 REPAIR_LESSON = """Your previous lesson plan failed these automatic checks:
 
 {findings}
@@ -169,6 +172,24 @@ Your previous plan:
 {previous}
 {rules}
 Return the corrected plan as one JSON object in exactly the same format. Change only what is needed to pass the checks."""
+
+# The normal repair: the model returns only the sections it changes, code merges them (apply_patch),
+# so sections that passed can not change by accident and a long lesson costs a short reply.
+REPAIR_PATCH = """Your previous lesson plan failed these automatic checks:
+
+{findings}
+
+Source slides:
+{slides}
+
+Your previous plan, with its sections numbered:
+{previous}
+{rules}
+Fix only the sections the findings are about. Return one JSON object that holds only your changes:
+{"replace": {"3": {...section 3 corrected, written in full...}}, "insert_after": {"5": [{...a new section...}]}, "remove": [7]}
+Every key is optional. The numbers are the section numbers above. "insert_after" with "0" puts sections before section 1. Text missing from the page goes into the section made from its slide, or into a new section. Add "title" or "subtitle" only to change them. Write every new or replaced section in full, in the same format as in the plan. A section you do not name stays exactly as it is. Do not return the whole plan."""
+PATCH_KEYS = ("replace", "insert_after", "remove", "title", "subtitle")
+MAX_PREVIOUS_CHARS = 20000     # the previous plan shown in a repair, cut at a section boundary
 
 
 # ------------------------------------------------------------------- schema
@@ -229,6 +250,9 @@ class Section(BaseModel):
     rows: list[list[str]] = Field(default_factory=list)
     questions: list[Question] = Field(default_factory=list)
     figures: list[str] = Field(default_factory=list)     # ids of figures from the slides, placed by code
+    # The section's place in the plan, from 1. Set by lesson_render.number_sections and put on the page
+    # as data-section, so a finding can say which section it is about and a repair can patch only that one.
+    _number: int = PrivateAttr(default=0)
 
     model_config = {"extra": "ignore"}
 
@@ -444,6 +468,132 @@ def parse_plan(reply: str, allowed: list[str]) -> tuple[LessonPlan | None, list[
     return (None, problems) if problems else (plan, notes + replies.extra_note(rest))
 
 
+# ------------------------------------------------------------------ repairs
+def _compact(value: object) -> object:
+    """A plan part without its empty fields, so the previous plan in a repair stays short."""
+    if isinstance(value, dict):
+        return {key: _compact(item) for key, item in value.items() if item not in ("", [], {}, None)}
+    if isinstance(value, list):
+        return [_compact(item) for item in value]
+    return value
+
+
+def numbered_plan(spec: dict) -> str:
+    """The previous plan for a repair: title and subtitle, then one line per numbered section."""
+    lines = [json.dumps({"title": spec.get("title", ""), "subtitle": spec.get("subtitle", "")}, ensure_ascii=False)]
+    sections = spec.get("sections") or []
+    size = len(lines[0])
+    for position, section in enumerate(sections, start=1):
+        line = f"Section {position}: {json.dumps(_compact(section), ensure_ascii=False)}"
+        if size + len(line) > MAX_PREVIOUS_CHARS:
+            lines.append(f"(Sections {position} to {len(sections)} are not shown. They stay as they are.)")
+            break
+        lines.append(line)
+        size += len(line)
+    return "\n".join(lines)
+
+
+def _positions(value: object, name: str, lowest: int, count: int, problems: list[str]) -> list[int | None]:
+    """The section numbers a patch names, as keys or a list, in order. A wrong one is None and
+    adds a problem."""
+    numbers: list[int | None] = []
+    for raw in value:
+        try:
+            number = int(str(raw).strip())
+        except ValueError:
+            problems.append(f'{replies.BAD_PATCH}: "{name}" names "{raw}", which is not a section number.')
+            numbers.append(None)
+            continue
+        if not lowest <= number <= count:
+            problems.append(f'{replies.BAD_PATCH}: "{name}" names section {number}, but the plan has '
+                            f"sections 1 to {count}.")
+            numbers.append(None)
+            continue
+        numbers.append(number)
+    return numbers
+
+
+def apply_patch(previous: dict, reply: str) -> tuple[dict | None, list[str]]:
+    """The plan after a repair. With a plan, the list holds warnings, without one, the problems.
+
+    `previous` is the plan the repair was asked to fix (the outcome's "spec"). A reply that is a
+    whole plan instead of changes is used as it is, with a warning, since it is still a plan.
+    """
+    text = (reply or "").strip()
+    before = None
+    while before != text:
+        before = text
+        text = _FENCE.sub("", text).strip()
+    try:
+        data, rest = replies.read_object(text)
+    except json.JSONDecodeError as error:
+        return None, [f"The JSON is not valid: {error.msg} at character {error.pos}."]
+    except ValueError:
+        return None, ["The reply does not contain a JSON object."]
+    notes = replies.extra_note(rest)
+    if not isinstance(data, dict):
+        return None, [f"{replies.BAD_PATCH}: the reply is not a JSON object."]
+    if isinstance(data.get("sections"), list) and not any(key in data for key in PATCH_KEYS[:3]):
+        return data, [replies.FULL_PLAN] + notes
+    if not any(key in data for key in PATCH_KEYS):
+        return None, [f"{replies.BAD_PATCH}: the reply has none of the keys {', '.join(PATCH_KEYS)}."]
+
+    old = list(previous.get("sections") or [])
+    count = len(old)
+    replace = data.get("replace") or {}
+    inserts = data.get("insert_after") or {}
+    remove = data.get("remove") or []
+    remove = [remove] if isinstance(remove, (int, str)) else remove
+    if not isinstance(replace, dict) or not isinstance(inserts, dict) or not isinstance(remove, list):
+        return None, [f'{replies.BAD_PATCH}: "replace" and "insert_after" must be objects keyed by section '
+                      'number and "remove" a list of section numbers.']
+    problems: list[str] = []
+    replaced = {number: section for number, section in zip(_positions(replace, "replace", 1, count, problems),
+                                                            replace.values()) if number is not None}
+    added: dict[int, list] = {}
+    for number, new in zip(_positions(inserts, "insert_after", 0, count, problems), inserts.values()):
+        if number is not None:
+            added[number] = new if isinstance(new, list) else [new]
+    removed = {number for number in _positions(remove, "remove", 1, count, problems) if number is not None}
+    problems += [f"{replies.BAD_PATCH}: section {number} is both replaced and removed."
+                 for number in sorted(removed & set(replaced))]
+    if any(not isinstance(section, dict) for section in [*replaced.values(), *sum(added.values(), [])]):
+        problems.append(f"{replies.BAD_PATCH}: every new or replaced section must be a JSON object.")
+    if problems:
+        return None, problems
+
+    sections = list(added.get(0, []))
+    for position, section in enumerate(old, start=1):
+        if position not in removed:
+            sections.append(replaced.get(position, section))
+        sections += added.get(position, [])
+    merged = {"title": data.get("title", previous.get("title", "")),
+              "subtitle": data.get("subtitle", previous.get("subtitle", "")), "sections": sections}
+    return merged, notes
+
+
+def evaluate_patch(previous: dict, reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict,
+                   browser: LayoutChecker | None, truncated: bool, figures: dict[str, dict] | None = None) -> dict:
+    """A repair reply: apply its changes to `previous`, then build and check the whole page as evaluate()
+    does. The outcome keeps what the model wrote as "raw" and the merged plan as "spec"."""
+    merged, notes = apply_patch(previous, reply or "")
+    if merged is None:
+        problems = notes if (reply or "").strip() else ["The model returned nothing for this lesson."]
+        if truncated:
+            problems = problems + ["The reply hit the max output tokens limit and was cut off."]
+        return {"html": None, "spec": None, "raw": reply or "", "scale": 1.0, "screenshot": None, "timings": {},
+                "checks": [_format_check(problems, fatal=True)]}
+    outcome = evaluate(json.dumps(merged, ensure_ascii=False), slides, theme, knobs, browser, truncated, figures)
+    outcome["raw"] = reply or ""
+    if notes:
+        check = outcome["checks"][0]
+        findings = [{"kind": "format", "detail": note, "error_type": errors.reply_type(note)} for note in notes]
+        outcome["checks"][0] = {**check, "status": "warn" if check["status"] == "pass" else check["status"],
+                                "summary": notes[0] if check["status"] == "pass" else check["summary"],
+                                "findings": findings + check["findings"]}
+    return outcome
+
+
 # ------------------------------------------------------------------- checks
 def _layout_check(per_width: dict[str, dict], blocked: list[str], reason: str,
                   tall_screens: list[str] | None = None, tall_fails: bool = True,
@@ -509,8 +659,10 @@ def _tall_screens(sizes: list | None) -> list[str]:
     for position, size in enumerate(sizes or [], start=1):
         content, screen = size[0], size[1]
         if content > screen + 4:
-            tall.append(f"Screen {position} is {content} px tall but a screen shows {screen} px, so the reader "
-                        "has to scroll inside it. Put less on this screen.")
+            on = size[5] if len(size) > 5 else []
+            where = f" (section{'s' if len(on) > 1 else ''} {', '.join(str(number) for number in on)})" if on else ""
+            tall.append(f"Screen {position}{where} is {content} px tall but a screen shows {screen} px, so the "
+                        "reader has to scroll inside it. Put less on this screen.")
     return tall
 
 
@@ -717,9 +869,13 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
     measured = time.perf_counter()
     timings["browser"] = round(measured - rendered, 4)
     ui_words = [word.strip() for word in str(knobs["ui_text"]).split(",")]
+    slide_of: dict[str, int] = {}
+    for slide in slides:
+        for text in slide.source_texts(knobs["include_notes"]):
+            slide_of.setdefault(text, slide.number)
     text_checks = (_kept_text_checks(plan, slides, html, source, knobs, ui_words) if keep else
                    check_lesson_text(html, texts, knobs["text_match"], ui_words, MAX_HEADING_WORDS,
-                                     title_texts(slides)))
+                                     title_texts(slides), slide_of))
     text_checks[2] = _quiz_answers(plan, source, text_checks[2])
     figure_check = figure_tools.check_figures(
         [(figure_id, section.source_slides) for section in plan.sections for figure_id in section.figures],
@@ -813,3 +969,24 @@ def mock_plan(context: dict, knobs: dict, sloppy: float, rng: random.Random) -> 
     plan = {"title": first.get("title") or "Lesson", "subtitle": "", "sections": sections}
     text = json.dumps(plan, ensure_ascii=False, indent=1)
     return text[: len(text) // 2] if rng.random() < sloppy * 0.15 else text
+
+
+def mock_patch(context: dict, knobs: dict, sloppy: float, rng: random.Random) -> str:
+    """Offline stand in for a repair: plans again and returns only the sections that differ from
+    `context["previous"]`. Now and then it returns the whole plan, as a real model sometimes does."""
+    fresh = mock_plan(context, knobs, sloppy, rng)
+    if rng.random() < sloppy * 0.5:
+        return fresh
+    try:
+        new = json.loads(fresh)
+    except json.JSONDecodeError:
+        return fresh                                    # cut off, so the repair fails as a real one would
+    old = [_compact(section) for section in context["previous"].get("sections") or []]
+    sections = [_compact(section) for section in new["sections"]]
+    patch: dict = {"replace": {str(position): section for position, (before, section)
+                               in enumerate(zip(old, sections), start=1) if before != section}}
+    if len(sections) > len(old):
+        patch["insert_after"] = {str(len(old)): sections[len(old):]}
+    elif len(old) > len(sections):
+        patch["remove"] = list(range(len(sections) + 1, len(old) + 1))
+    return json.dumps(patch, ensure_ascii=False, indent=1)

@@ -269,7 +269,7 @@ What to expect:
 |---|---|---|---|
 | **Automatic fit** | on | on or off | Shrinks text when a template slide overflows, or when a lesson screen in slides style is up to 15% too tall, with no model call |
 | **Automatic bullet structure** | on | on or off | Puts sub bullets back under their bullet in template mode, with no model call |
-| **Repair loops** | 1 | 0 to 3 | How many times failed checks are sent back to the model |
+| **Repair loops** | 1 | 0 to 3 | How many times failed checks are sent back to the model. In lesson mode the model returns only the sections it changes |
 | **Color tolerance** | 6 | 0 to 60 | How far a color may be from a theme color and still pass |
 | **Allow white, black and grays** | off | on or off | Accepts neutral colors that are not in the theme |
 | **Text match strictness** | 0.85 | 0.5 to 1 | Share of words that must match the source |

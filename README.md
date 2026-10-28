@@ -295,6 +295,17 @@ line, and shrinking text), then sends the findings back to the model, up to the
 number of repair loops you set. If a repair is worse than what it replaces,
 the earlier version is kept.
 
+In lesson mode a repair returns only the sections it changes, not a whole new
+plan. Every section on the page carries its number, so a finding says where it
+is ("Section 3", "from slide 2"), and the previous plan is sent with numbered
+sections. The model answers with `replace`, `insert_after` and `remove` by
+section number. Code merges that into the previous plan, then builds and checks
+the whole page again. A section the repair does not name can not change. A
+reply with a whole plan is still used, counted as `full_plan`. A patch that
+names a section that does not exist fails, counted as `bad_patch`. When the
+first reply gave no usable plan there is nothing to patch, so the repair asks
+for the whole plan.
+
 Template and lesson plans are also rejected as invalid output when steps have
 fewer than two items (template) or a table has rows of different lengths.
 

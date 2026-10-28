@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (323, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (350, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.

@@ -433,8 +433,16 @@ def _section_html(section, number: int, covers: Callable[[str], bool], allow_ai:
     pictures = figure_html(section.figures, figures or {})
     if pictures.count("<figure") > 1:              # stacked they would be too tall, so side by side
         pictures = f'<div class="figs">{pictures}</div>'
-    return (f'<section class="sec" data-component="{section.component}">{heading}'
+    number_attribute = f' data-section="{section._number}"' if getattr(section, "_number", 0) else ""
+    return (f'<section class="sec" data-component="{section.component}"{number_attribute}>{heading}'
             f'{_section_body(section, covers, allow_ai, quiz)}{pictures}{credit}{note}</section>')
+
+
+def number_sections(plan) -> None:
+    """Gives every section its place in the plan, from 1. A copy made for the page (a split table,
+    a kept slide's title) keeps the number of the section it came from."""
+    for position, section in enumerate(plan.sections, start=1):
+        section._number = position
 
 
 def group_by_slide(sections: list, slide_numbers: list[int]) -> dict[int, list]:
@@ -472,6 +480,7 @@ def render_fragments(plan, covers: Callable[[str], bool], allow_ai: bool,
                      slide_numbers: list[int], slide_titles: dict[int, str] | None = None) -> dict[int, str]:
     """The HTML of each original slide's sections on its own, for checking a slide against itself."""
     titles = slide_titles or {}
+    number_sections(plan)
     return {number: "".join(_section_html(section, 0, covers, allow_ai, title_from_slide=from_slide)
                             for section, from_slide in arrange_kept(sections, titles.get(number, "")))
             for number, sections in group_by_slide(plan.sections, slide_numbers).items()}
@@ -529,6 +538,7 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
     hero = ('<header class="hero">'
             f'<h1 data-role="heading">{escape(plan.title or "Lesson")}</h1><div class="rule"></div>'
             + (f'<p data-role="heading">{escape(plan.subtitle)}</p>' if plan.subtitle else "") + "</header>")
+    number_sections(plan)
     count = 0
 
     def numbered(section, title_from_slide: bool = False, quiz: tuple[int, int] | None = None) -> str:

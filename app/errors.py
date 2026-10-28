@@ -5,7 +5,8 @@ format check. A browser problem is tagged on the layout check. summarise() count
 """
 from __future__ import annotations
 
-from .replies import COMPONENT_NAMED, EXTRA_TEXT, FIGURE_DROPPED, POINTS_MOVED
+from .replies import (BAD_PATCH, COMPONENT_NAMED, EXTRA_TEXT, FIGURE_DROPPED, FULL_PLAN, NO_MARKER, POINTS_MOVED,
+                      WRONG_MARKER)
 
 LABELS = {
     # The model call failed, so there is no reply.
@@ -25,6 +26,12 @@ LABELS = {
     "points_moved": "Points written as text, turned into a list by code",
     "component_named": "Section had no component name, filled in by code",
     "figure_dropped": "Figure id not on the slides, left out by code",
+    # A lesson repair returns only the sections it changes (lesson.apply_patch).
+    "bad_patch": "Repair changes could not be applied to the plan",
+    "full_plan": "Repair returned the whole plan instead of its changes (used)",
+    # Template and raw HTML modes mark each slide's part of a reply with === SLIDE n ===.
+    "wrong_marker": "Reply marked with another slide's number (used)",
+    "no_marker": "No part of the reply marked for this slide",
     # Our own tools.
     "browser": "Browser could not render the page",
     # Figure mode "rebuild": a figure kept its original picture because its diagram failed a check.
@@ -45,6 +52,10 @@ _REPLY_STARTS = (
     (POINTS_MOVED, "points_moved"),
     (COMPONENT_NAMED, "component_named"),
     (FIGURE_DROPPED, "figure_dropped"),
+    (FULL_PLAN, "full_plan"),
+    (BAD_PATCH, "bad_patch"),
+    (WRONG_MARKER, "wrong_marker"),
+    (NO_MARKER, "no_marker"),
 )
 
 

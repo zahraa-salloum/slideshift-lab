@@ -32,6 +32,7 @@ Most of these are already in the runs CSV (`/api/runs.csv`).
 | Consistency between repeats | no | yes |
 | Schema valid on first try | no | not yet |
 | Repair success rate | no | not yet |
+| Lesson repairs that followed the patch format | no | yes, `errors_full_plan` and `errors_bad_patch` against `calls` |
 | Lecturer rating from 1 to 5 | no | not yet |
 | Figures rebuilt, unverified, kept and put back | no | yes, `figures_` columns |
 
@@ -254,6 +255,29 @@ settings, with the row 85 fix.
 * **By hand:** slide 26 became a compare section whose two columns hold only
   the labels, with all four equations below both columns. The labels are
   still not beside their equations (row 83).
+
+## Template mode
+
+### First template run on ch01, one run, not yet evidence
+
+Gemini 3.5 Flash Lite, run 5e0fc2abf03c, 28 October 2026. Slides 6 to 17,
+temperature 0.7, input auto, nearby slides 2 before and 2 after, figure mode
+rebuild, color tolerance 0, one repair loop.
+
+* **8 of 12 passed.** Colors, added text and footer text passed on every slide.
+  21 calls, 88 seconds, $0.018.
+* **None of the 4 failures was the model's fault.** Slides 6 and 10 failed the
+  structure check on lines the PDF had wrapped (row 87). Slide 12's repair
+  put the missing caption where the figure layout does not show it, and
+  slide 16 had no place for its caption (row 88). Slide 16 also overlapped
+  the page number (row 89).
+* **A pass that was wrong:** slide 17's repair turned its table into lines of
+  "a | b | c" and passed every check (row 90).
+* **Slide 10's first reply** was counted as empty though it had 159 tokens,
+  probably a wrong slide mark (row 91).
+* **Replayed with the fixes, same replies:** slides 6, 10, 12 and 16 pass the
+  checks that failed, and slide 17's callout fails the structure check. A new
+  run is still needed.
 
 ## Repeats
 

@@ -10,6 +10,7 @@ Run with:  .venv\\Scripts\\python.exe -m pytest
 import pymupdf
 import pytest
 
+from app import errors
 from app import knobs as knob_defs
 from app.checks import LayoutChecker, run_checks
 from app.checks.closeness import closeness, number_set
@@ -17,7 +18,7 @@ from app.checks.colors import check_colors, parse_color
 from app.checks.structure import check_structure
 from app.checks.text_source import check_footer, check_text
 from app.ingest import _pdf_slide
-from app.pipeline import auto_nest, evaluate, parse_raw_html, parse_template, split_reply
+from app.pipeline import auto_nest, evaluate, marker_notes, parse_raw_html, parse_template, split_reply
 from app.render import render_slide
 from app.schemas import Paragraph, SlideElement, SlideIR, SlideSpec, Theme
 
@@ -316,6 +317,30 @@ def test_bullet_on_a_plain_line_is_caught_and_removed():
     assert status(evaluate(reply, slide, 1, THEME, knobs, None, False)["checks"], "structure") == "pass"
 
 
+@pytest.mark.parametrize("body, reply", [
+    # Run 5e0fc2abf03c, slide 6: one sub-bullet the PDF stores as three lines. The model joined
+    # them, and the repair cut the sentence apart again to please the check.
+    ([Paragraph(text="which consists of measures to:", bullet=True),
+      Paragraph(text="Deter,", level=1, bullet=True),
+      Paragraph(text="prevent, detect, and correct security"),
+      Paragraph(text="violations"),
+      Paragraph(text="Transmission & storage of information", level=1, bullet=True)],
+     '{"layout": "bullets", "title": "Aim", "items": [{"text": "which consists of measures to:", "sub": '
+     '["Deter, prevent, detect, and correct security violations", "Transmission & storage of information"]}]}'),
+    # Same run, slide 10: a bullet's sentence goes on in a smaller line with no bullet.
+    ([Paragraph(text="Accountability: the ability to trace an entity. This supports", bullet=True),
+      Paragraph(text="nonrepudiation, fault isolation, intrusion detection and prevention, and after-action recovery.")],
+     '{"layout": "bullets", "title": "Aim", "items": ["Accountability: the ability to trace an entity. This '
+     'supports nonrepudiation, fault isolation, intrusion detection and prevention, and after-action recovery."]}'),
+])
+def test_a_plain_line_joined_to_the_line_before_it_is_not_an_extra_bullet(body, reply):
+    slide = SlideIR(number=1, title="Aim", elements=[
+        SlideElement(id="e1", kind="title", text="Aim", paragraphs=[Paragraph(text="Aim")]),
+        SlideElement(id="e2", kind="text", text="", paragraphs=body)])
+    outcome = evaluate(reply, slide, 1, THEME, knob_defs.defaults(), None, False)
+    assert status(outcome["checks"], "structure") == "pass"
+
+
 def test_items_accept_strings_and_sub_bullets():
     spec = SlideSpec.model_validate({"layout": "bullets", "items": ["a", {"text": "b", "sub": ["c", {"text": "d"}]}]})
     assert [(item.text, item.sub) for item in spec.items] == [("a", []), ("b", ["c", "d"])]
@@ -366,6 +391,79 @@ def test_split_reply_and_raw_html():
     assert html.startswith("<!DOCTYPE html>") and not problems
     assert split_reply("no markers at all", [2, 3]) == {}
     assert split_reply("no markers at all", [2]) == {2: "no markers at all"}
+
+
+# Run 5e0fc2abf03c, slide 10: one slide per call, nearby slides sent as context, and the reply was
+# marked with another slide's number. It was thrown away and reported as an empty reply.
+def test_a_reply_marked_with_another_slide_is_used_with_a_warning():
+    reply = '=== SLIDE 8 ===\n{"layout": "bullets", "title": "Sorting", "items": ["Compare the first two elements"]}'
+    chunks = split_reply(reply, [10])
+    assert chunks[10].strip().startswith('{"layout"')
+    notes = marker_notes(reply, 10, chunks)
+    assert [errors.reply_type(note) for note in notes] == ["wrong_marker"] and "slide 8" in notes[0]
+    slide = SlideIR(number=10, title="Sorting", elements=[
+        SlideElement(id="t", kind="title", text="Sorting"),
+        SlideElement(id="b", kind="text", text="Compare the first two elements")])
+    outcome = evaluate(chunks[10], slide, 20, THEME, knob_defs.defaults(), None, False, notes=notes)
+    assert outcome["html"] is not None and status(outcome["checks"], "format") == "warn"
+
+
+def test_a_slide_with_no_part_in_a_reply_is_not_called_an_empty_reply():
+    reply = "=== SLIDE 2 ===\n{}\n=== SLIDE 3 ===\n{}"
+    chunks = split_reply(reply, [2, 3, 4])
+    notes = marker_notes(reply, 4, chunks)
+    assert [errors.reply_type(note) for note in notes] == ["no_marker"] and "[2, 3]" in notes[0]
+    assert marker_notes(reply, 2, chunks) == [] and marker_notes("", 4, {}) == []
+    slide = SlideIR(number=4, title="x", elements=[SlideElement(id="t", kind="title", text="x")])
+    outcome = evaluate(None, slide, 4, THEME, knob_defs.defaults(), None, False, notes=notes)
+    assert errors.from_checks(outcome["checks"]) == ["no_marker"]
+    # Two marks of other slides in a one slide call are not guessed at.
+    assert split_reply("=== SLIDE 8 ===\n{}\n=== SLIDE 9 ===\n{}", [10]).get(10) is None
+
+
+TABLE_SLIDE = SlideIR(number=17, title="Security Trends", elements=[
+    SlideElement(id="t", kind="title", text="Security Trends"),
+    SlideElement(id="c", kind="text", text="Vulnerabilities Reported in 2024 per Operating System",
+                 paragraphs=[Paragraph(text="Vulnerabilities Reported in 2024 per Operating System")]),
+    SlideElement(id="g", kind="table", text="Product Name | Vendor Name\nKernel | Linux\nAndroid | Google")])
+
+
+def test_a_table_caption_is_shown_on_table_and_figure_slides():
+    reply = ('{"layout": "table", "title": "Security Trends", "text": "Vulnerabilities Reported in 2024 per '
+             'Operating System", "headers": ["Product Name", "Vendor Name"], "rows": [["Kernel", "Linux"], '
+             '["Android", "Google"]]}')
+    outcome = evaluate(reply, TABLE_SLIDE, 20, THEME, knob_defs.defaults(), None, False)
+    assert '<p class="caption">Vulnerabilities Reported in 2024' in outcome["html"]
+    assert status(outcome["checks"], "lost_text") == "pass"
+    spec = SlideSpec(layout="figure", title="Cyber Crime", text="Estimated cost of cybercrime", figures=["s12f1"])
+    assert '<p class="caption">Estimated cost of cybercrime</p>' in render_slide(spec, THEME, 12, 20)
+
+
+# Run 5e0fc2abf03c, slide 12: the repair put the missing caption in "items" of a figure slide, which
+# the figure layout does not show, so the caption vanished with no check saying why.
+def test_text_in_a_field_the_layout_does_not_show_is_rejected():
+    spec, problems = parse_template('{"layout": "figure", "title": "Cyber Crime", "figures": ["s12f1"], '
+                                    '"items": [{"text": "Estimated cost", "bullet": false}]}', ["figure"])
+    assert spec is None and "does not show 'items'" in problems[0] and "(text)" in problems[0]
+    spec, problems = parse_template('{"layout": "bullets", "title": "x", "subtitle": "a line", "items": ["a"]}',
+                                    ["bullets"])
+    assert spec is None and "does not show 'subtitle'" in problems[0]
+
+
+# Run 5e0fc2abf03c, slide 17: the repair turned the table into a callout with "13 | Kernel | ..." lines,
+# and every check passed because all the words were there.
+def test_a_table_shown_as_lines_of_text_fails_the_structure_check():
+    reply = ('{"layout": "callout", "title": "Security Trends", "text": "Vulnerabilities Reported in 2024 per '
+             'Operating System", "items": ["Product Name | Vendor Name", "Kernel | Linux", "Android | Google"]}')
+    outcome = evaluate(reply, TABLE_SLIDE, 20, THEME, knob_defs.defaults(), None, False)
+    structure = next(check for check in outcome["checks"] if check["name"] == "structure")
+    assert structure["status"] == "fail" and structure["findings"][0]["kind"] == "table_lost"
+
+
+def test_a_long_table_gets_tighter_rows():
+    rows = [[str(index), "Windows"] for index in range(12)]
+    assert '<table class="dense">' in render_slide(SlideSpec(layout="table", headers=["#", "OS"], rows=rows), THEME, 1, 1)
+    assert "<table>" in render_slide(SlideSpec(layout="table", headers=["#", "OS"], rows=rows[:8]), THEME, 1, 1)
 
 
 def test_knob_validation():

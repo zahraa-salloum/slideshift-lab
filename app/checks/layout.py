@@ -23,7 +23,10 @@ MEASURE_JS = r"""
     const cls = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
     if (cls.length) name += '.' + cls.join('.');
     const text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
-    return text ? name + ' "' + text + '"' : name;
+    if (text) name += ' "' + text + '"';
+    /* A lesson page numbers its sections, so a finding can say which section of the plan it is in. */
+    const section = el.closest('[data-section]');
+    return section ? name + ' in section ' + section.dataset.section : name;
   };
   const hasOwnText = el => Array.from(el.childNodes).some(
     n => n.nodeType === 3 && n.textContent.trim().length > 0);

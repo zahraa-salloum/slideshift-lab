@@ -80,27 +80,34 @@ class _RoleCollector(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.segments: list[tuple[str, str]] = []
+        self.sections: list[str] = []       # for each segment, the lesson section it is in (data-section), or ""
         self._buffer: list[str] = []
-        self._stack: list[tuple[str, str]] = []
+        self._stack: list[tuple[str, str, str]] = []
         self._skip = 0
 
     def _role(self) -> str:
         return self._stack[-1][1] if self._stack else ""
 
+    def _section(self) -> str:
+        return self._stack[-1][2] if self._stack else ""
+
     def _flush(self) -> None:
         text = " ".join("".join(self._buffer).split())
         if text:
             self.segments.append((text, self._role()))
+            self.sections.append(self._section())
         self._buffer = []
 
     def handle_starttag(self, tag, attrs):
         if tag in SKIP_TAGS:
             self._skip += 1
-        own = dict(attrs).get("data-role")
+        attributes = dict(attrs)
+        own = attributes.get("data-role")
         if tag in BLOCK_TAGS or own is not None:
             self._flush()
         if tag not in VOID_TAGS:
-            self._stack.append((tag, own if own is not None else self._role()))
+            self._stack.append((tag, own if own is not None else self._role(),
+                                attributes.get("data-section") or self._section()))
 
     def handle_endtag(self, tag):
         if tag in SKIP_TAGS and self._skip:
@@ -120,26 +127,34 @@ class _RoleCollector(HTMLParser):
         self._flush()
 
 
-def role_segments(html: str) -> list[tuple[str, str]]:
+def _collect(html: str) -> _RoleCollector:
     collector = _RoleCollector()
     try:
         collector.feed(html)
         collector.close()
     except Exception:  # noqa: BLE001 - malformed markup must not crash a check
         pass
-    return collector.segments
+    return collector
+
+
+def role_segments(html: str) -> list[tuple[str, str]]:
+    return _collect(html).segments
 
 
 MAX_LABEL_WORDS = 6      # a card title the model wrote must stay this short, so no content hides in it
 
 
 def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_words: list[str],
-                      max_heading_words: int, title_texts: list[str] | None = None) -> list[dict]:
+                      max_heading_words: int, title_texts: list[str] | None = None,
+                      slide_of: dict[str, int] | None = None) -> list[dict]:
     """Return three check results: added text, lost text and AI written text.
 
     `title_texts` are the slide titles. The model replaces them with its own headings, so a
     title that did not survive is reported but does not fail the check.
+    `slide_of` gives the slide each source text is from, so lost text can say where it belongs.
+    Added text names the lesson section it is in, when the page numbers its sections.
     """
+    slide_of = slide_of or {}
     titles = set(title_texts or [])
     source = Source(source_texts, strictness)
     allowed_ui = {" ".join(tokens(word)) for word in ui_words if word.strip()}
@@ -150,7 +165,9 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
     content: list[str] = []         # source text only, for the closeness score
     ai_blocks = 0
 
-    for text, role in role_segments(html):
+    collector = _collect(html)
+    for (text, role), section in zip(collector.segments, collector.sections):
+        at = f"Section {section}: " if section else ""
         words = tokens(text)
         if role in ("ui", "figure"):        # a rebuilt diagram's labels are verified by the diagrams check
             continue
@@ -161,7 +178,7 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
         changed = [number for number in dict.fromkeys(numbers(text)) if number not in source.numbers]
         if not role and changed:
             added.append({"kind": "changed_number",
-                          "detail": f'"{text[:160]}" has the number(s) {", ".join(changed[:5])}, '
+                          "detail": f'{at}"{text[:160]}" has the number(s) {", ".join(changed[:5])}, '
                                     "which are not on the slides."})
             continue
         page_words.update(content_words(text))
@@ -175,7 +192,7 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
         if role == "heading":
             if len(words) > max_heading_words:
                 added.append({"kind": "added_text",
-                              "detail": f'The heading "{text[:140]}" has {len(words)} words. Headings are '
+                              "detail": f'{at}The heading "{text[:140]}" has {len(words)} words. Headings are '
                                         f"labels, so they must stay under {max_heading_words}."})
             elif coverage < strictness:
                 written.append({"kind": "heading", "detail": f'Heading written by the model: "{text[:140]}"'})
@@ -184,7 +201,7 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
                 continue
             if len(words) > MAX_LABEL_WORDS:
                 added.append({"kind": "added_text",
-                              "detail": f'The card title "{text[:140]}" is not from the slides and has '
+                              "detail": f'{at}The card title "{text[:140]}" is not from the slides and has '
                                         f"{len(words)} words. A title the model writes must stay at "
                                         f"{MAX_LABEL_WORDS} words or fewer."})
             else:
@@ -196,7 +213,7 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
             written.append({"kind": "ai", "detail": f'New text, labelled AI added: "{text[:180]}"'})
         else:
             added.append({"kind": "added_text",
-                          "detail": f'"{text[:160]}" is not in the source slides '
+                          "detail": f'{at}"{text[:160]}" is not in the source slides '
                                     f"({coverage:.0%} of its words match) and is not in a place where "
                                     "AI written text is allowed."})
 
@@ -216,17 +233,22 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
                                  "detail": f'The slide title "{original[:160]}" was replaced by a heading '
                                            "the model wrote. Check that nothing important was in it."})
                 continue
+            where = f"slide {slide_of[original]}" if original in slide_of else "the slides"
             lost.append({"kind": "lost_text",
-                         "detail": f'"{original[:160]}" from the slides is missing or changed '
+                         "detail": f'"{original[:160]}" from {where} is missing or changed '
                                    f"({present / len(words):.0%} of its words survive)."})
     recall = kept / total if total else 1.0
     # Numbers inside sentences. A slide title is replaced by a heading, so its numbers may go too.
     shown = number_set(page_texts)
-    missing = [number for original in source_texts if original not in titles
-               and not all(word.isdigit() for word in tokens(original))
-               for number in numbers(original) if number not in shown]
-    lost += [{"kind": "lost_number", "detail": f"The number {number} from the slides is missing or changed."}
-             for number in dict.fromkeys(missing)]
+    missing: dict[str, str] = {}
+    for original in source_texts:
+        if original in titles or all(word.isdigit() for word in tokens(original)):
+            continue
+        for number in numbers(original):
+            if number not in shown:
+                missing.setdefault(number, f"slide {slide_of[original]}" if original in slide_of else "the slides")
+    lost += [{"kind": "lost_number", "detail": f"The number {number} from {where} is missing or changed."}
+             for number, where in missing.items()]
     score = closeness([text for text in source_texts if text not in titles], content)
 
     headings = sum(1 for item in written if item["kind"] == "heading")

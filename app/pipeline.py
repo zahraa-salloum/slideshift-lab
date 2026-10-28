@@ -292,15 +292,39 @@ def build_prompt(deck: Deck, slides: list[SlideIR], theme: Theme, knobs: dict) -
 
 # ------------------------------------------------------------------ parsing
 def split_reply(text: str, numbers: list[int]) -> dict[int, str]:
-    """Cut a model reply into one chunk per slide using the === SLIDE n === markers."""
+    """Cut a model reply into one chunk per slide using the === SLIDE n === markers.
+
+    With one slide in the call, a reply with one marker of another number is still that slide's
+    reply: the model copied the number of a nearby slide it was shown (see marker_notes).
+    """
     matches = list(_MARKER.finditer(text))
     if not matches:
         return {numbers[0]: text} if len(numbers) == 1 else {}
+    if len(numbers) == 1 and len(matches) == 1:
+        return {numbers[0]: text[matches[0].end():]}
     chunks: dict[int, str] = {}
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
         chunks.setdefault(int(match.group(1)), text[match.end():end])
     return chunks
+
+
+def marker_notes(text: str, number: int, chunks: dict[int, str]) -> list[str]:
+    """What to tell about the slide markers of a reply, for slide `number`.
+
+    Run 5e0fc2abf03c, slide 10: the reply had 159 tokens but was reported as empty, because
+    its marker named another slide. Now that is said, and the reply is kept to read.
+    """
+    marked = [int(match.group(1)) for match in _MARKER.finditer(text)]
+    if number in chunks:
+        if marked and number not in marked:
+            return [f"{replies.WRONG_MARKER}: the reply was marked as slide {marked[0]}, not slide {number}. "
+                    "It was used for this slide."]
+        return []
+    if text.strip():
+        return [f"{replies.NO_MARKER}: no part of the reply was marked === SLIDE {number} ===. "
+                f"The marks found were {marked or 'none'}."]
+    return []
 
 
 def _strip_fences(text: str) -> str:
@@ -349,6 +373,10 @@ def parse_raw_html(chunk: str) -> tuple[str | None, list[str]]:
 
 
 # ------------------------------------------------------------- one attempt
+def _tables(slide: SlideIR) -> int:
+    return sum(1 for element in slide.elements if element.kind == "table")
+
+
 def _format_check(problems: list[str], fatal: bool) -> dict:
     return {
         "name": "format", "label": "Valid output",
@@ -360,22 +388,25 @@ def _format_check(problems: list[str], fatal: bool) -> dict:
 
 
 def evaluate(chunk: str | None, slide: SlideIR, total: int, theme: Theme, knobs: dict,
-             browser: LayoutChecker | None, truncated: bool, figures: dict[str, dict] | None = None) -> dict:
+             browser: LayoutChecker | None, truncated: bool, figures: dict[str, dict] | None = None,
+             notes: list[str] | None = None) -> dict:
     """Parse one slide's chunk, render it if needed and run every check. `figures` are the
-    pictures of the slides, from figures.sources()."""
+    pictures of the slides, from figures.sources(). `notes` are from marker_notes()."""
     started = time.perf_counter()
-    problems: list[str] = []
+    problems: list[str] = list(notes or [])
     spec = html = None
     if chunk is None or not chunk.strip():
-        problems = ["The model returned nothing for this slide."]
+        problems = problems or ["The model returned nothing for this slide."]
     elif knobs["output_mode"] == "template":
-        spec, problems = parse_template(chunk, knobs["components"])
+        spec, found = parse_template(chunk, knobs["components"])
+        problems += found
         if spec:
             spec.figures, dropped = figure_tools.drop_unknown(spec.figures, [slide])
             problems += figure_tools.dropped_note(dropped)
             html = render_slide(spec, theme, slide.number, total, 1.0, knobs["min_font_px"], figures)
     else:
-        html, problems = parse_raw_html(chunk)
+        html, found = parse_raw_html(chunk)
+        problems += found
     if truncated:
         problems.append("The reply hit the max output tokens limit and was cut off.")
 
@@ -386,7 +417,7 @@ def evaluate(chunk: str | None, slide: SlideIR, total: int, theme: Theme, knobs:
         outcome["checks"] = [_format_check(problems, fatal=True)]
         return outcome
     checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
-                                    theme.colors(), knobs, browser, slide.outline(), timings)
+                                    theme.colors(), knobs, browser, slide.outline(), timings, _tables(slide))
     outcome["checks"] = [_format_check(problems, fatal=False)] + checks + _figure_checks(spec, slide, html, figures)
     outcome["screenshot"] = screenshot
     return outcome
@@ -429,7 +460,7 @@ def auto_nest(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: di
     html = render_slide(spec, theme, slide.number, total, 1.0, knobs["min_font_px"], figures)
     timings = {"render": round(time.perf_counter() - started, 4)}
     checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
-                                    theme.colors(), knobs, browser, outline, timings)
+                                    theme.colors(), knobs, browser, outline, timings, _tables(slide))
     return {**outcome, "html": html, "spec": spec.model_dump(), "screenshot": screenshot,
             "checks": [outcome["checks"][0]] + checks + _figure_checks(spec, slide, html, figures), "note": note,
             "timings": timings}
@@ -451,7 +482,8 @@ def auto_fit(outcome: dict, slide: SlideIR, total: int, theme: Theme, knobs: dic
         html = render_slide(spec, theme, slide.number, total, scale, knobs["min_font_px"], figures)
         timings["render"] = round(timings.get("render", 0) + time.perf_counter() - started, 4)
         checks, screenshot = run_checks(html, slide.source_texts(knobs["include_notes"]),
-                                        theme.colors(), knobs, browser, slide.outline(), timings)
+                                        theme.colors(), knobs, browser, slide.outline(), timings,
+                                        _tables(slide))
         best = {**outcome, "html": html, "scale": scale, "screenshot": screenshot,
                 "checks": [outcome["checks"][0]] + checks + _figure_checks(spec, slide, html, figures), "timings": timings}
         layout = next(check for check in checks if check["name"] == "layout")
@@ -581,7 +613,7 @@ def _store_result(run: dict, slide: SlideIR, repeat: int, outcome: dict | None, 
 
 def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: SlideIR, repeat: int,
                    chunk: str | None, result: LLMResult, share: float, browser: LayoutChecker,
-                   figures: dict[str, dict]) -> None:
+                   figures: dict[str, dict], notes: list[str] | None = None) -> None:
     knobs = run["knobs"]
     total = len(deck.slides)
     attempts: list[dict] = []
@@ -599,8 +631,10 @@ def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: S
             return fitted
         return outcome
 
-    best = consider(evaluate(chunk, slide, total, theme, knobs, browser, result.truncated, figures),
-                    "generate", result, share)
+    first = evaluate(chunk, slide, total, theme, knobs, browser, result.truncated, figures, notes)
+    if chunk is None:
+        first["raw"] = result.text          # nothing in it was marked for this slide, but it can be read
+    best = consider(first, "generate", result, share)
     loops = knobs["repair_loops"]
     while fail_count(best["checks"]) and loops > 0 and run["id"] not in _CANCELLED:
         loops -= 1
@@ -665,15 +699,22 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
         attempt_number = knobs["repair_loops"] - loops
         with _LOCK:
             run["progress"]["message"] = f"Repairing the lesson (attempt {attempt_number})"
+        # With a usable plan the model returns only its changes. Without one there is nothing to patch.
+        previous = best["spec"]
         values = {"findings": _findings_text(best["checks"]), "slides": slides_text,
-                  "previous": best["raw"][:20000], "rules": lesson.structure_rules(knobs)}
+                  "previous": lesson.numbered_plan(previous) if previous else best["raw"][:20000],
+                  "rules": lesson.structure_rules(knobs)}
         try:
-            repaired = call_llm(provider, run["model"], system, prompts.fill(lesson.REPAIR_LESSON, values),
-                                images, knobs, {**context, "repair": True, "attempt": attempt_number})
+            repaired = call_llm(provider, run["model"], system,
+                                prompts.fill(lesson.REPAIR_PATCH if previous else lesson.REPAIR_LESSON, values),
+                                images, knobs, {**context, "repair": True, "attempt": attempt_number,
+                                                "previous": previous})
         except LLMError as error:
             attempts.append(_failed_call(error))
             break
-        candidate = lesson.evaluate(repaired.text, slides, theme, knobs, browser, repaired.truncated, figures)
+        candidate = (lesson.evaluate_patch(previous, repaired.text, slides, theme, knobs, browser,
+                                           repaired.truncated, figures) if previous else
+                     lesson.evaluate(repaired.text, slides, theme, knobs, browser, repaired.truncated, figures))
         attempts.append(_attempt_record("repair", candidate, repaired))
         if fail_count(candidate["checks"]) <= fail_count(best["checks"]):
             best = candidate
@@ -752,7 +793,8 @@ def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
                     chunks = split_reply(result.text, numbers)
                     for slide in batch:
                         _process_slide(run, deck, provider, theme, slide, repeat, chunks.get(slide.number),
-                                       result, 1 / len(batch), browser, figures)
+                                       result, 1 / len(batch), browser, figures,
+                                       marker_notes(result.text, slide.number, chunks))
                     _save(run)
         status, message = "done", ""
     except InterruptedError:

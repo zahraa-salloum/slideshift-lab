@@ -38,9 +38,9 @@ COMPONENT_DOCS = {
     "bullets": '{"layout": "bullets", "title": "...", "items": ["...", "..."]}',
     "steps": '{"layout": "steps", "title": "...", "items": ["first step", "second step"]}  (two or more items, revealed one at a time with a Next button)',
     "two_column": '{"layout": "two_column", "title": "...", "left": {"heading": "...", "items": ["..."]}, "right": {"heading": "...", "items": ["..."]}}',
-    "table": '{"layout": "table", "title": "...", "headers": ["..."], "rows": [["...", "..."]]}  (every row has as many cells as there are headers)',
+    "table": '{"layout": "table", "title": "...", "text": "optional caption line from the slide", "headers": ["..."], "rows": [["...", "..."]]}  (every row has as many cells as there are headers)',
     "callout": '{"layout": "callout", "title": "...", "text": "one key statement", "items": ["optional supporting point"]}',
-    "figure": '{"layout": "figure", "title": "...", "figures": ["s3f1"]}  (a slide whose only content besides its title is figures. Any other layout but title and quiz may also carry "figures")',
+    "figure": '{"layout": "figure", "title": "...", "text": "optional caption line from the slide", "figures": ["s3f1"]}  (a slide whose only content besides its title is figures. Any other layout but title and quiz may also carry "figures")',
     "quiz": '{"layout": "quiz", "title": "...", "question": "...", "options": ["...", "..."], "answer_index": 0, "explanation": "..."}',
 }
 

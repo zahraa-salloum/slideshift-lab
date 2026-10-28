@@ -5,8 +5,10 @@ wrong. This check catches three things they miss:
 
 bullet mark   a leftover "•" or "o" from the old slide shown as text
 flattened     a sub-bullet shown as a main bullet
-extra bullet  a line with no bullet in the source shown with one
+extra bullet  a line with no bullet in the source shown with one. A plain line joined into the
+              item of the line before it is not one: in a PDF it is often that line wrapped.
 split         one source paragraph cut into several items
+table lost    a slide with a table shown with no table, for example as lines of "a | b | c"
 """
 from __future__ import annotations
 
@@ -128,13 +130,20 @@ def nest_items(items: list, outline: list[dict]) -> tuple[int, int]:
     return moved, unbulleted
 
 
-def check_structure(html: str, outline: list[dict] | None) -> dict:
-    """`outline` is SlideIR.outline(): the source paragraphs as {"text", "sub", "bullet"} dicts."""
+def check_structure(html: str, outline: list[dict] | None, tables: int = 0) -> dict:
+    """`outline` is SlideIR.outline(): the source paragraphs as {"text", "sub", "bullet"} dicts.
+    `tables` is how many tables the source slide has."""
     if outline is None:
         return {"name": "structure", "label": LABEL, "status": "skipped",
                 "summary": "This deck was uploaded before bullet levels were recorded. Upload it again.",
                 "findings": []}
     findings: list[dict] = []
+    # Run 5e0fc2abf03c, slide 17: a repair turned the table into a callout with "13 | Kernel | ..."
+    # lines. Every text check passed, since the words were all there.
+    if tables and "<table" not in html:
+        findings.append({"kind": "table_lost",
+                         "detail": "The source slide has a table, but it is not shown as one. "
+                                   "Use the table layout."})
     segments = [text for text, _ in visible_segments(html)]
     sources = [tokens(paragraph["text"]) for paragraph in outline]
 
@@ -148,19 +157,21 @@ def check_structure(html: str, outline: list[dict] | None) -> dict:
                              "detail": f'"{text[:120]}" starts with a leftover bullet mark. Remove the mark.'})
 
     items = list_items(html)
-    for paragraph, source, plain_line in zip(outline, sources, plain_lines(outline)):
+    for index, (paragraph, source, plain_line) in enumerate(zip(outline, sources, plain_lines(outline))):
         if not source:
             continue
-        best_depth, best_share, best_plain = 0, 0.0, False
+        best_depth, best_share, best_plain, best_words = 0, 0.0, False, []
         for words, depth, plain in items:
             share = sum(1 for token in source if token in words) / len(source)
             if share >= MATCH and (share, depth) > (best_share, best_depth):
-                best_depth, best_share, best_plain = depth, share, plain
+                best_depth, best_share, best_plain, best_words = depth, share, plain, words
+        before = sources[index - 1] if index else []
+        joined = bool(before) and sum(1 for token in before if token in best_words) / len(before) >= MATCH
         if paragraph["sub"] and best_depth == 1:
             findings.append({"kind": "flattened",
                              "detail": f'"{paragraph["text"][:120]}" is a sub-bullet in the source but is shown '
                                        "as a main bullet. Put it under its bullet."})
-        elif plain_line and best_depth and not best_plain:
+        elif plain_line and best_depth and not best_plain and not joined:
             findings.append({"kind": "extra_bullet",
                              "detail": f'"{paragraph["text"][:120]}" has no bullet in the source but is shown '
                                        'with one. Show it as plain text ("bullet": false).'})

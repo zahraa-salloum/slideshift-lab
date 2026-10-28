@@ -13,6 +13,10 @@ EXTRA_TEXT = "Extra text after the JSON was ignored"      # errors.py counts thi
 POINTS_MOVED = "Points written as text were turned into a list by code"     # and this as "points_moved"
 COMPONENT_NAMED = "Missing component names were filled in by code"         # and this as "component_named"
 FIGURE_DROPPED = "Figure ids that are not figures of these slides were left out by code"   # "figure_dropped"
+FULL_PLAN = "The repair returned the whole plan instead of only its changes, so the whole plan was used"  # "full_plan"
+BAD_PATCH = "The repair changes can not be applied"                          # and this as "bad_patch"
+WRONG_MARKER = "Wrong slide mark"                                            # "wrong_marker"
+NO_MARKER = "Slide mark missing"                                             # "no_marker"
 
 
 def read_object(text: str) -> tuple[object, str]:
