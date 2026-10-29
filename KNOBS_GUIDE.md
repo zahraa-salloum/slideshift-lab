@@ -307,6 +307,24 @@ What to expect:
 * "Verified" means every label and number is printed in the figure. It does
   not prove each value is on the right label. Compare by hand with Show original.
 
+### Image model (side panel, under Model)
+
+Not a run setting: it is used after a run, by the New picture button in the
+run's Figures table. In the main project it becomes an admin setting.
+
+| Setting | Values | What to expect |
+|---|---|---|
+| Image provider | the providers with image models in `providers.json` (mock, Gemini, OpenAI, Cloudflare) | Mock inverts the colors of the picture, offline and free. The others need their key in `.env` |
+| Image model | the shortlist, or any id typed in | The hint shows the price per picture when `providers.json` knows it. Each press of Generate is one paid call. The model gets your prompt and the original picture |
+
+What to expect:
+
+* A new picture is never put on the page by itself. You choose it, and the
+  page is built and checked again.
+* The page labels it "AI generated image" and the diagrams check warns, since
+  nothing checks what an image model drew. Text and numbers inside it are
+  often wrong.
+
 ## Tools
 
 Template and lesson modes only. Raw HTML mode never gets tools, since it is

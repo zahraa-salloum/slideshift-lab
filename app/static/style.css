@@ -158,6 +158,15 @@ pre { background: #f2f4f8; border: 1px solid var(--line); border-radius: 6px; pa
 /* lesson card */
 .strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; align-items: center; }
 .strip img { height: 120px; border: 1px solid var(--line); border-radius: 4px; flex: none; }
+.patch { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin: 12px 14px; }
+.patch textarea { width: 100%; }
+.panes.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.patchframe iframe { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+@media (max-width: 900px) { .panes.three { grid-template-columns: 1fr; } }
+.newpics { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.newpic { margin: 0; width: 220px; display: flex; flex-direction: column; gap: 4px; }
+.newpic img { width: 100%; border: 1px solid var(--line); border-radius: 4px; }
+.stripslide { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: none; }
 .lessonview { padding: 12px 14px; }
 .lessonview .ghost.on { background: var(--navy); color: #fff; }
 .lessonframe { display: block; margin: 0 auto; width: 100%; max-width: 100%; height: 700px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }

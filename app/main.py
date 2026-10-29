@@ -11,7 +11,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, errors, ingest, knobs, llm, palettes, pipeline, tools
+from . import config, edits, errors, export, ingest, knobs, llm, palettes, patches, pipeline, tools
 from .checks import LayoutChecker
 from .schemas import RunRequest
 
@@ -203,13 +203,104 @@ def cancel_run(run_id: str) -> dict:
     return {"ok": True}
 
 
+@app.post("/api/runs/{run_id}/edits")
+def add_edit(run_id: str, action: dict) -> dict:
+    """Delete a section or a slide of a finished run. The page is built and checked again, no model call."""
+    try:
+        return edits.add(_check_id(run_id), action)
+    except KeyError as error:
+        raise HTTPException(404, str(error.args[0])) from error
+    except edits.EditError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@app.post("/api/runs/{run_id}/edits/undo")
+def undo_edit(run_id: str, repeat: int = 1) -> dict:
+    try:
+        return edits.undo(_check_id(run_id), repeat)
+    except KeyError as error:
+        raise HTTPException(404, str(error.args[0])) from error
+    except edits.EditError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+def _patch_call(call, *args) -> dict:
+    try:
+        return call(*args)
+    except KeyError as error:
+        raise HTTPException(404, str(error.args[0])) from error
+    except edits.EditError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@app.post("/api/runs/{run_id}/patch")
+def preview_patch(run_id: str, request: dict) -> dict:
+    """Change one slide through a prompt: one model call (and repairs), kept as a preview until accepted."""
+    return _patch_call(patches.preview, _check_id(run_id), request)
+
+
+@app.post("/api/runs/{run_id}/patch/accept")
+def accept_patch(run_id: str) -> dict:
+    return _patch_call(patches.accept, _check_id(run_id))
+
+
+@app.post("/api/runs/{run_id}/patch/reject")
+def reject_patch(run_id: str) -> dict:
+    return _patch_call(patches.reject, _check_id(run_id))
+
+
+@app.get("/api/runs/{run_id}/patch/{which}.html")
+def patch_page(run_id: str, which: str) -> Response:
+    """The sections (or slide) before and after the previewed change, served like a generated page."""
+    if which not in ("before", "after"):
+        raise HTTPException(404, "Not found")
+    path = config.RUNS_DIR / _check_id(run_id) / f"patch_{which}.html"
+    if not path.exists():
+        raise HTTPException(404, "No preview")
+    return HTMLResponse(path.read_text(encoding="utf-8"),
+                        headers={"Content-Security-Policy": SLIDE_CSP, "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/api/runs/{run_id}/images/{name}")
+def run_image(run_id: str, name: str) -> Response:
+    """A new picture made by an image model for a figure (edits.py). It was drawn again as a PNG by code."""
+    if not edits.IMAGE_NAME.match(name):
+        raise HTTPException(404, "Not found")
+    path = config.RUNS_DIR / _check_id(run_id) / edits.IMAGES_DIR / name
+    if not path.exists():
+        raise HTTPException(404, "Not found")
+    return Response(path.read_bytes(), media_type="image/png",
+                    headers={"Content-Security-Policy": SLIDE_CSP, "X-Content-Type-Options": "nosniff"})
+
+
 @app.get("/api/runs/{run_id}/slides/{number}/{repeat}/html")
-def run_slide_html(run_id: str, number: int, repeat: int) -> Response:
+def run_slide_html(run_id: str, number: int, repeat: int, download: bool = False) -> Response:
+    """The generated page. With `download` it comes as a file to save (Download as HTML)."""
     path = config.RUNS_DIR / _check_id(run_id) / f"s{number}_r{repeat}.html"
     if not path.exists():
         raise HTTPException(404, "No output for this slide")
-    return HTMLResponse(path.read_text(encoding="utf-8"),
-                        headers={"Content-Security-Policy": SLIDE_CSP, "X-Content-Type-Options": "nosniff"})
+    headers = {"Content-Security-Policy": SLIDE_CSP, "X-Content-Type-Options": "nosniff"}
+    if download:
+        name = "lesson" if number == 0 else f"slide_{number}"
+        headers["Content-Disposition"] = f'attachment; filename="{name}_{run_id}.html"'
+    return HTMLResponse(path.read_text(encoding="utf-8"), headers=headers)
+
+
+@app.get("/api/runs/{run_id}/deck.{kind}")
+def run_deck(run_id: str, kind: str, repeat: int = 1) -> Response:
+    """Template mode: every slide of the run in one PDF or PPTX (export.py)."""
+    if kind not in ("pdf", "pptx"):
+        raise HTTPException(404, "Not found")
+    run = pipeline.get_run(_check_id(run_id))
+    if not run:
+        raise HTTPException(404, "Run not found")
+    try:
+        data, media, name = export.download(run, repeat, kind)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(503, str(error)) from error
+    return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/runs/{run_id}/slides/{number}/{repeat}/pdf")

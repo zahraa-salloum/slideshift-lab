@@ -131,12 +131,49 @@ everything above. **Rebuild** draws figures again as live diagrams:
   and warns for unverified ones and fallbacks. It never fails a page, since a
   problem already put the picture back.
 
-### PDF
+### A new picture from an image model
 
-Every result has a **Download as PDF** link. The same browser that runs the
-layout check prints the page: a lesson on A4 pages, a template slide on one
-1280 by 720 page. In print every hidden part is shown open, buttons and
-sliders are hidden, and each chart is printed with its table of numbers.
+After a run, the run's Figures table has a **New picture** button for every
+figure shown as a picture (never rebuilt, kept by the model, or put back after
+a problem) and for every rebuilt flow diagram. Charts, equations and function
+plots do not get it, since code draws them from what the model read, which a
+new picture could only make less exact.
+
+- **What is sent:** your prompt (it starts from the slide title, at most 1000
+  characters) and the original picture as a reference. One paid call per
+  picture, to the **Image model** chosen in the side panel, under the run's
+  model. That panel is kept apart from the run settings, since it is used
+  after a run, and in the main project it becomes an admin setting.
+- **Providers:** Gemini (Interactions API, with generateContent as a fallback
+  for older models), OpenAI (`/images/edits`), Cloudflare FLUX.2 (`/ai/run`,
+  the reference picture made smaller than 512 px), and a mock that inverts the
+  colors, for offline tests. Models and prices per picture are in
+  `providers.json` (`image_api`, `image_models`). Only some prices are known.
+  None of them has been called for real yet.
+- **What is kept:** every new picture, with its prompt, model and cost, as an
+  edit of the run. A new picture changes no page until you press **Use this
+  picture**. Then the page is built again and checked again, and Keep the
+  original or undo brings the original back.
+- **On the page:** the picture is drawn again as a fresh PNG by code, scaled
+  to at most 1600 px, and shown with the caption "AI generated image". The
+  diagrams check warns for it, because nothing can check what an image model
+  drew. Image models often get text and numbers inside a picture wrong, so
+  compare it with the original.
+
+### Downloads
+
+- **Lesson page:** **Download as HTML** saves the interactive page as one
+  file, pictures included. Code wrote every part of it and escaped all text
+  from the deck and the model, but opened from disk it is no longer in the
+  lab's sandbox.
+- **Template slide:** each slide card has **Download as PDF**, one 1280 by
+  720 page printed by the same browser that runs the layout check.
+- **Template run:** the run summary has **Download all slides** as one PDF
+  (every slide printed and joined) or as a PowerPoint file (`app/export.py`).
+  Both use the slides as they are now, edits included, in slide order,
+  without deleted slides. The PPTX holds one picture of each slide on a 16:9
+  slide, so it looks exactly like the page but its text can not be edited in
+  PowerPoint yet.
 
 - **Components the model may choose** is a list of checkboxes. Untick what
   you do not want. The quiz is unticked by default. A plan that uses an
@@ -422,8 +459,9 @@ tool such as Langfuse.
 
 ## Known limits
 
-- **No PowerPoint output.** Only HTML is built. A PPTX renderer from the same
-  lesson plan is the next piece.
+- **PowerPoint output is pictures only.** A template run downloads as a PPTX
+  of slide pictures, not editable text. A PPTX filled from PowerPoint
+  templates with the slide spec is the main project's next piece.
 - **Equations and diagrams drawn with shapes are not carried into the
   output** in keep mode. Pictures and charts are (see Figures above).
   Equations come through as text, often garbled. A diagram built from
@@ -473,6 +511,113 @@ of giving up. Plain Python around `call_llm()`, no agent framework.
   rescued count in `EVALUATION_PLAN.md`.
 - **Left out:** chains of several models and switching provider in the middle
   of a run.
+
+### Editing a generated lesson
+
+In the main project the lecturer sees the generated slides and can change
+them. Every change edits the saved plan (the JSON) and code builds the page
+again and runs the checks again. The HTML is never patched directly, so the
+design rule still holds. The lab builds and tests the pipeline functions, the
+main project adds the buttons, the chat window and the database.
+
+- **Saved plan with stable ids (built):** each section gets an id (`s1`,
+  `s2`, ...) from code, never from the model. A repair that replaces a
+  section keeps its id, a new section gets the next free one, and the id is
+  left out of what a repair sends to the model. The plan was already saved
+  with every result.
+- **1. Keep the original or the generated diagram (built in the lab).**
+  - Lab: in the Figures table of a run, each rebuilt figure has a Keep the
+    original or Use the diagram button. It is one more edit in the same list
+    as delete, so it has undo and works together with deletes. The page is
+    built again from the saved diagram spec (`diagrams.restore()`), with no
+    model call, and checked again. A figure kept as the original is recorded
+    as "kept by the lecturer", so the diagrams check does not warn about it.
+    In template mode only the slides with that figure get a note.
+  - Only a figure that was rebuilt has a choice. Any other figure is already
+    its picture, and asking for it is refused.
+  - The choice belongs to the run. A new run of the deck reads its figures
+    again. Keeping the choice for later runs is the main project's job, saved
+    per lecturer in the database.
+  - Main project: a "Show original" or "Show generated" button under each
+    diagram, the choice saved per lecturer, and no buttons in the downloaded
+    HTML.
+  - Tests: `tests/test_edits.py`, 5 tests. The picture replaces the diagram
+    and the checks pass, choosing the diagram again and undo bring it back,
+    a choice and a delete together, a figure with nothing to choose, a
+    template slide keeps its number.
+- **2. Edit the numbers of a chart (built in the lab).**
+  - Lab: in the Figures table, a rebuilt line or bar chart has an Edit
+    numbers button. It opens a table with one box per value, and Save the
+    numbers sends them as one more edit (`figure_data`), with undo like the
+    others. Only the numbers change. The categories, series names and chart
+    kind stay as the model read them, so no new text reaches the page.
+  - Each value must be a number (an empty box is a gap in the chart), one per
+    category for each series. The edited chart goes through the same diagram
+    schema and chart rules as a model reply, then code draws it again. A
+    refused edit writes nothing.
+  - The edited numbers can not be checked against the picture any more, so
+    the figure's labels are recorded as "edited", and the page note says the
+    numbers are the lecturer's. The run keeps what the model read.
+  - Main project: the editable table and the save button.
+  - Tests: `tests/test_edits.py`, 6 tests. The new numbers are on the page and
+    it still passes, an empty value, bad values (text, markup, wrong counts,
+    huge numbers, not a number), only a rebuilt chart, undo back to the
+    model's numbers, a template slide.
+- **3. Change one slide through a prompt (built in the lab, `app/patches.py`).**
+  - Lab: a Change with a prompt button next to each slide. With the original
+    slides kept it is under each original slide and changes the sections of
+    that slide. With the slides regrouped it is on each row of the plan table
+    and changes that section. In template mode it is on each slide card.
+  - The model gets the prompt, only those sections (or that slide spec) and
+    the original slides they come from, with the run's model. It returns the
+    same JSON, never HTML. The prompt asks for wording and structure only.
+    Code swaps in only those sections, builds the whole page again and runs
+    every check, with the run's repair loops when one fails.
+  - Preview: the original slide, the part as it is now and the proposed
+    version side by side, with the checks of the whole page. Accept makes it
+    an edit like the others (undo, and later edits replay it with no model
+    call). Reject drops it. A change that still fails after its repairs can
+    not be accepted, and the slide keeps its current version.
+  - One prompt per change: each prompt starts from the current version, with
+    no memory of earlier prompts. The preview step gives the history.
+  - The checks stay strict: a prompt such as "shorter" that drops slide
+    content fails the lost text check, the same as in a run.
+  - Evidence: every patch is kept in the run's `patch_log` with its checks,
+    calls, tokens, outcome (accepted, rejected, failed) and whether anything
+    outside its part changed.
+  - Main project: the chat box, the history and undo.
+  - Tests: `tests/test_patches.py`, 11 tests. Only a preview until accepted,
+    only that slide's text is sent, another section never changes, colors and
+    HTML in a reply never reach the page, a failure is repaired, a patch that
+    still fails keeps the slide, undo and replay with later edits, wrong
+    requests, template mode keeps its number after a delete, the offline mock.
+- **4. Delete one slide (built in the lab, `app/edits.py`).**
+  - Lab: a Delete button on each row of the lesson plan table, a Delete
+    slide button under each original slide of a lesson and on each template
+    slide card, and Undo last edit. The edit goes to the saved plan, then code
+    builds the page again and runs every check again, with no model call.
+    Sections and screens are numbered again by the renderer. In template mode
+    the footers close up over the deleted slide ("3 / 20" becomes "2 / 19").
+  - Every edit is kept in the run as an action, and a page is always built
+    from the model's version with every action applied in order, so undo is
+    the same list without its last action. The run summary is not changed: it
+    stays the evidence for what the model did.
+  - Slide text that only a deleted section showed is no longer asked for by
+    the checks, since the lecturer removed it. Text that another section
+    still shows is still checked.
+  - Not done: references inside the text such as "see slide 5" are left as
+    they are. They are the lecturer's own words, and changing them would fail
+    the added text check.
+  - Main project: the delete button, a confirm step, and the edits saved per
+    lecturer in the database in place of the run file.
+  - Tests: `tests/test_edits.py`, 15 tests. Numbering, footers, undo back to
+    the model's page, a wrong target changes nothing, no model call, the
+    summary is unchanged, a running run can not be edited.
+- **Order in the lab:** all four are built, tested with mock and fake models
+  only. Next is a real run of each on Gemini.
+- **Docs:** each new failure found becomes a row in `FAILURE_MATRIX.md`, the
+  patch and number edits are in `THREAT_MODEL.md`, the patch results go in
+  `EVALUATION_PLAN.md`.
 
 ## Files
 

@@ -9,7 +9,8 @@
     "free_tier: shown only for providers that have a free tier. Free limits change often, so confirm on the provider's pricing page.",
     "usage_unit: optional, for a provider that bills in its own unit. name, usd_per_unit and free_per_day let the lab show how many units a run used and what share of the free daily allowance that is.",
     "reference_tasks: optional, other kinds of model (such as image models) that the lab lists for reference only under Show other models. They can not be picked for a run.",
-    "models_url, models_id_field, models_task: optional, for a provider whose model list is not at <base_url>/models. The address of the list, the field that holds the model id, and the task to keep."
+    "models_url, models_id_field, models_task: optional, for a provider whose model list is not at <base_url>/models. The address of the list, the field that holds the model id, and the task to keep.",
+    "image_api and image_models: optional, for making a new picture of a figure (Generate a new image). image_api says how the provider is called: 'gemini', 'openai', 'cloudflare' or 'mock'. price_per_image is USD per picture (leave null if unknown, billed by tokens, or not checked)."
   ],
   "providers": [
     {
@@ -22,6 +23,13 @@
           "vision": true,
           "input_price": 0,
           "output_price": 0
+        }
+      ],
+      "image_api": "mock",
+      "image_models": [
+        {
+          "id": "mock-image",
+          "price_per_image": 0
         }
       ]
     },
@@ -134,7 +142,21 @@
       "models_url": "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/models/search",
       "models_id_field": "name",
       "models_task": "Text Generation",
-      "reference_tasks": ["Text-to-Image", "Image-to-Text"]
+      "reference_tasks": [
+        "Text-to-Image",
+        "Image-to-Text"
+      ],
+      "image_api": "cloudflare",
+      "image_models": [
+        {
+          "id": "@cf/black-forest-labs/flux-2-klein-9b",
+          "price_per_image": null
+        },
+        {
+          "id": "@cf/black-forest-labs/flux-2-dev",
+          "price_per_image": null
+        }
+      ]
     },
     {
       "id": "anthropic",
@@ -169,7 +191,18 @@
       "base_url": "https://api.openai.com/v1",
       "api_key_env": "OPENAI_API_KEY",
       "max_tokens_param": "max_completion_tokens",
-      "models": []
+      "models": [],
+      "image_api": "openai",
+      "image_models": [
+        {
+          "id": "gpt-image-2.5-flare",
+          "price_per_image": null
+        },
+        {
+          "id": "gpt-image-2.5-sunburst",
+          "price_per_image": null
+        }
+      ]
     },
     {
       "id": "gemini",
@@ -211,7 +244,26 @@
           "output_price": 12.0
         }
       ],
-      "prices_checked": "2026-10-16, ai.google.dev/gemini-api/docs/pricing (page updated 2026-10-15). Paid tier prices. Every model here except 3.1 Pro Preview also has a free tier. 3.8 and 3.6 Flash double on 2027-01-01. Left out: gemini-3.5-flash (no price listed, busy with 503), gemini-2.5-flash (listed, but the API answered 404 no longer available)."
+      "prices_checked": "2026-10-16, ai.google.dev/gemini-api/docs/pricing (page updated 2026-10-15). Paid tier prices. Every model here except 3.1 Pro Preview also has a free tier. 3.8 and 3.6 Flash double on 2027-01-01. Left out: gemini-3.5-flash (no price listed, busy with 503), gemini-2.5-flash (listed, but the API answered 404 no longer available).",
+      "image_api": "gemini",
+      "image_models": [
+        {
+          "id": "gemini-3.1-flash-lite-image",
+          "price_per_image": 0.034
+        },
+        {
+          "id": "gemini-nano-banana-2.1",
+          "price_per_image": null
+        },
+        {
+          "id": "gemini-3.1-flash-image",
+          "price_per_image": null
+        },
+        {
+          "id": "gemini-3-pro-image",
+          "price_per_image": 0.134
+        }
+      ]
     },
     {
       "id": "openrouter",

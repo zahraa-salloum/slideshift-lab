@@ -18,6 +18,8 @@ const state = {
   theme: { primary: "#12355B", accent: "#F2A541", background: "#FFFFFF", text: "#1A1A1A" },
   provider: "mock",
   model: "",
+  imageProvider: "mock",
+  imageModel: "",
   deck: null,
   selected: new Set(),
   run: null,
@@ -74,6 +76,7 @@ function save() {
       .map((k) => [k.key, state.enabled[k.key]])),
     theme: state.theme,
     provider: state.provider, model: state.model, deckId: state.deck ? state.deck.id : null,
+    imageProvider: state.imageProvider, imageModel: state.imageModel,
     // The options each checkbox list had, so an option added later can come in with its default.
     options: Object.fromEntries(state.config.knobs.filter((k) => k.type === "multi")
       .map((k) => [k.key, k.options.map(([value]) => value)])),
@@ -295,6 +298,38 @@ function updateModelHint() {
   $("modelHint").textContent = parts.join(" ");
 }
 
+/* The image model, for Generate a new picture (app/images.py). Kept apart from the run's model, since
+   it is used after a run, and in the main project it becomes an admin setting. */
+function imageProviders() { return state.config.providers.filter((p) => p.image_api); }
+
+function renderImageProviders() {
+  const providers = imageProviders();
+  const provider = providers.find((p) => p.id === state.imageProvider) || providers[0];
+  if (!provider) return;
+  state.imageProvider = provider.id;
+  $("imageProvider").replaceChildren(...providers.map((p) =>
+    h("option", { value: p.id, text: p.label + (p.ready ? "" : "  (not set up)"), selected: p.id === provider.id })));
+  const status = $("imageProviderStatus");
+  status.textContent = provider.ready ? (provider.image_api === "mock" ? "Offline fake image model: it inverts the colors of the picture." : "Ready.")
+    : `Not set up. Add ${provider.missing.join(", ")} to the .env file, then press Reload providers.`;
+  status.className = "status " + (provider.ready ? "ok" : "error");
+  const ids = provider.image_models.map((m) => m.id);
+  $("imageModelSelect").replaceChildren(...ids.map((id) => h("option", { value: id, text: id })));
+  if (ids.includes(state.imageModel)) { $("imageModelSelect").value = state.imageModel; $("imageModelCustom").value = ""; }
+  else if (state.imageModel) $("imageModelCustom").value = state.imageModel;
+  updateImageHint();
+}
+
+function updateImageHint() {
+  const provider = imageProviders().find((p) => p.id === state.imageProvider);
+  if (!provider) return;
+  state.imageModel = $("imageModelCustom").value.trim() || $("imageModelSelect").value;
+  const known = provider.image_models.find((m) => m.id === state.imageModel);
+  $("imageModelHint").textContent = !known ? "Not in providers.json, so the lab does not know its price."
+    : known.price_per_image !== null && known.price_per_image !== undefined ? `About $${known.price_per_image} per picture.`
+    : "No price per picture in providers.json (billed by tokens, or not checked yet), so cost shows as unknown.";
+}
+
 /* ------------------------------------------------------------------ theme */
 function renderPalettes() {
   const select = $("palette");
@@ -494,20 +529,137 @@ function inputLine(run) {
     : "Slide input auto: every slide was sent as text only." });
 }
 
-/* Figure mode "rebuild": what happened to each figure, with the reason when it kept its picture. */
+/* The figures of a run: what happened to each one in figure mode "rebuild", and the edits a lecturer can
+   make (app/edits.py): keep the original or the diagram, edit a chart's numbers, ask an image model for
+   a new picture and choose it. With figure mode "keep" every figure is a picture, so only new pictures. */
+function figureRows(run) {
+  if ((run.diagrams || []).length) return run.diagrams;
+  if (!state.deck || state.deck.id !== run.deck_id || run.knobs.output_mode === "raw_html") return [];
+  return state.deck.slides.filter((s) => run.slides.includes(s.number))
+    .flatMap((s) => (s.figures || []).map((f) => ({ figure: f.id, slide: s.number, kind: "", status: "picture", labels: "", reason: "" })));
+}
+
+/* The same text as images.default_prompt, so the box starts with what the server would send. */
+function defaultImagePrompt(slideNumber) {
+  const slide = state.deck && state.deck.slides.find((s) => s.number === slideNumber);
+  const title = slide && slide.title ? slide.title.trim() : "";
+  return `Redraw this figure${title ? ` from the lecture slide "${title}"` : " from a lecture slide"} as a clean, modern `
+    + "illustration for students. Keep what it shows, and keep every label and number exactly as in the original. No extra text.";
+}
+
 function diagramLine(run) {
-  const records = run.diagrams || [];
+  const records = figureRows(run);
   if (!records.length) return null;
+  const rebuilt = (run.diagrams || []).length > 0;
   const s = (run.summary && run.summary.diagrams) || {};
-  const head = `Figures: ${s.rebuilt || 0} of ${records.length} rebuilt as diagrams`
-    + (s.unverified ? ` (${s.unverified} could not be verified)` : "")
-    + `, ${s.kept || 0} kept as pictures by the model, ${s.fallback || 0} put back after a problem.`;
-  return h("details", { class: "more" }, h("summary", { text: head }),
+  const head = rebuilt
+    ? `Figures: ${s.rebuilt || 0} of ${records.length} rebuilt as diagrams`
+      + (s.unverified ? ` (${s.unverified} could not be verified)` : "")
+      + `, ${s.kept || 0} kept as pictures by the model, ${s.fallback || 0} put back after a problem.`
+    : `Figures: ${records.length} picture${records.length > 1 ? "s" : ""}, shown as on the slides.`;
+  const repeat = state.variant[0] || 1;
+  const mine = (run.edits || []).filter((e) => e.repeat === repeat);
+  // The last choice for each figure counts, and so do the last numbers given for a chart.
+  const chosen = {};
+  const numbers = {};
+  const made = {};
+  for (const e of mine) {
+    if (e.action === "figure") chosen[e.figure] = e;
+    if (e.action === "figure_data") numbers[e.figure] = e.values;
+    if (e.action === "figure_image") (made[e.figure] = made[e.figure] || []).push(e);
+  }
+  const canEdit = run.status !== "running" && run.knobs.output_mode !== "raw_html";
+  const isChart = (r) => r.status === "rebuilt" && r.spec && (r.kind === "bar_chart" || r.kind === "line_chart");
+  // Pictures (never rebuilt, kept by the model, or put back) and rebuilt flows can get a new picture.
+  const canImage = (r) => r.status !== "rebuilt" || r.kind === "flow";
+  const shownAs = (r) => {
+    const c = chosen[r.figure];
+    if (c && c.choice === "image") return "image:" + c.image;
+    if (r.status !== "rebuilt") return "original";
+    return c ? c.choice : "generated";
+  };
+  const choose = (r, choice, image) => sendEdit({ action: "figure", figure: r.figure, choice, repeat, ...(image ? { image } : {}) });
+  const choice = (r) => {
+    const now = shownAs(r);
+    const label = now.startsWith("image:") ? "new picture " : now === "original" ? "original picture " : "diagram ";
+    if (!canEdit) return label;
+    return h("span", {}, label,
+      now !== "original" ? h("button", { type: "button", class: "ghost", text: "Keep the original",
+        title: "Builds the page again with this choice and runs the checks again. No model call.",
+        onclick: () => choose(r, "original") }) : null,
+      r.status === "rebuilt" && now !== "generated" ? h("button", { type: "button", class: "ghost", text: "Use the diagram",
+        onclick: () => choose(r, "generated") }) : null);
+  };
+  const toggle = (key, id) => h("button", { type: "button", class: "ghost",
+    text: state[key] === id ? "Close" : key === "editingFigure" ? "Edit numbers" : "New picture",
+    onclick: () => { state[key] = state[key] === id ? "" : id; renderSummary(); } });
+  const numbersEditor = (r) => {
+    const series = r.spec.series || [];
+    const current = numbers[r.figure] || series.map((x) => x.values);
+    const inputs = series.map((_, i) => (r.spec.categories || []).map((_, j) => h("input", {
+      type: "text", inputmode: "decimal", size: 6, value: current[i][j] === null || current[i][j] === undefined ? "" : String(current[i][j]),
+      "aria-label": `${series[i].name || "values"}, ${r.spec.categories[j]}` })));
+    const save = () => sendEdit({ action: "figure_data", figure: r.figure, repeat,
+      values: inputs.map((row) => row.map((input) => input.value.trim() === "" ? null : input.value.trim())) })
+      .then((ok) => { if (ok) { state.editingFigure = ""; renderSummary(); } });
+    return h("tr", {}, h("td", { colspan: 7 },
+      h("div", { class: "tablewrap" }, h("table", {},
+        h("tr", {}, h("th", { text: r.spec.x_label || "" }), series.map((x, i) => h("th", { text: x.name || `Series ${i + 1}` }))),
+        (r.spec.categories || []).map((category, j) => h("tr", {}, h("td", { text: category }),
+          series.map((_, i) => h("td", {}, inputs[i][j])))))),
+      h("p", { class: "hint", text: "Empty means no value. The chart is checked and drawn again by code, no model call. "
+        + "The labels and series names stay as they were read." }),
+      h("button", { type: "button", text: "Save the numbers", onclick: save })));
+  };
+  const imageEditor = (r) => {
+    const prompt = h("textarea", { rows: 3, maxlength: 1000, value: defaultImagePrompt(r.slide), "aria-label": "Prompt for the new picture" });
+    const status = h("p", { class: "hint", text: `Sent to ${state.imageProvider} / ${state.imageModel || "(no image model chosen)"} with the original picture. One paid call per picture.` });
+    const generate = h("button", { type: "button", text: "Generate a new picture" });
+    generate.onclick = async () => {
+      generate.disabled = true;
+      status.textContent = "Generating. This can take up to a minute.";
+      const ok = await sendEdit({ action: "figure_image", figure: r.figure, repeat, prompt: prompt.value,
+        provider: state.imageProvider, model: state.imageModel });
+      generate.disabled = false;
+      status.textContent = ok ? "Done. Choose it below to put it on the page." : $("runError").textContent;
+    };
+    const now = shownAs(r);
+    const pictures = (made[r.figure] || []).map((e) => h("figure", { class: "newpic" },
+      h("img", { src: `/api/runs/${run.id}/images/${e.image}`, alt: `New picture for ${r.figure}`, loading: "lazy" }),
+      h("figcaption", { class: "hint", text: `${e.model}${e.cost !== null && e.cost !== undefined ? `, about $${e.cost}` : ""}: ${e.prompt}` }),
+      now === "image:" + e.image ? h("span", { class: "badge pass", text: "On the page" })
+        : h("button", { type: "button", class: "ghost", text: "Use this picture", onclick: () => choose(r, "image", e.image) })));
+    return h("tr", {}, h("td", { colspan: 7 }, prompt, h("div", { class: "row" }, generate), status,
+      pictures.length ? h("div", { class: "newpics" }, pictures) : null));
+  };
+  const open = Object.keys(chosen).length || Object.keys(numbers).length || Object.keys(made).length
+    || state.editingFigure || state.imageFigure;
+  return h("details", { class: "more", open: open ? true : null },
+    h("summary", { text: head }),
+    run.knobs.repeats > 1 ? h("p", { class: "hint", text: `Choices apply to repeat ${repeat}.` }) : null,
     h("div", { class: "tablewrap" }, h("table", {},
-      h("thead", {}, h("tr", {}, ["Figure", "Slide", "Kind", "Result", "Labels", "Reason"].map((t) => h("th", { text: t })))),
-      h("tbody", {}, records.map((r) => h("tr", {},
-        [r.figure, String(r.slide), r.kind || "", r.status, r.labels || "", (r.cached ? "(cached) " : "") + (r.reason || "")]
-          .map((t) => h("td", { text: t }))))))));
+      h("thead", {}, h("tr", {}, ["Figure", "Slide", "Kind", "Result", "Labels", "Reason", "Shown as"].map((t) => h("th", { text: t })))),
+      h("tbody", {}, records.flatMap((r) => [h("tr", {},
+        [r.figure, String(r.slide), r.kind || "", r.status, numbers[r.figure] ? "edited" : r.labels || "",
+          (r.cached ? "(cached) " : "") + (r.reason || "")]
+          .map((t) => h("td", { text: t })),
+        h("td", {}, choice(r), canEdit && isChart(r) ? toggle("editingFigure", r.figure) : null,
+          canEdit && canImage(r) ? toggle("imageFigure", r.figure) : null)),
+        state.editingFigure === r.figure && isChart(r) ? numbersEditor(r) : null,
+        state.imageFigure === r.figure && canImage(r) ? imageEditor(r) : null].filter(Boolean))))));
+}
+
+/* Template mode: every slide of the run in one file (app/export.py), edits included, deleted slides left out. */
+function deckLinks(run) {
+  if (run.knobs.output_mode !== "template" || run.status === "running") return null;
+  const repeat = run.knobs.repeats > 1 ? (state.variant[run.slides[0]] || 1) : 1;
+  const base = `/api/runs/${run.id}/deck`;
+  return h("p", { class: "row wrap" }, h("b", { text: "Download all slides:" }),
+    h("a", { href: `${base}.pdf?repeat=${repeat}`, text: "PDF" }),
+    h("a", { href: `${base}.pptx?repeat=${repeat}`, text: "PowerPoint (PPTX)",
+      title: "One picture of each slide on a 16:9 slide. It looks like the page, but the text can not be edited." }),
+    h("span", { class: "hint", text: "The PPTX slides are pictures, so their text can not be edited yet." }),
+    run.knobs.repeats > 1 ? h("span", { class: "hint", text: `Repeat ${repeat}.` }) : null);
 }
 
 /* Use tools: how many tool calls the model made, by tool, and how many model requests they took. */
@@ -560,7 +712,7 @@ function renderSummary() {
     ? `Layout measured in ${run.browser}.` : `Layout check skipped: ${run.browser}`;
   $("summary").replaceChildren(...[
     h("p", { class: "hint", text: `${run.provider} / ${run.model}, ${MODE_NAMES[run.knobs.output_mode] || run.knobs.output_mode} mode. ${browser}` }),
-    stats, usageLine(s), timeLine(s), inputLine(run), diagramLine(run), toolLine(run, s), errorLine(s), ...rows,
+    deckLinks(run), stats, usageLine(s), timeLine(s), inputLine(run), diagramLine(run), toolLine(run, s), errorLine(s), ...rows,
     run.status !== "done" ? h("p", { class: "status error", text: run.error }) : null,
   ].filter(Boolean));
 }
@@ -576,7 +728,7 @@ function renderResults() {
   for (const number of [...bySlide.keys()].sort((a, b) => a - b)) {
     const variants = bySlide.get(number).sort((a, b) => a.repeat - b.repeat);
     if (!(number in state.variant)) state.variant[number] = variants[0].repeat;
-    const signature = `${variants.length}|${state.variant[number]}|${state.openCheck[number] || ""}|${run.status === "running" ? "r" : "d"}|${state.lessonWidth || 0}`;
+    const signature = `${variants.length}|${state.variant[number]}|${state.openCheck[number] || ""}|${run.status === "running" ? "r" : "d"}|${state.lessonWidth || 0}|${editCount(run)}|${run.patch_preview ? run.patch_preview.at + run.patch_preview.prompt : ""}|${state.patchTarget || ""}`;
     if (state.rendered[number] === signature) continue;
     state.rendered[number] = signature;
     const card = number === 0 ? renderLessonCard(variants) : renderCard(number, variants);
@@ -587,6 +739,114 @@ function renderResults() {
       if (after) root.insertBefore(card, after); else root.append(card);
     }
   }
+}
+
+/* Edits (app/edits.py): delete a section or a slide of a finished run. The page is built and
+   checked again by code, with no model call. The run's summary keeps what the model did. */
+function editCount(run) { return (run.edits || []).length; }
+
+async function sendEdit(action) {
+  const run = state.run;
+  $("runError").textContent = "";
+  try {
+    const path = action === "undo" ? `/api/runs/${run.id}/edits/undo?repeat=${state.editRepeat}`
+      : `/api/runs/${run.id}/edits`;
+    showRun(await api(path, action === "undo" ? { method: "POST" }
+      : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action) }), false);
+    return true;
+  } catch (e) { $("runError").textContent = e.message; return false; }
+}
+
+function editTools(run, result) {
+  if (run.status === "running") return null;
+  const mine = (run.edits || []).filter((e) => e.repeat === result.repeat);
+  if (!mine.length) return null;
+  return h("span", { class: "row", style: "margin:0" },
+    h("span", { class: "badge skipped", text: `${mine.length} edit${mine.length > 1 ? "s" : ""}` }),
+    h("button", { type: "button", class: "ghost", text: "Undo last edit",
+      onclick: () => { state.editRepeat = result.repeat; sendEdit("undo"); } }));
+}
+
+function editNotes(result) {
+  return result.edited && result.edit_notes && result.edit_notes.length
+    ? h("p", { class: "hint", text: "Edited, built and checked again with no model call: " + result.edit_notes.join(" ") }) : null;
+}
+
+/* Change with a prompt (app/patches.py): one prompt for one slide, then a preview to accept or reject.
+   `target` is {slide: n} or {section: id}. The preview shows the original slides, the part as it is
+   now and the proposed version side by side, with the checks of the whole page. */
+function patchKey(target) { return target.section ? `section:${target.section}` : `slide:${target.slide}`; }
+
+function patchButton(run, target) {
+  if (run.status === "running") return null;
+  const key = patchKey(target);
+  return h("button", { type: "button", class: "ghost", text: state.patchTarget === key ? "Close" : "Change with a prompt",
+    title: "The model gets your prompt and only this part. Code builds the page again and checks it. You see a preview first.",
+    onclick: () => { state.patchTarget = state.patchTarget === key ? "" : key; renderResults(); } });
+}
+
+function patchPanel(run, result, target, slideNumbers, template) {
+  if (state.patchTarget !== patchKey(target)) return null;
+  const preview = run.patch_preview && run.patch_preview.repeat === result.repeat
+    && patchKey(run.patch_preview) === patchKey(target) ? run.patch_preview : null;
+  const prompt = h("textarea", { rows: 2, maxlength: 1000, value: state.patchPrompt || "",
+    placeholder: "What to change, for example: put the three steps in a steps component",
+    oninput: (e) => { state.patchPrompt = e.target.value; } });
+  const status = h("p", { class: "hint", text: "Wording and structure only. The content must stay as on the slide, and colors or layout can not be asked for." });
+  const ask = h("button", { type: "button", text: preview ? "Ask again" : "Preview the change" });
+  ask.onclick = async () => {
+    ask.disabled = true;
+    status.textContent = "Asking the model, then checking the page. Failed checks are repaired as in a run.";
+    try {
+      showRun(await api(`/api/runs/${run.id}/patch`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...target, prompt: prompt.value, repeat: result.repeat }) }), false);
+    } catch (e) { status.textContent = e.message; status.className = "status error"; ask.disabled = false; }
+  };
+  const box = h("div", { class: "patch" }, h("h4", { text: target.section ? `Change section ${target.section}` : `Change slide ${target.slide}` }),
+    prompt, h("div", { class: "row" }, ask), status);
+  if (!preview) return box;
+  const v = encodeURIComponent(preview.at + preview.prompt);
+  const frame = (which, title) => {
+    const pane = h("div", { class: template ? "frame" : "patchframe" });
+    const iframe = h("iframe", { src: `/api/runs/${run.id}/patch/${which}.html?v=${v}`, title, sandbox: "allow-scripts" });
+    pane.append(iframe);
+    if (template) scaleFrame(pane, iframe);
+    return pane;
+  };
+  const sameDeck = state.deck && state.deck.id === run.deck_id;
+  const originals = h("div", { class: "strip" }, (preview.slides || slideNumbers).map((n) => {
+    const slide = sameDeck ? state.deck.slides.find((x) => x.number === n) : null;
+    return slide && slide.image ? h("img", { src: `/api/decks/${run.deck_id}/slides/${n}.png`, alt: `Original slide ${n}` })
+      : h("span", { class: "hint", text: `slide ${n}` });
+  }));
+  const passed = preview.status === "pass";
+  const calls = preview.attempts.length;
+  box.append(
+    h("div", { class: "panes three" },
+      h("div", { class: "pane" }, h("h4", { text: "Original slide" }), originals),
+      h("div", { class: "pane" }, h("h4", { text: "Now" }), frame("before", "The part as it is now")),
+      h("div", { class: "pane" }, h("h4", { text: "Proposed" }), preview.has_after ? frame("after", "The proposed change")
+        : h("div", { class: "empty", text: "The reply could not be used." }))),
+    h("p", { class: passed ? "status ok" : "status error", text: passed
+      ? `Every check passed on the whole page (${calls} model call${calls > 1 ? "s" : ""}). Nothing outside this part changed.`
+      : `The change still failed its checks after ${calls} model call${calls > 1 ? "s" : ""}, so the slide keeps its current version.` }),
+    h("div", { class: "chips" }, preview.checks.map((c) => h("span", { class: `chip ${c.status}`, text: `${c.label}: ${c.status}` }))),
+    passed ? null : h("ul", {}, preview.checks.filter((c) => c.status === "fail").flatMap((c) => c.findings.slice(0, 4))
+      .map((f) => h("li", { text: f.detail }))),
+    h("div", { class: "row" },
+      passed ? h("button", { type: "button", text: "Accept", onclick: () => patchDecision(run, "accept") }) : null,
+      h("button", { type: "button", class: "ghost", text: passed ? "Reject" : "Close and keep the slide",
+        onclick: () => patchDecision(run, "reject") })));
+  return box;
+}
+
+async function patchDecision(run, decision) {
+  $("runError").textContent = "";
+  try {
+    showRun(await api(`/api/runs/${run.id}/patch/${decision}`, { method: "POST" }), false);
+    state.patchTarget = ""; state.patchPrompt = "";
+    renderResults();
+  } catch (e) { $("runError").textContent = e.message; }
 }
 
 function scaleFrame(frame, iframe) {
@@ -610,8 +870,18 @@ function renderCard(number, variants) {
           onclick: () => { state.variant[number] = v.repeat; state.openCheck[number] = ""; rerender(); } }))) : null,
       run.summary && run.summary.consistency && run.summary.consistency[number] !== undefined
         ? h("span", { class: "hint", text: `consistency ${Math.round(run.summary.consistency[number] * 100)}%` }) : null,
-      h("span", { class: "badge " + result.status,
-        text: result.status === "pass" ? "Passed" : result.status === "fail" ? "Failed checks" : "Model call failed" })));
+      editTools(run, result),
+      result.deleted ? h("span", { class: "badge skipped", text: "Deleted" }) : h("span", { class: "badge " + result.status,
+        text: result.status === "pass" ? "Passed" : result.status === "fail" ? "Failed checks" : "Model call failed" }),
+      run.status !== "running" && run.knobs.output_mode === "template" && !result.deleted
+        ? h("button", { type: "button", class: "ghost", text: "Delete slide",
+          title: "Removes this slide and numbers the others again. No model call.",
+          onclick: () => sendEdit({ action: "delete_slide", slide: number, repeat: result.repeat }) }) : null,
+      run.knobs.output_mode === "template" && !result.deleted && result.spec ? patchButton(run, { slide: number }) : null));
+  if (result.deleted) {
+    return h("section", { class: "card", dataset: { slide: String(number) } }, header,
+      h("p", { class: "hint", text: "Deleted by an edit. Undo last edit brings it back." }));
+  }
 
   const original = h("div", { class: "frame" });
   if (slide && slide.image) original.append(h("img", { src: `/api/decks/${run.deck_id}/slides/${number}.png`, alt: `Original slide ${number}` }));
@@ -620,7 +890,7 @@ function renderCard(number, variants) {
   const generated = h("div", { class: "frame" });
   const base = `/api/runs/${run.id}/slides/${number}/${result.repeat}`;
   if (result.has_html) {
-    const iframe = h("iframe", { src: base + "/html", title: `Generated slide ${number}`, sandbox: "allow-scripts", loading: "lazy" });
+    const iframe = h("iframe", { src: `${base}/html?v=${editCount(run)}`, title: `Generated slide ${number}`, sandbox: "allow-scripts", loading: "lazy" });
     generated.append(iframe);
     scaleFrame(generated, iframe);
   } else {
@@ -633,7 +903,8 @@ function renderCard(number, variants) {
     h("div", { class: "panes" },
       h("div", { class: "pane" }, h("h4", { text: "Original" }), original),
       h("div", { class: "pane" }, h("h4", { text: "Generated" }), generated)),
-    cardBody(number, result, base, rerender));
+    run.knobs.output_mode === "template" ? patchPanel(run, result, { slide: number }, [number], true) : null,
+    editNotes(result), cardBody(number, result, base, rerender));
 }
 
 /* Checks, steps and raw replies. Shared by slide cards and the lesson card. */
@@ -683,7 +954,8 @@ function cardBody(number, result, base, rerender) {
   const sent = result.attempts.find((a) => a.kind === "generate");
   body.append(h("details", { class: "more" }, h("summary", { text: "Model reply, slide spec and request settings" }),
     result.has_html ? h("p", {}, h("a", { href: base + "/html", target: "_blank", rel: "noopener", text: "Open the generated slide in a new tab" }),
-      " . ", h("a", { href: base + "/pdf", text: "Download as PDF" }),
+      " . ", number === 0 ? h("a", { href: base + "/html?download=1", text: "Download as HTML" })
+        : h("a", { href: base + "/pdf", text: "Download as PDF" }),
       result.has_screenshot ? [" . ", h("a", { href: base + "/png", target: "_blank", rel: "noopener", text: "Screenshot used by the checks" })] : null) : null,
     h("b", { text: "Settings actually sent to the provider" }), h("pre", { text: JSON.stringify(sent ? sent.sent : {}, null, 1) }),
     result.spec ? [h("b", { text: "Slide spec (what the model chose)" }), h("pre", { text: JSON.stringify(result.spec, null, 1) })] : null,
@@ -711,14 +983,28 @@ function renderLessonCard(variants) {
         h("button", { type: "button", class: "ghost" + (v.repeat === result.repeat ? " on" : ""), text: String(v.repeat),
           title: `Repeat ${v.repeat}: ${v.status}`,
           onclick: () => { state.variant[number] = v.repeat; state.openCheck[number] = ""; rerender(); } }))) : null,
+      editTools(run, result),
       h("span", { class: "badge " + result.status,
         text: result.status === "pass" ? "Passed" : result.status === "fail" ? "Failed checks" : "Model call failed" })));
 
+  const canEdit = run.status !== "running" && !!result.spec;
+  // With the original slides kept, a prompt changes one slide. Regrouped, it changes one section.
+  const keepSlides = run.knobs.lesson_structure === "keep";
+  const openTarget = (state.patchTarget || "").startsWith("section:") ? { section: state.patchTarget.slice(8) }
+    : (state.patchTarget || "").startsWith("slide:") ? { slide: Number(state.patchTarget.slice(6)) } : null;
+  const deletedSlides = new Set((run.edits || []).filter((e) => e.repeat === result.repeat && e.action === "delete_slide").map((e) => e.slide));
   const strip = h("div", { class: "strip" }, run.slides.map((n) => {
     const slide = sameDeck ? state.deck.slides.find((x) => x.number === n) : null;
-    return slide && slide.image
+    const picture = slide && slide.image
       ? h("img", { src: `/api/decks/${run.deck_id}/slides/${n}.png`, alt: `Original slide ${n}`, title: `Original slide ${n}`, loading: "lazy" })
       : h("span", { class: "hint", text: `slide ${n}` });
+    if (!canEdit) return picture;
+    return h("span", { class: "stripslide" }, picture, deletedSlides.has(n)
+      ? h("span", { class: "hint", text: "deleted" })
+      : [h("button", { type: "button", class: "ghost", text: `Delete slide ${n}`,
+        title: "Removes every section shown with this slide. No model call.",
+        onclick: () => sendEdit({ action: "delete_slide", slide: n, repeat: result.repeat }) }),
+        keepSlides ? patchButton(run, { slide: n }) : null]);
   }));
 
   const view = h("div", { class: "lessonview" });
@@ -729,11 +1015,11 @@ function renderLessonCard(variants) {
         type: "button", class: "ghost" + (w === width ? " on" : ""), text: w ? `${label} (${w} px)` : label,
         onclick: () => { state.lessonWidth = w; rerender(); } })),
       h("a", { href: base + "/html", target: "_blank", rel: "noopener", text: "Open in a new tab" }),
-      h("a", { href: base + "/pdf", text: "Download as PDF", title: "Printed by the browser. Interactive parts are printed open, charts with their numbers." })));
+      h("a", { href: base + "/html?download=1", text: "Download as HTML", title: "The interactive page as one file, pictures included." })));
     if (run.knobs.lesson_layout === "slides") {
       view.append(h("p", { class: "hint", text: "Shown as slides. Click inside the page, then press Space or the arrow keys, or use Previous and Next." }));
     }
-    view.append(h("iframe", { class: "lessonframe", src: base + "/html", title: "Generated lesson page",
+    view.append(h("iframe", { class: "lessonframe", src: `${base}/html?v=${editCount(run)}`, title: "Generated lesson page",
       sandbox: "allow-scripts", style: width ? `width:${width}px` : "" }));
   } else {
     view.append(h("p", { class: "status error", text: result.error
@@ -745,17 +1031,25 @@ function renderLessonCard(variants) {
   const plan = sections.length ? h("div", { class: "plan" },
     h("h4", { text: "What the model chose, and why" }),
     h("div", { class: "tablewrap" }, h("table", {},
-      h("tr", {}, ["", "Component", "Heading", "From slides", "Reason given by the model"].map((t) => h("th", { text: t }))),
+      h("tr", {}, ["", "Component", "Heading", "From slides", "Reason given by the model", ""].map((t) => h("th", { text: t }))),
       sections.map((section, index) => h("tr", {},
         h("td", { class: "num", text: String(index + 1) }),
         h("td", {}, h("span", { class: "badge skipped", text: section.component.replace("_", " ") })),
         h("td", { text: section.heading || "(continues the section above)" }),
         h("td", { text: (section.source_slides || []).join(", ") }),
-        h("td", { class: "wraptext", text: section.reason || "" })))))) : null;
+        h("td", { class: "wraptext", text: section.reason || "" }),
+        h("td", {}, canEdit && sections.length > 1 ? h("button", { type: "button", class: "ghost", text: "Delete",
+          title: "Removes this section and numbers the others again. No model call.",
+          // Plans saved before sections had ids get s1, s2, ... in order (lesson.with_ids).
+          onclick: () => sendEdit({ action: "delete_section", section: section.id || `s${index + 1}`, repeat: result.repeat }) }) : null,
+          canEdit && !keepSlides ? patchButton(run, { section: section.id || `s${index + 1}` }) : null)))))) : null;
+  const sectionOf = (id) => sections.find((x, i) => (x.id || `s${i + 1}`) === id);
+  const patch = canEdit && openTarget ? patchPanel(run, result, openTarget,
+    openTarget.slide ? [openTarget.slide] : ((sectionOf(openTarget.section) || {}).source_slides || []), false) : null;
 
   return h("section", { class: "card", dataset: { slide: "0" } }, header,
     h("div", { class: "pane", style: "padding:12px 14px 0" }, h("h4", { text: "Original slides" }), strip),
-    view, plan, cardBody(number, result, base, rerender));
+    patch, view, editNotes(result), plan, cardBody(number, result, base, rerender));
 }
 
 /* ---------------------------------------------------------------- history */
@@ -836,8 +1130,11 @@ async function init() {
     if (saved.theme) state.theme = { ...state.theme, ...saved.theme };
     if (saved.provider) state.provider = saved.provider;
     if (saved.model) state.model = saved.model;
+    if (saved.imageProvider) state.imageProvider = saved.imageProvider;
+    if (saved.imageModel) state.imageModel = saved.imageModel;
   }
   renderProviders();
+  renderImageProviders();
   renderKnobs();
   renderPalettes();
   renderTheme();
@@ -852,6 +1149,9 @@ async function init() {
   $("provider").addEventListener("change", (e) => { state.provider = e.target.value; state.model = ""; $("modelCustom").value = ""; renderProviders(); save(); });
   $("modelSelect").addEventListener("change", () => { $("modelCustom").value = ""; updateModelHint(); save(); });
   $("modelCustom").addEventListener("input", () => { updateModelHint(); save(); });
+  $("imageProvider").addEventListener("change", (e) => { state.imageProvider = e.target.value; state.imageModel = ""; $("imageModelCustom").value = ""; renderImageProviders(); save(); });
+  $("imageModelSelect").addEventListener("change", () => { $("imageModelCustom").value = ""; updateImageHint(); save(); });
+  $("imageModelCustom").addEventListener("input", () => { updateImageHint(); save(); });
   $("fetchModels").addEventListener("click", async () => {
     const hint = $("modelHint");
     hint.textContent = "Asking the provider for its model list.";
@@ -878,6 +1178,7 @@ async function init() {
   $("reloadProviders").addEventListener("click", async () => {
     state.config.providers = (await api("/api/config")).providers;
     renderProviders();
+    renderImageProviders();
   });
   $("resetKnobs").addEventListener("click", () => { resetKnobs(); save(); renderKnobs(); });
   $("upload").addEventListener("click", uploadDeck);

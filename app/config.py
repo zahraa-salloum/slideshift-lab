@@ -80,4 +80,6 @@ def public_provider(provider: dict) -> dict:
         "missing": provider["missing"],
         "models": provider["models"],
         "reference_tasks": provider.get("reference_tasks", []),
+        "image_api": provider.get("image_api", ""),
+        "image_models": provider.get("image_models", []),
     }

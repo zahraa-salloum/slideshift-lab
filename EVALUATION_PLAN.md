@@ -417,6 +417,39 @@ one lesson call.
 * Check the new defaults on a second deck.
 * Use tools and Repair loops 3 in lesson mode need more repeats to tell.
 
+## Editing: one slide patch and delete (planned)
+
+Planned, see Future work in `README.md`. What will be measured once it is
+built:
+
+* Built, tested with fake models. Every patch is recorded in the run's
+  `patch_log` (checks, calls, tokens, outcome, outside_changed), which is
+  where these numbers come from.
+* **Patch pass rate:** share of chat patches that pass every check on the
+  first try, and after repair, in lesson mode and in template mode.
+* **Patch scope:** share of patches that change anything outside their own
+  section. The target is zero, checked by comparing the plan before and after.
+* **Style requests ignored:** prompts asking for a color, a position or HTML
+  leave the theme and the templates unchanged in every run.
+* **Delete (built, mock tests only):** slide and section numbers have no gaps
+  and every check still passes after a delete, on every test deck. Still to
+  do on a real run of each test deck.
+* **Kept figures (built, mock tests only):** a figure kept as the original
+  makes no model call, shows its picture, and the page still passes every
+  check. Still to do on a real rebuild run.
+
+## New pictures from an image model (planned runs)
+
+Built and tested with a mock image model only. What to measure on real runs:
+
+* **Usable share:** for each image model, how many new pictures a person
+  would put on the page, out of the ones made for the same figures.
+* **Text kept:** on figures with labels, how many labels and numbers the new
+  picture still shows correctly, counted by hand.
+* **Cost and time:** price and seconds per picture, from the edits of the run.
+* Compare the image models on the same 10 figures of ch01, with the default
+  prompt, 3 pictures each.
+
 ## Repeats
 
 * Run each setting at least 3 times to see how stable it is.

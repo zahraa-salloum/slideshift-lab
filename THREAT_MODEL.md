@@ -38,6 +38,13 @@ A lightweight threat model, as asked for in the project announcement
 | Key leak | Key printed in a log or committed | Keys live in `.env`, which is in `.gitignore`. Keys are never printed. | Built |
 | Very large or broken file | An 80 MB deck, a corrupt PDF | Upload limit of 80 MB. Reader errors are caught and shown. | Partly built, no test with a broken file |
 | Cost abuse | Someone runs a huge deck many times | Cost and usage are tracked per run | Tracked, not limited |
+| Prompt injection or style requests through the chat patch | The lecturer's prompt for one slide says "make the title red", "add this script", or "ignore the slide and write about something else" | The prompt goes with the sections of one slide only, and the reply must be section JSON (or a slide spec in template mode). Fields the schema does not know, such as a color or HTML, are dropped. Code swaps in only those sections, so nothing else can change, and the whole page goes through every check with repairs. A patch that still fails can not be accepted. Nothing reaches the page before the lecturer accepts the preview. | Built and tested with fake replies (`test_a_request_for_colors_or_html_does_not_reach_the_page`, `test_a_patch_never_changes_another_section`). Not yet tested with a real model |
+| Bad input through a delete edit | A section id such as `<script>`, a slide that is not in the run, or deleting every section | The id must match `s` and a number, the slide must be in the run, and the last section can not be deleted. A refused edit writes nothing. The page is built by code from the plan, never patched. | Built and tested (`test_a_wrong_target_changes_nothing`) |
+| Bad values through an edited chart | Text, a huge number or markup typed into the numbers table | Only numbers are accepted, one per category for each series, at most 6 series of 60 values, nothing above 10^12 and nothing that is not a finite number. The labels can not be edited, so no new text reaches the page. The edited chart goes through the diagram schema and chart rules, and code draws it. A refused edit writes nothing. | Built and tested (`test_bad_numbers_are_refused_and_change_nothing`) |
+| Made up content through a new picture | An image model adds a label, changes a number or draws something the lecturer did not | Never put on the page by itself: the lecturer chooses it. The page captions it "AI generated image" and the diagrams check warns for it. The original stays one click away. | Built and tested with a mock model (`test_a_chosen_new_picture_is_marked_as_ai_and_the_check_warns`). Nothing checks what the picture shows |
+| Harmful data in a new picture | The image API returns a file that is not a picture, a script, or a huge image | The reply must be a picture PyMuPDF can read. It is drawn again as a fresh PNG, flattened, scaled to at most 1600 px, at most 25 MB in. Served only as image/png with nosniff and shown in the sandboxed page. | Built and tested (`test_a_reply_without_a_picture_or_with_a_fake_one_is_refused`) |
+| Instructions through the image prompt | The lecturer's prompt, or text inside the original picture, tells the image model to do something else | The image model can only return a picture, and a picture can only replace that one figure. It never reaches the text, the colors or the HTML. The prompt is cut at 1000 characters. | Built |
+| Key leak through the image call | A provider error that repeats the key | The key goes only in a request header. An error message has the key masked, and the edit records the prompt, model and cost, never the key. | Built and tested (`test_the_key_never_appears_in_an_error`) |
 | Unauthorised access | Someone else uses the lab | The lab only listens on 127.0.0.1 | Fine for the lab. Not enough for the main project. |
 
 ## What the main project must add
@@ -47,6 +54,11 @@ A lightweight threat model, as asked for in the project announcement
 * A limit on runs or cost per user per day
 * Human approval before a lesson is published to students
 * Keys stored as server secrets, never sent to the Angular frontend
+* Edits (kept figures, edited numbers, patches, deleted slides) saved per
+  lecturer, with undo, and only the owner of a lesson can edit it
+* A limit on chat patches per lesson, since each one is a model call
+* A limit on new pictures per lecturer per day, since each one is a paid image call
+* Students see the "AI generated image" caption, and an admin chooses the image model
 
 ## Known weak points
 
@@ -64,3 +76,6 @@ A lightweight threat model, as asked for in the project announcement
 * The model call for figures uses the same provider key and is cached in the deck folder, so a deck
   folder now also holds model replies.
 * Injection has only been tested with the mock model.
+* A lesson downloaded as HTML runs outside the lab's sandbox and CSP when opened from disk. Its script
+  is our own and every text from the deck or the model is escaped, so the escaping is the only defence
+  there.

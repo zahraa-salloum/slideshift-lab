@@ -445,6 +445,26 @@ def rebuild(slides: list[SlideIR], sources: dict[str, dict], provider: dict, mod
     return records
 
 
+def restore(sources: dict[str, dict], records: list[dict], knobs: dict) -> dict[str, dict]:
+    """The sources as rebuild() left them, from the records saved with the run, with no model call.
+    Used when a page is built again after an edit. A spec that no longer draws keeps its picture."""
+    restored = dict(sources)
+    for record in records:
+        figure_id = record["figure"]
+        if figure_id not in restored:
+            continue
+        figure = {**restored[figure_id], "record": record}
+        if record["status"] == "rebuilt" and record.get("spec"):
+            try:
+                spec = _ADAPTER.validate_python(record["spec"])
+                figure["diagram"] = diagram_render.render(spec, figure_id, restored[figure_id], knobs["show_original"])
+                figure["fits_slide"] = diagram_render.fits_fixed_slide(spec)
+            except (ValidationError, diagram_render.DiagramError):
+                pass
+        restored[figure_id] = figure
+    return restored
+
+
 def summary(records: list[dict]) -> dict:
     counts = {status: sum(1 for r in records if r["status"] == status) for status in ("rebuilt", "kept", "fallback")}
     counts["unverified"] = sum(1 for r in records if r["status"] == "rebuilt" and r["labels"] == "unverified")
@@ -480,6 +500,10 @@ def page_check(html: str, figures: dict[str, dict] | None) -> dict | None:
                                  "detail": f"{record['figure']}: {KIND_NAMES.get(record['kind'], record['kind'])} "
                                            "read from a picture that has no text of its own in the PDF, so its "
                                            "labels and numbers could not be checked. Compare it with the original."})
+        elif record["status"] == "image":
+            findings.append({"kind": "ai_image",
+                             "detail": f"{record['figure']}: a new picture made by {record.get('image_model', 'an image model')}. "
+                                       "Nothing checks what it shows, so compare it with the original."})
         elif record["status"] == "fallback":
             findings.append({"kind": "diagram_fallback",
                              "detail": f"{record['figure']}: original picture used, because {record['reason']}."})

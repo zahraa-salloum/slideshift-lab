@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, PrivateAttr, ValidationError, field_valid
 
 from . import diagrams, errors, figures as figure_tools, prompts, replies
 from .checks.colors import check_colors
+from .figures import AI_IMAGE_LABEL
 from .checks.layout import LayoutChecker
 from .checks.lesson_text import Source, check_lesson_text
 from .lesson_render import render_fragments, render_lesson
@@ -247,8 +248,14 @@ ComponentName = Literal["text", "key_points", "reveal", "cards", "flip_cards", "
                         "table", "quote", "callout", "figure", "quiz"]
 
 
+SECTION_ID = re.compile(r"^s\d{1,4}$")
+
+
 class Section(BaseModel):
     component: ComponentName
+    # Set by code (with_ids), never by the model: the section keeps it through repairs and edits,
+    # so an edit can name a section even after the sections before it moved.
+    id: str = ""
     heading: str = ""
     reason: str = ""
     source_slides: list[int] = Field(default_factory=list)
@@ -480,10 +487,28 @@ def parse_plan(reply: str, allowed: list[str]) -> tuple[LessonPlan | None, list[
 
 
 # ------------------------------------------------------------------ repairs
+def with_ids(sections: list[dict]) -> list[dict]:
+    """Every section with its own id. A section keeps a valid id it already has; a missing, invalid
+    or repeated one gets the next free number. An old plan with no ids gets s1, s2, ... in order."""
+    used: set[str] = set()
+    highest = max((int(section["id"][1:]) for section in sections
+                   if SECTION_ID.match(str(section.get("id") or ""))), default=0)
+    numbered = []
+    for section in sections:
+        own = str(section.get("id") or "")
+        if not SECTION_ID.match(own) or own in used:
+            highest += 1
+            own = f"s{highest}"
+        used.add(own)
+        numbered.append({**section, "id": own})
+    return numbered
+
+
 def _compact(value: object) -> object:
-    """A plan part without its empty fields, so the previous plan in a repair stays short."""
+    """A plan part without its empty fields, so the previous plan in a repair stays short. The section
+    id is left out too: the model never needs it, and apply_patch keeps it by position."""
     if isinstance(value, dict):
-        return {key: _compact(item) for key, item in value.items() if item not in ("", [], {}, None)}
+        return {key: _compact(item) for key, item in value.items() if item not in ("", [], {}, None) and key != "id"}
     if isinstance(value, list):
         return [_compact(item) for item in value]
     return value
@@ -698,8 +723,10 @@ def apply_patch(previous: dict, reply: str) -> tuple[dict | None, list[str]]:
 
     sections = list(added.get(0, []))
     for position, section in enumerate(old, start=1):
-        if position not in removed:
-            sections.append(replaced.get(position, section))
+        if position in replaced:                    # a replaced section keeps its id, a new one gets its own
+            sections.append({**replaced[position], **({"id": section["id"]} if section.get("id") else {})})
+        elif position not in removed:
+            sections.append(section)
         sections += added.get(position, [])
     merged = {"title": data.get("title", previous.get("title", "")),
               "subtitle": data.get("subtitle", previous.get("subtitle", "")), "sections": sections}
@@ -1046,6 +1073,9 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
                          if not (section.component == "figure" and not section.figures and not section.text.strip())]
         problems = problems + figure_tools.dropped_note(dropped)
         problems = problems + _drop_made_up_leads(plan, slides, knobs) + _restore_rank_columns(plan, slides)
+        ids = with_ids([{"id": section.id} for section in plan.sections])
+        for section, given in zip(plan.sections, ids):
+            section.id = given["id"]
     outcome = {"html": None, "spec": plan.model_dump() if plan else None, "raw": reply or "",
                "scale": 1.0, "screenshot": None, "timings": timings}
     if plan is None:
@@ -1117,7 +1147,7 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
 
     measured = time.perf_counter()
     timings["browser"] = round(measured - rendered, 4)
-    ui_words = [word.strip() for word in str(knobs["ui_text"]).split(",")]
+    ui_words = [word.strip() for word in str(knobs["ui_text"]).split(",")] + [AI_IMAGE_LABEL]   # written by code on a new picture
     slide_of: dict[str, int] = {}
     for slide in slides:
         for text in slide.source_texts(knobs["include_notes"]):

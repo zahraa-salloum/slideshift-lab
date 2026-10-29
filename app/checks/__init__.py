@@ -6,6 +6,7 @@ import time
 from .colors import check_colors
 from .layout import LayoutChecker, check_layout, has_overflow
 from .structure import check_structure
+from ..figures import AI_IMAGE_LABEL
 from .text_source import check_footer, check_text, visible_text
 
 __all__ = ["run_checks", "LayoutChecker", "has_overflow", "visible_text"]
@@ -33,7 +34,7 @@ def run_checks(html: str, source_texts: list[str], theme: dict[str, str], knobs:
                 reason = f"The browser could not load this slide: {str(error).splitlines()[0]}"
 
     measured = time.perf_counter()
-    ui_words = [word.strip() for word in str(knobs["ui_text"]).split(",")]
+    ui_words = [word.strip() for word in str(knobs["ui_text"]).split(",")] + [AI_IMAGE_LABEL]   # written by code on a new picture
     results = [
         check_colors(html, theme, knobs["color_tolerance"], knobs["allow_neutrals"],
                      computed=data["colors"] if data else None),

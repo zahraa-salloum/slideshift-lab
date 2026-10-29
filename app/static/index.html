@@ -40,6 +40,22 @@
         <div id="referenceModels"></div>
       </section>
 
+      <section class="panel">
+        <h2>Image model</h2>
+        <p class="hint">Makes a new picture of a figure after a run (Generate a new image in the Figures table of a run). It gets your prompt and the original picture. Nothing can check what it draws, so the page marks it as AI generated.</p>
+        <label class="field">Image provider
+          <select id="imageProvider"></select>
+        </label>
+        <p class="status" id="imageProviderStatus"></p>
+        <label class="field">Image model
+          <select id="imageModelSelect"></select>
+        </label>
+        <label class="field">Or type an image model id
+          <input id="imageModelCustom" type="text" placeholder="exact model id" autocomplete="off">
+        </label>
+        <p class="hint" id="imageModelHint"></p>
+      </section>
+
       <div class="row spread">
         <span class="hint" id="changedCount"></span>
         <button type="button" class="ghost" id="resetKnobs">Reset all settings</button>

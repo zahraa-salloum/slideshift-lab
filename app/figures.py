@@ -226,6 +226,9 @@ def on_fixed_slides(known: dict[str, dict] | None) -> dict[str, dict]:
             for figure_id, figure in (known or {}).items()}
 
 
+AI_IMAGE_LABEL = "AI generated image"
+
+
 def figure_html(ids: list[str], known: dict[str, dict]) -> str:
     """The <figure> elements for `ids`. An id with no picture is left out (the figures check reports it).
     A figure rebuilt as a diagram is shown as that diagram."""
@@ -235,9 +238,12 @@ def figure_html(ids: list[str], known: dict[str, dict]) -> str:
         if figure and figure.get("diagram"):
             parts.append(figure["diagram"])
         elif figure:
+            # A new picture from an image model (edits.py) says so on the page, since nothing checked it.
+            label = (f'<figcaption class="ai-image" data-role="ui">{AI_IMAGE_LABEL}</figcaption>'
+                     if figure.get("ai_image") else "")
             parts.append(f'<figure class="fig" data-figure="{escape(figure_id)}">'
                          f'<img src="{escape(figure["src"])}" alt="{escape(figure["alt"])}" '
-                         f'width="{int(figure["width"])}" height="{int(figure["height"])}"></figure>')
+                         f'width="{int(figure["width"])}" height="{int(figure["height"])}">{label}</figure>')
     return "".join(parts)
 
 

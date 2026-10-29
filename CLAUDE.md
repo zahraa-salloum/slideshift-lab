@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (474, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (534, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -50,6 +50,10 @@ app/checks/            colors, text_source, closeness, lesson_text, structure, l
 app/ingest.py          PDF and PPTX reading
 app/llm.py             one call_llm() for every provider, call_with_tools() for the tool loop
 app/tools.py           tools the model may call (Use tools knob): check_output, find_text, read_figure, get_slide
+app/edits.py           edits after a run (delete a section or slide, keep original figure, chart numbers, new picture, undo), page built and checked again
+app/patches.py         change one slide through a prompt: only its sections sent, whole page checked, preview to accept
+app/export.py          a template run as one PDF or PPTX (slide pictures), edits included
+app/images.py          one generate() for every image model (Gemini, OpenAI, Cloudflare, mock), reply drawn again as a fresh PNG
 app/sweep.py           settings sweep, one knob at a time (python -m app.sweep), report in data/sweeps/
 app/errors.py          error types, counted per run and in the runs CSV
 app/figures.py         pictures cropped at upload, placed by id, the figures check
@@ -83,13 +87,15 @@ structure kept or free).
 - Keys live in `.env`. Never print, log or commit them.
 - Text on a generated page is tagged with `data-role` (`heading`, `ai`, `ui`,
   `label` for card titles, `figure` for rebuilt diagrams, or none for slide
-  text). The text checks rely on it.
+  text). The text checks rely on it. A new picture's caption "AI generated
+  image" is `ui` and always allowed by the checks.
 - Cloudflare streams values instead of text, so the client falls back to a
   plain request for it. Do not rebuild a reply from non text stream pieces.
 
 ## Known gaps
 
-- No PPTX output yet, only HTML.
+- PPTX output is one picture per slide (template runs, `app/export.py`), not
+  editable text yet. Lessons download as HTML.
 - Pictures and charts are kept as cropped figures. Equations, diagrams drawn
   with shapes and the numbers inside charts are not, unless figure mode is
   "rebuild", which redraws figures that are pictures. Five real runs so far
@@ -102,7 +108,12 @@ structure kept or free).
   Lite followed the format and planned a richer lesson.
 - Not built: petal diagram component, equation component, lecturer rating,
   export to a tracing tool, fallback model (planned, see Future work in
-  `README.md`).
+  `README.md`). Edits after a run are built
+  (`app/edits.py`): delete a section or slide, keep the original or the
+  rebuilt diagram, edit chart numbers, and a new picture from an image model
+  for pictures and flows, and a change to one slide through a prompt with a
+  preview (`app/patches.py`). The image models and the prompt change are
+  tested with fakes only, never called for real.
 
 ## Main project (not in this folder)
 
