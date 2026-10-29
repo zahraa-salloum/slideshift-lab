@@ -529,7 +529,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-461 tests. No test calls a real model. The model client is tested against a
+474 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
@@ -611,6 +611,16 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
 - Steps with the slide's own numbers get no second number (row 114). The
   structure check catches two items merged into one (row 115). A numbered
   line in a PDF never joins the line above (row 116).
+
+**Run 97ba95d27d7f fixed**
+- The lead in line offer asks for the slide's own line only (row 117).
+- A flow box may sit "in" another: code draws panels with their boxes
+  inside, as on the original figure (row 118).
+
+**Run 8badce5a4fb2 fixed**
+- Code leaves out a lead in line that is not on the slides (row 119) and
+  puts back a rank column the plan left out, from the slide (row 120). Both
+  show as warnings and are counted as `lead_dropped` and `column_restored`.
 
 **Tools the model may call**
 - Use tools lets the model call check_output, find_text, read_figure and

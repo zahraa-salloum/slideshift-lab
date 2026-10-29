@@ -53,6 +53,14 @@ SPECS = {
                "edges": [{"from": a, "to": b} for a, b in [
                    ("keyless", "hash"), ("keyless", "prng"), ("single", "block"), ("single", "stream"),
                    ("single", "mac"), ("two", "asym"), ("two", "sign"), ("two", "exchange"), ("two", "user")]]},
+    # ch01 slide 41 from run 97ba95d27d7f: boxes inside two labelled boxes. With no way to say so the
+    # model sent no arrows, and the eight boxes came out in rows with nothing to show the two groups.
+    "panels": {"kind": "flow", "nodes": [
+        {"id": "passive", "label": "Passive Attacks"}, {"id": "p1", "label": "Release of message contents", "in": "passive"},
+        {"id": "p2", "label": "Traffic analysis", "in": "passive"}, {"id": "active", "label": "Active Attacks"},
+        {"id": "a1", "label": "Replay", "in": "active"}, {"id": "a2", "label": "Data modification", "in": "active"},
+        {"id": "a3", "label": "Masquerade", "in": "active"}, {"id": "a4", "label": "Denial of service", "in": "active"}],
+        "edges": []},
     "equation": {"kind": "equation", "equations": [r"P(A|B)=\frac{P(B|A)\,P(A)}{P(B)}", r"\sum_{i=1}^{n} x_i^2"]},
     "flow": {"kind": "flow", "direction": "right",
              "nodes": [{"id": "a", "label": "Threat identified"}, {"id": "b", "label": "Assess risk level"},
@@ -279,6 +287,51 @@ def test_groups_are_drawn_as_columns_with_their_items_under_them(width):
         assert right_of_a < left_of_b or below_a < boxes[b][1]              # beside it, or under it on a phone
     if width == diagram_render.WIDE["flow"]:
         assert len({round(boxes[name][1]) for name, _ in columns}) == 1     # three columns in one row
+
+
+NESTED = {"kind": "flow", "nodes": [                      # ch01 slide 64: panels inside a panel
+    {"id": "comm", "label": "(a) Communications Security"}, {"id": "proto", "label": "Network Protocols", "in": "comm"},
+    {"id": "ipsec", "label": "IPsec", "in": "proto"}, {"id": "tls", "label": "TLS", "in": "proto"},
+    {"id": "crypto", "label": "Cryptography", "in": "comm"}, {"id": "keyless", "label": "Keyless", "in": "crypto"},
+    {"id": "device", "label": "(b) Device Security"}, {"id": "firewall", "label": "Firewall", "in": "device"}], "edges": []}
+
+
+def inside(box, panel) -> bool:
+    return (panel[0] <= box[0] and box[0] + box[2] <= panel[0] + panel[2]
+            and panel[1] <= box[1] and box[1] + box[3] <= panel[1] + panel[3])
+
+
+@pytest.mark.parametrize("width", [diagram_render.WIDE["flow"], diagram_render.NARROW["flow"]])
+@pytest.mark.parametrize("data", [SPECS["panels"], NESTED], ids=["slide_41", "slide_64"])
+def test_boxes_inside_a_box_are_drawn_inside_its_panel(width, data):
+    spec = spec_of(data)
+    layout = diagram_render.flow_layout(spec, width, True)
+    assert diagram_render.flow_problems(layout) == []
+    panels = {panel_id: box for panel_id, box in layout["panels"].items()}
+    members = {node.id: node.inside for node in spec.nodes}
+    for node_id, container in members.items():
+        if container:
+            shape = layout["boxes"].get(node_id) or panels[node_id]
+            assert inside(shape, panels[container]), (node_id, container)
+    assert layout["width"] <= width + 1
+    tops = [panels[p] for p in panels if not members[p]]
+    for a, b in zip(tops, tops[1:]):                            # top level panels never overlap
+        assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1]
+
+
+@pytest.mark.parametrize("reply, problem", [
+    ('{"kind": "flow", "nodes": [{"id": "a", "label": "A", "in": "z"}, {"id": "b", "label": "B"}], "edges": []}',
+     "'z', which is not a box"),
+    ('{"kind": "flow", "nodes": [{"id": "a", "label": "A", "in": "b"}, {"id": "b", "label": "B", "in": "a"}], "edges": []}',
+     "inside each other"),
+])
+def test_a_box_inside_a_box_that_does_not_exist_or_in_a_loop_is_refused(reply, problem):
+    _, problems = diagrams.parse_reply(reply, diagrams.KINDS)
+    assert any(problem in p for p in problems), problems
+
+
+def test_the_figure_prompt_explains_boxes_inside_boxes():
+    assert '"in"' in diagrams.DOCS["flow"]
 
 
 def test_svg_text_is_measured_at_its_size_on_screen(browser):

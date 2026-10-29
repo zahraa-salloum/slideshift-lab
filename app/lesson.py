@@ -34,22 +34,22 @@ COMPONENTS: dict[str, tuple[str, str]] = {
     "text": ("One or two short paragraphs that read best as prose.",
              '{"component": "text", "heading": "...", "text": "paragraph\\nsecond paragraph"}'),
     "key_points": ("A list of points with no order. Sub-points stay under their point.",
-                   '{"component": "key_points", "heading": "...", "text": "optional lead in sentence from the slide", "items": ["a point", {"text": "a point", "sub": ["a sub-point"]}]}'),
+                   '{"component": "key_points", "heading": "...", "text": "a lead in line written on the slide, only if the slide has one", "items": ["a point", {"text": "a point", "sub": ["a sub-point"]}]}'),
     "reveal": ("Pairs where the first half sets up the second: a claim and its consequence, a question and its "
                "answer, 'not this, but that'. The reader clicks to see the second half.",
                '{"component": "reveal", "heading": "...", "text": "optional lead in sentence", "items": [{"text": "first half", "detail": "second half"}], "attribution": "optional source of the lines"}'),
     "cards": ("Three to six parallel things of the same kind, each a short name with a short description.",
               '{"component": "cards", "heading": "...", "text": "optional lead in sentence", "items": [{"title": "name", "text": "description"}]}'),
     "flip_cards": ("Terms with their definitions. The term is on the front and the definition on the back.",
-                   '{"component": "flip_cards", "heading": "...", "text": "optional lead in sentence from the slide", "items": [{"title": "term", "text": "definition"}]}'),
+                   '{"component": "flip_cards", "heading": "...", "text": "a lead in line written on the slide, only if the slide has one", "items": [{"title": "term", "text": "definition"}]}'),
     "tabs": ("Content that falls into two to four named groups, where a reader looks at one group at a time.",
              '{"component": "tabs", "heading": "...", "text": "optional lead in sentence", "groups": [{"label": "group name", "items": ["...", "..."]}]}'),
     "steps": ("A sequence where order matters: a process, an algorithm, a timeline.",
-              '{"component": "steps", "heading": "...", "text": "optional lead in sentence from the slide", "items": [{"title": "optional short name", "text": "what happens"}]}'),
+              '{"component": "steps", "heading": "...", "text": "a lead in line written on the slide, only if the slide has one", "items": [{"title": "optional short name", "text": "what happens"}]}'),
     "compare": ("Exactly two things set side by side.",
                 '{"component": "compare", "heading": "...", "text": "optional lead in sentence", "groups": [{"label": "first thing", "items": ["..."]}, {"label": "second thing", "items": ["..."]}]}'),
     "table": ("Data with rows and columns.",
-              '{"component": "table", "heading": "...", "text": "optional lead in sentence from the slide", "headers": ["..."], "rows": [["...", "..."]]}  '
+              '{"component": "table", "heading": "...", "text": "a lead in line written on the slide, only if the slide has one", "headers": ["..."], "rows": [["...", "..."]]}  '
               '(every row has as many cells as there are headers. Keep every column of the slide, also one '
               'with an empty header, such as a rank number)'),
     "quote": ("A quotation with its author.",
@@ -907,6 +907,47 @@ def _kept_text_checks(plan: "LessonPlan", slides: list[SlideIR], html: str, sour
     ]
 
 
+LEAD_COMPONENTS = ("key_points", "steps", "flip_cards", "table", "cards", "tabs", "compare", "reveal")
+
+
+def _drop_made_up_leads(plan: "LessonPlan", slides: list[SlideIR], knobs: dict) -> list[str]:
+    """Leave out a lead in line above a list, cards or a table that is not on the slides. Run after run
+    the model wrote its own ("Topics considered in this section include:", run 8badce5a4fb2), also with
+    the prompt asking for the slide's own line and after repairs. A rewording of a real lead line is
+    left out too, so that line still shows as lost text."""
+    source = Source(source_texts(slides, knobs["include_notes"]), knobs["text_match"])
+    notes = []
+    for section in plan.sections:
+        if section.component in LEAD_COMPONENTS and section.text.strip() and not source.covers(section.text):
+            notes.append(f'{replies.LEAD_DROPPED}: "{section.text[:120]}".')
+            section.text = ""
+    return notes
+
+
+def _restore_rank_columns(plan: "LessonPlan", slides: list[SlideIR]) -> list[str]:
+    """Put back a first column with an empty header (a rank) that a table section left out. The model
+    dropped it on slides 16 and 17 in four runs, also after the repair was told a column was missing.
+    Only done when every row on the page is a row of the slide without its first cell, so the values
+    come from the slide and nothing is guessed."""
+    tables = {slide.number: [[cell.strip() for cell in line.split(" | ")] for line in element.text.splitlines()]
+              for slide in slides for element in slide.elements if element.kind == "table" and element.text.strip()}
+    notes = []
+    for section in plan.sections:
+        if section.component != "table" or len(section.source_slides) != 1:
+            continue
+        number = section.source_slides[0]
+        source = tables.get(number)
+        if not source or source[0][0] or len(section.headers) != len(source[0]) - 1:
+            continue
+        rank = {tuple(row[1:]): row[0] for row in source[1:]}
+        if not section.rows or any(tuple(cell.strip() for cell in row) not in rank for row in section.rows):
+            continue
+        section.headers = [""] + section.headers
+        section.rows = [[rank[tuple(cell.strip() for cell in row)]] + row for row in section.rows]
+        notes.append(f"{replies.COLUMN_RESTORED}: the table from slide {number}.")
+    return notes
+
+
 def _table_columns(plan: "LessonPlan", slides: list[SlideIR], lost_check: dict) -> dict:
     """A table shown with fewer columns than its slide has. Lost text only listed the numbers of a
     dropped rank column one by one, and the repair did not see that a column was gone (run a5f536acdb43)."""
@@ -1004,6 +1045,7 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
         plan.sections = [section for section in plan.sections
                          if not (section.component == "figure" and not section.figures and not section.text.strip())]
         problems = problems + figure_tools.dropped_note(dropped)
+        problems = problems + _drop_made_up_leads(plan, slides, knobs) + _restore_rank_columns(plan, slides)
     outcome = {"html": None, "spec": plan.model_dump() if plan else None, "raw": reply or "",
                "scale": 1.0, "screenshot": None, "timings": timings}
     if plan is None:

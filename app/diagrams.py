@@ -109,9 +109,12 @@ class Equations(_Base):
 
 
 class Node(BaseModel):
-    model_config = {"extra": "ignore"}
+    model_config = {"extra": "ignore", "populate_by_name": True}
     id: Short
     label: Text
+    # The box this one is drawn inside, when the figure groups boxes in a bigger labelled box (ch01
+    # slides 41 and 64). Without it the model could only send the boxes, with nothing to group them.
+    inside: Short | Literal[""] = Field("", alias="in")
 
 
 class Edge(BaseModel):
@@ -138,6 +141,20 @@ class Flow(_Base):
             for end in (edge.source, edge.target):
                 if end not in ids:
                     issues.append(f"an arrow points to '{end}', which is not a box")
+        container = {node.id: node.inside for node in self.nodes}
+        for node in self.nodes:
+            if node.inside and node.inside not in ids:
+                issues.append(f"box '{node.id}' is in '{node.inside}', which is not a box")
+                continue
+            seen, current = {node.id}, node.inside
+            while current:
+                if current in seen:
+                    issue = f"boxes '{node.id}' and '{node.inside}' are inside each other"
+                    if f"boxes '{node.inside}' and '{node.id}' are inside each other" not in issues:
+                        issues.append(issue)
+                    break
+                seen.add(current)
+                current = container.get(current, "")
         return issues
 
 
@@ -210,7 +227,8 @@ DOCS = {
     "equation": '"equation": {"kind": "equation", "equations": ["E = mc^2"]} each equation in LaTeX math, no colors.',
     "flow": '"flow": {"kind": "flow", "direction": "down", "nodes": [{"id": "a", "label": "Input"}, '
             '{"id": "b", "label": "Output"}], "edges": [{"from": "a", "to": "b", "label": ""}]} boxes and arrows, '
-            'direction "down" or "right".',
+            'direction "down" or "right". A box drawn inside a bigger labelled box gets "in": the id of that box, '
+            'for example {"id": "r", "label": "Replay", "in": "active"}, and the bigger box is a node too.',
     "function_plot": '"function_plot": {"kind": "function_plot", "expression": "a*sin(x)", "x_min": -6.28, '
                      '"x_max": 6.28, "parameters": [{"name": "a", "min": 0, "max": 3, "default": 1}]} a curve '
                      "y = f(x). Use x, one letter parameters, numbers, + - * / ^, sin cos tan exp ln sqrt abs.",

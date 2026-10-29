@@ -151,7 +151,9 @@ def table_lesson(headers: list[str], rows: list[list[str]]) -> dict:
 def test_a_table_that_lost_a_column_says_so():
     """Run a5f536acdb43: the rank column of slide 16 was dropped, and the repair only heard that
     the numbers 6, 7, 8, 9 and 12 were missing, which it did not fix."""
-    lost = table_lesson(["Product Name", "Count"], [["Linux Kernel", "1705"], ["Windows Server", "400"]])
+    # A changed cell ("Windows Server 2022"), so code can not be sure which slide row it is and the
+    # column is not put back. The finding then tells the repair.
+    lost = table_lesson(["Product Name", "Count"], [["Linux Kernel", "1705"], ["Windows Server 2022", "400"]])
     assert lost["status"] == "fail"
     assert any("3 columns" in f["detail"] and "shows 2" in f["detail"] for f in lost["findings"])
 
@@ -178,4 +180,73 @@ def test_the_list_components_offer_a_lead_in_line():
     """Run 5db815cef571 left out "There are 4 basic tasks in designing a security service:", since
     the steps component did not offer a lead in line, so the model had nowhere to put it."""
     for name in ("key_points", "steps", "flip_cards", "table"):
-        assert '"text": "optional lead in sentence' in lesson.COMPONENTS[name][1], name
+        assert LEAD in lesson.COMPONENTS[name][1], name
+
+
+LEAD = '"text": "a lead in line written on the slide, only if the slide has one"'
+
+
+def test_the_lead_in_line_must_be_the_slides_own():
+    """Run 97ba95d27d7f: offered a lead in line, the model wrote its own for three key points sections
+    ("Why security is difficult to achieve in practice:"), which failed as added text."""
+    for name in ("key_points", "steps", "flip_cards", "table"):
+        assert "only if the slide has one" in lesson.COMPONENTS[name][1], name
+
+
+# ------------------------------------------------------------------ run 8badce5a4fb2
+def lesson_result(sections: list[dict], elements: list) -> dict:
+    from app import knobs as knob_defs
+    from app.schemas import SlideIR
+    slide = SlideIR(number=16, title="Security Trends", elements=elements)
+    knobs = knob_defs.validate({"output_mode": "lesson", "lesson_components": list(lesson.COMPONENTS)})
+    return lesson.evaluate(json.dumps({"title": "Trends", "sections": sections}), [slide], THEME, knobs, None, False, {})
+
+
+def statuses(result: dict) -> dict:
+    return {check["name"]: check for check in result["checks"]}
+
+
+def test_a_lead_in_line_that_is_not_on_the_slides_is_left_out_and_named():
+    """Run 8badce5a4fb2: lead lines the model wrote itself ("Topics considered in this section include:")
+    came back in run after run, with clearer prompts and repairs."""
+    from app.schemas import Paragraph, SlideElement
+    body = SlideElement(id="b", kind="text", text="X.800 standard.", paragraphs=[Paragraph(text="X.800 standard.", bullet=True)])
+    result = lesson_result([{"component": "key_points", "heading": "Summary", "source_slides": [16],
+                             "text": "Topics considered in this section include:", "items": ["X.800 standard."]}], [body])
+    found = statuses(result)
+    assert "Topics considered" not in result["html"] and found["added_text"]["status"] == "pass"
+    assert found["format"]["status"] == "warn" and "Topics considered" in found["format"]["findings"][0]["detail"]
+
+
+def test_a_lead_in_line_from_the_slide_stays():
+    from app.schemas import Paragraph, SlideElement
+    lines = ["Have considered:", "X.800 standard."]
+    body = SlideElement(id="b", kind="text", text="\n".join(lines), paragraphs=[Paragraph(text=t, bullet=True) for t in lines])
+    result = lesson_result([{"component": "key_points", "heading": "Summary", "source_slides": [16],
+                             "text": "Have considered:", "items": ["X.800 standard."]}], [body])
+    assert "Have considered:" in result["html"] and statuses(result)["format"]["status"] == "pass"
+
+
+TABLE = " | Product Name | Count\n1 | Linux Kernel | 1705\n2 | Windows Server | 400"
+
+
+def test_a_dropped_rank_column_is_put_back_from_the_slide():
+    """Slides 16 and 17 lost their rank column in four runs, also after the repair was told so."""
+    from app.schemas import SlideElement
+    result = lesson_result([{"component": "table", "heading": "Security Trends", "source_slides": [16],
+                             "headers": ["Product Name", "Count"],
+                             "rows": [["Linux Kernel", "1705"], ["Windows Server", "400"]]}],
+                           [SlideElement(id="t", kind="table", text=TABLE)])
+    table = result["spec"]["sections"][0]
+    assert table["headers"] == ["", "Product Name", "Count"] and table["rows"][0] == ["1", "Linux Kernel", "1705"]
+    found = statuses(result)
+    assert found["lost_text"]["status"] == "pass", found["lost_text"]["findings"]
+    assert found["format"]["status"] == "warn" and "rank" in found["format"]["findings"][0]["detail"]
+
+
+def test_a_table_whose_rows_do_not_match_the_slide_is_not_touched():
+    from app.schemas import SlideElement
+    result = lesson_result([{"component": "table", "heading": "Security Trends", "source_slides": [16],
+                             "headers": ["Product Name", "Count"], "rows": [["Linux Kernel", "9999"]]}],
+                           [SlideElement(id="t", kind="table", text=TABLE)])
+    assert result["spec"]["sections"][0]["headers"] == ["Product Name", "Count"]

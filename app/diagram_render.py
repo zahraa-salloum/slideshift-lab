@@ -54,6 +54,8 @@ CSS = """
 .dg-base{stroke:var(--text);stroke-opacity:.55;stroke-width:1.5}
 .dg-tick{fill:var(--text);font-size:19px}
 .dg-box{fill:var(--background);stroke:var(--primary);stroke-width:2}
+.dg-panel{fill:var(--primary);fill-opacity:.06;stroke:var(--primary);stroke-opacity:.5;stroke-width:2}
+.dg-head{font-weight:700}
 .dg-node{fill:var(--text);font-size:19px}
 .dg-edge{fill:none;stroke:var(--text);stroke-opacity:.7;stroke-width:2}
 .dg-back{stroke-dasharray:6 5}
@@ -575,6 +577,61 @@ def groups_layout(groups: list[tuple[str, list[str]]], spec, max_width: float) -
             "labels": [None] * len(edges)}
 
 
+def panels_layout(spec, max_width: float) -> dict:
+    """Boxes inside bigger labelled boxes (ch01 slides 41 and 64): each box another one sits "in" is a
+    panel with its label on top and its boxes inside, in rows that wrap to fit. A panel may hold
+    panels. The top level wraps the same way, so on a phone the panels stack."""
+    line_h, gap, pad, margin = FONT * 1.25, 16.0, 14.0, 16.0
+    chars = 16 if max_width < 500 else 20
+    nodes = {node.id: node for node in spec.nodes}
+    members: dict[str, list[str]] = {}
+    for node in spec.nodes:
+        if node.inside:
+            members.setdefault(node.inside, []).append(node.id)
+
+    def place(node_id: str, room: float) -> tuple[float, float, list[tuple]]:
+        """(width, height, shapes) with shapes as (kind, id, x, y, w, h, lines) from the top left."""
+        lines = wrap(nodes[node_id].label, chars)
+        label_w = max(text_width(line) for line in lines) + 26
+        if node_id not in members:
+            w, h = min(max(84.0, label_w), room), len(lines) * line_h + 18
+            return w, h, [("box", node_id, 0.0, 0.0, w, h, lines)]
+        head = len(lines) * line_h + 12
+        inner_w, inner_h, inner = arrange(members[node_id], room - 2 * pad)
+        w = min(max(inner_w + 2 * pad, label_w), room)
+        h = head + inner_h + pad
+        left = (w - inner_w) / 2
+        return w, h, [("panel", node_id, 0.0, 0.0, w, h, lines)] + [
+            (kind, item, x + left, y + head, bw, bh, ls) for kind, item, x, y, bw, bh, ls in inner]
+
+    def arrange(ids: list[str], room: float) -> tuple[float, float, list[tuple]]:
+        placed = [place(item, room) for item in ids]
+        rows: list[list] = [[]]
+        used = 0.0
+        for shape in placed:
+            if rows[-1] and used + gap + shape[0] > room:
+                rows.append([])
+                used = 0.0
+            used += (gap if rows[-1] else 0) + shape[0]
+            rows[-1].append(shape)
+        width = max(sum(s[0] for s in row) + gap * (len(row) - 1) for row in rows)
+        shapes: list[tuple] = []
+        y = 0.0
+        for row in rows:
+            x = (width - (sum(s[0] for s in row) + gap * (len(row) - 1))) / 2
+            for w, h, parts in row:
+                shapes += [(kind, item, x + px, y + py, bw, bh, ls) for kind, item, px, py, bw, bh, ls in parts]
+                x += w + gap
+            y += max(s[1] for s in row) + gap
+        return width, y - gap, shapes
+
+    width, height, shapes = arrange([node.id for node in spec.nodes if not node.inside], max_width - 2 * margin)
+    boxes = {item: (x + margin, y + margin, w, h, lines) for kind, item, x, y, w, h, lines in shapes if kind == "box"}
+    panels = {item: (x + margin, y + margin, w, h, lines) for kind, item, x, y, w, h, lines in shapes if kind == "panel"}
+    return {"width": width + 2 * margin, "height": height + 2 * margin, "boxes": boxes, "edges": [], "labels": [],
+            "panels": panels}
+
+
 def flow_layout(spec, max_width: float, down: bool) -> dict:
     """Boxes, arrow routes and label spots for a flow. Positions come only from these rules.
 
@@ -586,6 +643,9 @@ def flow_layout(spec, max_width: float, down: bool) -> dict:
     Returns {"width", "height", "boxes": {id: (x, y, w, h, lines)},
     "edges": [(points, label, back, source, target)], "labels": [(x, y, w, h) or None]}.
     """
+    inside = {node.id: node.inside for node in spec.nodes}
+    if any(inside.values()) and all(inside.get(edge.target) == edge.source for edge in spec.edges):
+        return panels_layout(spec, max_width)       # an arrow into a box's own panel says nothing more
     groups = _groups(spec)
     if groups:
         return groups_layout(groups, spec, max_width)
@@ -774,6 +834,10 @@ def _flow_svg(spec, max_width: float, down: bool, variant: str, figure_id: str) 
             parts.append(f'<rect class="dg-lbg" x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="4"/>'
                          f'<text class="dg-elabel" x="{x + w / 2:.1f}" y="{y + h / 2 + FONT * 0.35:.1f}" text-anchor="middle">'
                          f'{escape(label)}</text>')
+    for x, y, w, h, lines in (layout.get("panels") or {}).values():
+        parts.append(f'<rect class="dg-panel" x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="14"/>')
+        parts += [f'<text class="dg-node dg-head" x="{x + w / 2:.1f}" y="{y + 6 + FONT * (1 + i * 1.25):.1f}" '
+                  f'text-anchor="middle">{escape(line)}</text>' for i, line in enumerate(lines)]
     for x, y, w, h, lines in layout["boxes"].values():
         parts.append(f'<rect class="dg-box" x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="10"/>')
         first = y + h / 2 - (len(lines) - 1) * FONT * 1.25 / 2 + FONT * 0.35
