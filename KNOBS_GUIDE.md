@@ -179,7 +179,7 @@ These only work when Output mode is **Lesson page**.
 | **Allow AI written explanations** | off | Lets the model write flip card definitions and short section notes |
 | **Page style** | one scrolling page | How the finished HTML is read: a scrolling page, or slides one screen at a time |
 | **Slide structure** | AI may regroup the slides into screens | Whether the lesson may be reorganised, or must keep the original slides one for one |
-| **Slides per lesson part** | 0 | 0 plans all selected slides in one call. Above 0 a long selection is planned in parts of that many slides |
+| **Slides per lesson part** | 20 | 0 plans all selected slides in one call. Above 0 a long selection is planned in parts of that many slides |
 | **How lesson parts are cut** | a fixed number of slides | Where one part ends: every N slides, or where the slide title changes |
 | **What a lesson repair sees** | all slides and the whole plan | Whether a repair gets everything, or only the failing sections and their slides |
 

@@ -291,12 +291,12 @@ KNOBS: list[dict[str, Any]] = [
     },
     {
         "key": "lesson_part_size", "group": "Lesson page", "label": "Slides per lesson part",
-        "type": "int", "min": 0, "max": 40, "step": 1, "default": 0,
+        "type": "int", "min": 0, "max": 40, "step": 1, "default": 20,
         "help": "Lesson mode only. Splits a long selection into parts of this many slides. Each part is its own planning call with its own checks and repair, then code joins the parts into one page and checks the whole page again. With Deck context set to nearby slides, each part also sees the slides around it, for context only.",
         "expect": [
             ["0", "All selected slides in one call, as before. Fine for a short selection. A full lecture risks a cut off reply, skipped slides and a very heavy input."],
             ["5 to 10", "Many small calls. Each part is reliable, but the lesson is planned in small pieces and the joins between parts are weaker."],
-            ["15 to 20", "The likely sweet spot to test for a full lecture."],
+            ["15 to 20", "The sweet spot for a full lecture. 20 won the ch01 sweep (70 slides, Gemini 3.5 Flash Lite): 0 was cut off and rendered nothing, 10 scored 0.48 and 20 scored 0.67. A selection of 20 slides or fewer is still one call."],
             ["30 or more", "Close to one call, with the same risk of a cut off reply and skipped slides."],
         ],
     },
