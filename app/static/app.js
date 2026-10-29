@@ -646,17 +646,27 @@ function cardBody(number, result, base, rerender) {
   }
   if (result.attempts.length) {
     const steps = result.attempts.map((a) => {
-      const name = a.kind === "generate" ? "first attempt" : a.kind === "auto_fit" ? "automatic fit"
-        : a.kind === "auto_nest" ? "automatic bullet structure" : "repair";
+      const name = (a.part ? `part ${a.part} ` : "") + (a.kind === "generate" ? "first attempt"
+        : a.kind === "auto_fit" ? "automatic fit" : a.kind === "auto_nest" ? "automatic bullet structure"
+        : a.kind === "join" ? "parts joined" : "repair");
       const fails = Object.values(a.checks).filter((v) => v === "fail").length;
-      const cost = a.kind === "auto_fit" || a.kind === "auto_nest" ? "no model call"
+      const cost = a.kind === "auto_fit" || a.kind === "auto_nest" || a.kind === "join" ? "no model call"
         : `${a.input_tokens} in, ${a.output_tokens} out, ${a.latency}s`
           + (a.first_token !== null && a.first_token !== undefined ? `, first words after ${a.first_token}s` : "")
-          + (a.usage_estimated ? ", tokens estimated" : "");
+          + (a.usage_estimated ? ", tokens estimated" : "") + (a.truncated ? ", cut off" : "")
+          + (a.repair_input ? `, input ${a.repair_input}` : "")
+          + (a.hidden_sections && a.hidden_sections.length
+            ? `, failing section(s) ${a.hidden_sections.join(", ")} not shown to the model` : "");
       const errors = (a.errors || []).map(errorName).join(", ");
       return `${name} (${fails} failing, ${cost}${errors ? ", " + errors : ""}${a.note ? ", " + a.note : ""})`;
     });
     body.append(h("div", { class: "attempts" }, h("b", { text: "Steps: " }), steps.join("  then  ")));
+  }
+  if (result.parts && result.parts.length) {
+    body.append(h("div", { class: "attempts" }, h("b", { text: "Parts: " }), result.parts.map((p) =>
+      `part ${p.part}, slides ${p.slides[0]} to ${p.slides[p.slides.length - 1]}: ${p.status}`
+      + (p.recall !== null && p.recall !== undefined ? `, ${Math.round(p.recall * 100)}% of words kept` : "")
+      + (p.truncated ? ", cut off" : "") + `, ${p.input_tokens} in, ${p.output_tokens} out`).join(".  ")));
   }
   const sent = result.attempts.find((a) => a.kind === "generate");
   body.append(h("details", { class: "more" }, h("summary", { text: "Model reply, slide spec and request settings" }),

@@ -23,7 +23,9 @@ app = FastAPI(title="SlideShift Lab", docs_url="/api/docs", redoc_url=None)
 SLIDE_CSP = ("sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; "
              "script-src 'unsafe-inline'; img-src data:; font-src data:")
 CSV_KNOBS = ["output_mode", "input_mode", "temperature", "top_p", "top_k", "seed", "max_tokens", "effort",
-             "enhancement", "slides_per_call", "deck_context", "context_before", "context_after", "repeats", "repair_loops", "auto_fit", "auto_nest", "figure_mode", "instruction_style"]
+             "enhancement", "slides_per_call", "deck_context", "context_before", "context_after", "repeats", "repair_loops", "auto_fit", "auto_nest", "figure_mode", "instruction_style",
+             "lesson_part_size", "lesson_part_split", "lesson_repair_input"]
+LESSON_SUMMARY = ["lesson_parts", "truncated_calls", "repair_input_tokens", "repairs_with_hidden_sections"]
 
 
 def _check_id(value: str) -> str:
@@ -156,7 +158,8 @@ def runs_csv() -> PlainTextResponse:
                      "check_seconds", "browser_start_seconds", "other_seconds", "wall_seconds",
                      "deck_read_seconds", "usage_units", "usage_unit_name",
                      *[f"errors_{kind}" for kind in errors.LABELS], "slides_with_image",
-                     "figures", "figures_rebuilt", "figures_unverified", "figures_kept", "figures_fallback"])
+                     "figures", "figures_rebuilt", "figures_unverified", "figures_kept", "figures_fallback",
+                     *LESSON_SUMMARY])
     for run in pipeline.list_runs():
         summary = run.get("summary") or {}
         checks = summary.get("checks") or {}
@@ -176,6 +179,7 @@ def runs_csv() -> PlainTextResponse:
             *[((summary.get("error_types") or {}).get(kind) or {}).get("count", 0) for kind in errors.LABELS],
             sum(1 for value in (run.get("slide_input") or {}).values() if value != "text"),
             *[(summary.get("diagrams") or {}).get(key) for key in ("figures", "rebuilt", "unverified", "kept", "fallback")],
+            *[summary.get(key) for key in LESSON_SUMMARY],
         ])
     return PlainTextResponse(buffer.getvalue(), media_type="text/csv",
                              headers={"Content-Disposition": 'attachment; filename="slideshift_runs.csv"'})

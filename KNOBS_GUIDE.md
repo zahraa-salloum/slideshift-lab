@@ -38,8 +38,9 @@ the most confusion, so check it first when a knob seems to do nothing.
 | All Sampling knobs | yes | yes | yes |
 | Force JSON reply | yes, with 1 slide per call | no | no |
 | Slide input, Image width, Speaker notes | yes | yes | yes |
-| Deck context, Nearby slides before and after | yes | yes | no |
-| Slides per call | yes | yes | no (always all selected slides in one call) |
+| Deck context, Nearby slides before and after | yes | yes | only with Slides per lesson part above 0 (around each part) |
+| Slides per call | yes | yes | no (see Slides per lesson part) |
+| Slides per lesson part, How lesson parts are cut, What a lesson repair sees | no | no | yes |
 | Enhancement level | yes | yes | no |
 | Allowed template layouts | yes | no | no |
 | Repeats | yes | yes | yes (repeats the whole lesson) |
@@ -169,7 +170,7 @@ What to expect:
 
 ## Lesson page
 
-These two only work when Output mode is **Lesson page**.
+These only work when Output mode is **Lesson page**.
 
 | Knob | Default | What it does |
 |---|---|---|
@@ -177,6 +178,48 @@ These two only work when Output mode is **Lesson page**.
 | **Allow AI written explanations** | off | Lets the model write flip card definitions and short section notes |
 | **Page style** | one scrolling page | How the finished HTML is read: a scrolling page, or slides one screen at a time |
 | **Slide structure** | AI may regroup the slides into screens | Whether the lesson may be reorganised, or must keep the original slides one for one |
+| **Slides per lesson part** | 0 | 0 plans all selected slides in one call. Above 0 a long selection is planned in parts of that many slides |
+| **How lesson parts are cut** | a fixed number of slides | Where one part ends: every N slides, or where the slide title changes |
+| **What a lesson repair sees** | all slides and the whole plan | Whether a repair gets everything, or only the failing sections and their slides |
+
+**Long lessons: Slides per lesson part**
+
+* **0** keeps the old behaviour: every selected slide in one call. Fine for a
+  short selection. For a full lecture (around 70 slides) the reply can be cut
+  off at the token limit, the model can skip slides in the middle, and the
+  input is heavy, more so with images.
+* **Above 0** cuts the selection into parts. Each part is its own planning
+  call with its own checks and repair. Code then joins the plans in order
+  (the first part gives the title) and checks the joined page again as a
+  whole. The result shows one line per part: its slides, whether it passed,
+  how much text it kept, whether it was cut off, and its tokens.
+* **5 to 10** gives many small, reliable calls, but the joins between parts are
+  weaker. **15 to 20** is the range to test first. **30 or more** is close to
+  one call again.
+* With **Deck context** set to nearby slides, each part also gets the text of
+  the slides just before and after it (Nearby slides before and after),
+  marked as context only. Text copied from them fails that part's added text
+  check, which shows in the part's line. With Deck context set to the outline,
+  each part gets the titles of all slides.
+* **How lesson parts are cut**: a fixed number is predictable and easy to
+  compare. "Where the slide title changes" keeps slides with the same title
+  together ("Sorting" and "Sorting (cont.)" are the same topic) and never goes
+  over the part size, so parts follow the lecture but vary in size.
+
+**What a lesson repair sees**
+
+* Either way the model returns only the sections it changes, and code merges
+  them, so sections that passed can not change.
+* **All slides and the whole plan** sends every source slide and the plan up
+  to 20000 characters. In a long plan a failing section can fall past that
+  cut, so the model is asked to fix a section it can not see. Each repair
+  records this, and the runs CSV counts it as `repairs_with_hidden_sections`.
+* **Only the failing sections and their slides** sends the sections the
+  findings name in full, every other section as one line (number, component,
+  heading), and only the slides those sections come from or that the findings
+  name. Repair input stays small whatever the length of the lesson. When the
+  findings name no section and no slide, for example a wrong color, the full
+  input is used and the step says so.
 
 **Page style**
 

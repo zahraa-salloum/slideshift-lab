@@ -166,7 +166,7 @@ KNOBS: list[dict[str, Any]] = [
         "type": "select", "default": "none",
         "options": [["none", "None"], ["outline", "Titles of all slides"],
                     ["neighbours", "Full text of nearby slides"]],
-        "help": "Whether the model is told what the rest of the deck is about. Template and raw HTML modes only, a lesson already sees all selected slides.",
+        "help": "Whether the model is told what the rest of the deck is about. In lesson mode only when the lesson is split into parts (Slides per lesson part), since one lesson call already sees all selected slides.",
         "expect": [
             ["none", "Each slide is converted in isolation. Most predictable."],
             ["outline", "More consistent layout choices across the deck, slightly more input tokens, and a small risk of text leaking in from other slides."],
@@ -176,7 +176,7 @@ KNOBS: list[dict[str, Any]] = [
     {
         "key": "context_before", "group": "What the model sees", "label": "Nearby slides before",
         "type": "int", "min": 0, "max": 5, "step": 1, "default": 1,
-        "help": "With Deck context set to nearby slides: how many slides before the converted one are sent as context.",
+        "help": "With Deck context set to nearby slides: how many slides before the converted one are sent as context. In lesson mode, how many slides before each lesson part.",
         "expect": [
             ["0", "Nothing before. Use with slides after to test one side only."],
             ["1", "The slide just before. Usually enough to keep the thread."],
@@ -186,7 +186,7 @@ KNOBS: list[dict[str, Any]] = [
     {
         "key": "context_after", "group": "What the model sees", "label": "Nearby slides after",
         "type": "int", "min": 0, "max": 5, "step": 1, "default": 1,
-        "help": "With Deck context set to nearby slides: how many slides after the converted one are sent as context.",
+        "help": "With Deck context set to nearby slides: how many slides after the converted one are sent as context. In lesson mode, how many slides after each lesson part.",
         "expect": [
             ["0", "Nothing after. The model only knows what came before, like a student reading in order."],
             ["1", "The slide just after. Helps when a topic continues on the next slide."],
@@ -288,6 +288,37 @@ KNOBS: list[dict[str, Any]] = [
             ["keep", "The same number of slides as the original, in the same order, each with only its own content. The model still picks the best component inside each slide. Two extra checks enforce it: Original slides kept, and text compared slide by slide."],
         ],
         "note": "With kept slides shown as slides there is no separate title screen, so the count matches the original exactly.",
+    },
+    {
+        "key": "lesson_part_size", "group": "Lesson page", "label": "Slides per lesson part",
+        "type": "int", "min": 0, "max": 40, "step": 1, "default": 0,
+        "help": "Lesson mode only. Splits a long selection into parts of this many slides. Each part is its own planning call with its own checks and repair, then code joins the parts into one page and checks the whole page again. With Deck context set to nearby slides, each part also sees the slides around it, for context only.",
+        "expect": [
+            ["0", "All selected slides in one call, as before. Fine for a short selection. A full lecture risks a cut off reply, skipped slides and a very heavy input."],
+            ["5 to 10", "Many small calls. Each part is reliable, but the lesson is planned in small pieces and the joins between parts are weaker."],
+            ["15 to 20", "The likely sweet spot to test for a full lecture."],
+            ["30 or more", "Close to one call, with the same risk of a cut off reply and skipped slides."],
+        ],
+    },
+    {
+        "key": "lesson_part_split", "group": "Lesson page", "label": "How lesson parts are cut",
+        "type": "select", "default": "count",
+        "options": [["count", "A fixed number of slides"], ["topic", "Where the slide title changes"]],
+        "help": "Lesson mode, with Slides per lesson part above 0. Where one part ends and the next begins.",
+        "expect": [
+            ["count", "Every part has the same number of slides, the last one may be shorter. Predictable and easy to compare."],
+            ["topic", "Slides that share a title (such as \"Sorting\" and \"Sorting (cont.)\") stay in one part, and a part never goes over the size above. Parts follow the lecture more naturally but their size varies."],
+        ],
+    },
+    {
+        "key": "lesson_repair_input", "group": "Lesson page", "label": "What a lesson repair sees",
+        "type": "select", "default": "full",
+        "options": [["full", "All slides and the whole plan"], ["focused", "Only the failing sections and their slides"]],
+        "help": "Lesson mode only. What is sent to the model when a lesson fails its checks. Either way the model returns only the sections it changes.",
+        "expect": [
+            ["full", "As before: every source slide and the plan up to 20000 characters. In a long plan a failing section can fall past that cut, and the model is then asked to fix a section it can not see. The run records when that happens."],
+            ["focused", "The failing sections in full, only the slides they come from or that the findings name, and one line per other section so the model keeps the structure. Much smaller input on a long lesson. When the findings name no section or slide (a wrong color, for example) the full input is used."],
+        ],
     },
     # -------------------------------------------------------------- figures
     {

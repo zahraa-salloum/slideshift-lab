@@ -82,8 +82,41 @@ fails per check and cost.
 * Compare pass rate, fails of the added text check (a leak shows up there),
   input tokens and cost per passed slide.
 * The CSV records `deck_context`, `context_before` and `context_after`.
-* Lesson mode already sees all selected slides, so this matters for template
-  and raw HTML modes only.
+* Lesson mode already sees all selected slides in one call, so this matters
+  for template and raw HTML modes, and for lesson mode only when the lesson is
+  split into parts (next section).
+
+## Long lessons: parts and repair input
+
+* **Question:** at what length does one lesson call break, and does planning
+  in parts or a focused repair fix it without hurting the page?
+* **Step 1, the single call.** One real deck of about 70 slides, lesson mode,
+  Slides per lesson part 0. Select 10, 30 and all 70 slides. Compare
+  `truncated_calls`, the lost text check, coverage, input tokens, time and
+  `repairs_with_hidden_sections`.
+* **Step 2, parts.** The same 70 slides with part sizes 10, 15 and 20, cut by
+  count and by topic, with Deck context none and nearby slides (1 before,
+  1 after). Compare the same columns, plus `lesson_parts` and the added text
+  check of each part (a leak from a nearby slide shows there).
+* **Step 3, repair input.** The best setting of step 2, with What a lesson
+  repair sees on full and on focused. Compare `repair_input_tokens`, pass
+  rate after repair, and `repairs_with_hidden_sections`.
+* The CSV records `lesson_part_size`, `lesson_part_split` and
+  `lesson_repair_input`. Each result also lists its parts.
+
+### Mock run on a 70 slide deck, not evidence
+
+The offline mock model does not judge, so this only shows the knobs work end
+to end. Deck 01409138a5d1 (70 slides), 28 October 2026.
+
+| Setting | Calls | Input tokens | Repair input tokens | Hidden failing sections |
+|---|---|---|---|---|
+| One call, full repair | 2 | 20552 | 12800 | 1 |
+| Parts of 15 by topic, nearby slides, focused repair | 6 | 16053 | 1977 | 0 |
+
+Token counts are estimates from the mock. Even here the single call showed
+the cut problem: the repair asked the model to fix a section past the 20000
+character cut.
 
 ## Models
 

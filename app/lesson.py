@@ -191,6 +191,16 @@ Every key is optional. The numbers are the section numbers above. "insert_after"
 PATCH_KEYS = ("replace", "insert_after", "remove", "title", "subtitle")
 MAX_PREVIOUS_CHARS = 20000     # the previous plan shown in a repair, cut at a section boundary
 
+# Lesson repair input "focused": only the failing sections in full and only their slides.
+FOCUSED_SLIDES_NOTE = ("(Only the slides the findings are about. The other slides are already planned and their "
+                       "sections stay as they are.)")
+FOCUSED_PLAN_NOTE = ("Only the sections the findings are about are written in full. The other sections are shown "
+                     "by number, component and heading, and stay as they are.")
+
+# Added to the user message of each part when a long selection is split (lesson_part_size knob).
+PART_RULE = ("These slides are part {part} of {parts} of one lecture. The parts are planned one at a time and "
+             "joined in order into one page, so plan only these slides.")
+
 
 # ------------------------------------------------------------------- schema
 def _plain(value: object) -> object:
@@ -478,19 +488,134 @@ def _compact(value: object) -> object:
     return value
 
 
+def _title_line(spec: dict) -> str:
+    return json.dumps({"title": spec.get("title", ""), "subtitle": spec.get("subtitle", "")}, ensure_ascii=False)
+
+
+def _section_line(position: int, section: dict) -> str:
+    return f"Section {position}: {json.dumps(_compact(section), ensure_ascii=False)}"
+
+
+def shown_sections(spec: dict) -> int:
+    """How many sections numbered_plan() shows before the MAX_PREVIOUS_CHARS cut."""
+    size = len(_title_line(spec))
+    for position, section in enumerate(spec.get("sections") or [], start=1):
+        size += len(_section_line(position, section))
+        if size > MAX_PREVIOUS_CHARS:
+            return position - 1
+    return len(spec.get("sections") or [])
+
+
 def numbered_plan(spec: dict) -> str:
     """The previous plan for a repair: title and subtitle, then one line per numbered section."""
-    lines = [json.dumps({"title": spec.get("title", ""), "subtitle": spec.get("subtitle", "")}, ensure_ascii=False)]
     sections = spec.get("sections") or []
-    size = len(lines[0])
-    for position, section in enumerate(sections, start=1):
-        line = f"Section {position}: {json.dumps(_compact(section), ensure_ascii=False)}"
-        if size + len(line) > MAX_PREVIOUS_CHARS:
-            lines.append(f"(Sections {position} to {len(sections)} are not shown. They stay as they are.)")
-            break
-        lines.append(line)
-        size += len(line)
+    shown = shown_sections(spec)
+    lines = [_title_line(spec)] + [_section_line(position, section)
+                                   for position, section in enumerate(sections[:shown], start=1)]
+    if shown < len(sections):
+        lines.append(f"(Sections {shown + 1} to {len(sections)} are not shown. They stay as they are.)")
     return "\n".join(lines)
+
+
+_SECTION_REF = re.compile(r"\bsections?\s+(\d+(?:\s*(?:,|and)\s*\d+)*)", re.IGNORECASE)
+_SLIDE_REF = re.compile(r"\bslides?\s+(\d+(?:\s*(?:,|and)\s*\d+)*)", re.IGNORECASE)
+
+
+def _refs(pattern: re.Pattern, text: str) -> set[int]:
+    return {int(number) for match in pattern.finditer(text) for number in re.findall(r"\d+", match.group(1))}
+
+
+def focus(spec: dict, checks: list[dict], numbers: list[int]) -> tuple[list[int], list[int]]:
+    """What a repair is about: (failing section numbers, slide numbers), from the findings of the
+    failed checks. A section counts when a finding names it ("Section 3: ...", "in section 3") or when
+    it comes from a slide a finding names ("from slide 4 is missing"). The slides are the ones named
+    and the ones those sections come from, among `numbers`, the slides of this lesson."""
+    sections = spec.get("sections") or []
+    named_sections: set[int] = set()
+    named_slides: set[int] = set()
+    for check in checks:
+        if check["status"] != "fail":
+            continue
+        for finding in check["findings"]:
+            named_sections |= _refs(_SECTION_REF, finding["detail"])
+            named_slides |= _refs(_SLIDE_REF, finding["detail"])
+    named_slides &= set(numbers)
+    failing = {number for number in named_sections if 1 <= number <= len(sections)}
+    failing |= {position for position, section in enumerate(sections, start=1)
+                if set(section.get("source_slides") or []) & named_slides}
+    slides = named_slides | {number for position in failing
+                             for number in sections[position - 1].get("source_slides") or [] if number in numbers}
+    return sorted(failing), sorted(slides)
+
+
+def focused_plan(spec: dict, full: list[int]) -> str:
+    """The previous plan for a focused repair: the sections in `full` written out, every other
+    section as one line, so the model sees the whole structure but reads only what failed."""
+    lines = [_title_line(spec), FOCUSED_PLAN_NOTE]
+    for position, section in enumerate(spec.get("sections") or [], start=1):
+        if position in full:
+            lines.append(_section_line(position, section))
+        else:
+            heading = section.get("heading") or "(no heading, continues the section above)"
+            lines.append(f"Section {position}: {section.get('component', '')}, {heading}")
+    return "\n".join(lines)
+
+
+# -------------------------------------------------------------------- parts
+# A title that only marks a continuation: "Sorting (cont.)", "Sorting continued", "Sorting (2)", "Sorting 2/3".
+_CONTINUED = re.compile(r"[\s:,.]*(?:\(\s*)?(?:cont(?:inued|'d|d)?\.?|part\s*\d+|\d+\s*(?:/|of)\s*\d+|\(\s*\d+\s*\))"
+                        r"(?:\s*\))?\s*$", re.IGNORECASE)
+
+
+def topic(title: str) -> str:
+    """A slide title without its continuation mark, so slides of one topic compare equal."""
+    text = " ".join((title or "").lower().split())
+    before = None
+    while before != text:
+        before = text
+        text = _CONTINUED.sub("", text).strip()
+    return text
+
+
+def split_parts(slides: list[SlideIR], size: int, split: str) -> list[list[SlideIR]]:
+    """The selection cut into parts of at most `size` slides, in order. Size 0 keeps one part.
+
+    "count" cuts every `size` slides. "topic" keeps runs of slides with the same title (see topic(),
+    a slide with no title joins the run above) in one part, and only cuts a run that is longer than
+    `size` on its own."""
+    if size <= 0 or len(slides) <= size:
+        return [slides]
+    if split != "topic":
+        return [slides[start:start + size] for start in range(0, len(slides), size)]
+    runs: list[list[SlideIR]] = []
+    for slide in slides:
+        if runs and (not slide.title.strip() or topic(slide.title) == topic(runs[-1][0].title)):
+            runs[-1].append(slide)
+        else:
+            runs.append([slide])
+    parts: list[list[SlideIR]] = []
+    current: list[SlideIR] = []
+    for run in runs:
+        if current and len(current) + len(run) > size:
+            parts.append(current)
+            current = []
+        while len(run) > size:
+            parts.append(run[:size])
+            run = run[size:]
+        current += run
+    if current:
+        parts.append(current)
+    return parts
+
+
+def join_plans(specs: list[dict | None]) -> dict | None:
+    """The plans of the parts of a lesson as one plan: the first usable title, every section in
+    order. A part with no usable plan adds nothing, so its slides show up as lost text."""
+    usable = [spec for spec in specs if spec]
+    if not usable:
+        return None
+    return {"title": usable[0].get("title", ""), "subtitle": usable[0].get("subtitle", ""),
+            "sections": [section for spec in usable for section in spec.get("sections") or []]}
 
 
 def _positions(value: object, name: str, lowest: int, count: int, problems: list[str]) -> list[int | None]:

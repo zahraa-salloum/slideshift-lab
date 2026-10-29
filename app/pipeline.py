@@ -265,16 +265,20 @@ def system_text(knobs: dict, key: str) -> str:
     return positive_text if prompts.positive(knobs) else original
 
 
+def deck_context(deck: Deck, slides: list[SlideIR], knobs: dict) -> str:
+    """The Deck context block for a call about `slides`, or "" when the knob is off."""
+    if knobs["deck_context"] == "outline":
+        titles = "\n".join(f"{slide.number}. {slide.title or '(no title)'}" for slide in deck.slides)
+        return f"{prompts.pick(knobs, prompts.OUTLINE_NOTE, prompts.OUTLINE_NOTE_POSITIVE)}\n{titles}\n\n"
+    if knobs["deck_context"] == "neighbours":
+        return neighbours_block(deck, slides, knobs)
+    return ""
+
+
 def build_prompt(deck: Deck, slides: list[SlideIR], theme: Theme, knobs: dict) -> tuple[str, str, list[bytes]]:
     """Return (system prompt, user prompt, images) for one model call."""
     slides_text, images = slides_block(deck, slides, knobs)
-
-    outline = ""
-    if knobs["deck_context"] == "outline":
-        titles = "\n".join(f"{slide.number}. {slide.title or '(no title)'}" for slide in deck.slides)
-        outline = f"{prompts.pick(knobs, prompts.OUTLINE_NOTE, prompts.OUTLINE_NOTE_POSITIVE)}\n{titles}\n\n"
-    elif knobs["deck_context"] == "neighbours":
-        outline = neighbours_block(deck, slides, knobs)
+    outline = deck_context(deck, slides, knobs)
 
     values = {
         "theme": "\n".join(f"--{name}: {value}" for name, value in theme.colors().items()),
@@ -510,6 +514,7 @@ def _attempt_record(kind: str, outcome: dict, result: LLMResult | None, share: f
         "first_token": result.first_token if result else None,
         "generation": round(result.generation * share, 3) if result and result.generation is not None else None,
         "usage_estimated": bool(result and result.usage_estimated),
+        "truncated": bool(result and result.truncated),
         "retries": result.retries if result else 0,
         # What went wrong in this model call, counted by summarise(). Steps without a call add nothing.
         "errors": errors.from_checks(outcome["checks"]) if result else [],
@@ -580,7 +585,7 @@ def _failed_call(error: LLMError) -> dict:
 
 
 def _store_result(run: dict, slide: SlideIR, repeat: int, outcome: dict | None, attempts: list[dict],
-                  error: LLMError | None = None) -> None:
+                  error: LLMError | None = None, parts: list[dict] | None = None) -> None:
     name = f"s{slide.number}_r{repeat}"
     folder = _run_dir(run["id"])
     has_html = bool(outcome and outcome.get("html"))
@@ -605,6 +610,8 @@ def _store_result(run: dict, slide: SlideIR, repeat: int, outcome: dict | None, 
         "timings": {key: round(sum((a.get("timings") or {}).get(key, 0) for a in attempts), 3)
                     for key in TOOL_STEPS},
         "text": visible_text(outcome["html"]) if has_html else "",
+        # A lesson split into parts (lesson_part_size): one record per part, see _part_record().
+        "parts": parts or [],
     }
     with _LOCK:
         run["results"].append(entry)
@@ -673,12 +680,54 @@ def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: S
 LESSON_SLIDE = SlideIR(number=0)     # a lesson is stored as "slide 0" so results keep one shape
 
 
-def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides: list[SlideIR], repeat: int,
-                    browser: LayoutChecker, figures: dict[str, dict]) -> None:
-    """Lesson mode: one planning call for all selected slides, then render, check and repair."""
+def _lesson_rules(deck: Deck, slides: list[SlideIR], knobs: dict, part: tuple[int, int] | None,
+                  with_context: bool) -> str:
+    """The lines added to a lesson call: the structure settings and, for one part of a split lesson,
+    which part it is and the Deck context. A repair leaves the context out, it only fixes findings."""
+    rules = lesson.structure_rules(knobs)
+    if part is None:
+        return rules
+    rules = (rules or "\n") + prompts.fill(lesson.PART_RULE, {"part": str(part[0]), "parts": str(part[1])}) + "\n"
+    return rules + ("\n" + deck_context(deck, slides, knobs) if with_context else "")
+
+
+def _repair_input(deck: Deck, slides: list[SlideIR], knobs: dict, best: dict, slides_text: str,
+                  images: list[bytes]) -> tuple[str, str, list[bytes], dict]:
+    """What a lesson repair is sent: (slides text, previous plan, images, record for the attempt).
+
+    Lesson repair input "full" sends every slide and the plan up to the MAX_PREVIOUS_CHARS cut, and
+    records the failing sections that fell past the cut. "focused" sends the failing sections in
+    full, the rest as one line each, and only the slides the findings are about."""
+    previous = best["spec"]
+    if not previous:
+        return slides_text, best["raw"][:20000], images, {"repair_input": "full", "hidden_sections": []}
+    failing, named = lesson.focus(previous, best["checks"], [slide.number for slide in slides])
+    if knobs["lesson_repair_input"] != "focused":
+        shown = lesson.shown_sections(previous)
+        return slides_text, lesson.numbered_plan(previous), images, {
+            "repair_input": "full", "hidden_sections": [number for number in failing if number > shown]}
+    if not (failing or named):
+        return slides_text, lesson.numbered_plan(previous), images, {
+            "repair_input": "full, the findings name no section or slide", "hidden_sections": []}
+    chosen = [slide for slide in slides if slide.number in named]
+    if chosen:
+        slides_text, images = slides_block(deck, chosen, knobs)
+        slides_text = f"{lesson.FOCUSED_SLIDES_NOTE}\n{slides_text}"
+    return slides_text, lesson.focused_plan(previous, failing), images, {
+        "repair_input": "focused", "hidden_sections": [], "focused_sections": failing,
+        "focused_slides": [slide.number for slide in chosen]}
+
+
+def _plan_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides: list[SlideIR], repeat: int,
+                 browser: LayoutChecker, figures: dict[str, dict],
+                 part: tuple[int, int] | None = None) -> tuple[dict | None, list[dict], LLMError | None]:
+    """One planning call for `slides`, then render, check and repair. `part` is (part, parts) when
+    the lesson is split. Returns (best outcome, attempts, the error of the planning call)."""
     knobs = run["knobs"]
+    where = f" (part {part[0]} of {part[1]})" if part else ""
     with _LOCK:
-        run["progress"]["message"] = "Planning the lesson" + (f", repeat {repeat}" if knobs["repeats"] > 1 else "")
+        run["progress"]["message"] = ("Planning the lesson" + where
+                                      + (f", repeat {repeat}" if knobs["repeats"] > 1 else ""))
     slides_text, images = slides_block(deck, slides, knobs)
     system = prompts.fill(system_text(knobs, "system_lesson"), lesson.prompt_values(knobs))
     context = {"slides": [slide.model_dump() for slide in slides], "theme": theme.colors(), "mode": "lesson",
@@ -686,11 +735,10 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
     try:
         result = call_llm(provider, run["model"], system,
                           prompts.fill(lesson.USER_LESSON, {"count": str(len(slides)), "slides": slides_text,
-                                                            "rules": lesson.structure_rules(knobs)}),
+                                                            "rules": _lesson_rules(deck, slides, knobs, part, True)}),
                           images, knobs, context)
     except LLMError as error:
-        _store_result(run, LESSON_SLIDE, repeat, None, [], error=error)
-        return
+        return None, [], error
     best = lesson.evaluate(result.text, slides, theme, knobs, browser, result.truncated, figures)
     attempts = [_attempt_record("generate", best, result)]
     loops = knobs["repair_loops"]
@@ -698,29 +746,85 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
         loops -= 1
         attempt_number = knobs["repair_loops"] - loops
         with _LOCK:
-            run["progress"]["message"] = f"Repairing the lesson (attempt {attempt_number})"
+            run["progress"]["message"] = f"Repairing the lesson{where} (attempt {attempt_number})"
         # With a usable plan the model returns only its changes. Without one there is nothing to patch.
         previous = best["spec"]
-        values = {"findings": _findings_text(best["checks"]), "slides": slides_text,
-                  "previous": lesson.numbered_plan(previous) if previous else best["raw"][:20000],
-                  "rules": lesson.structure_rules(knobs)}
+        repair_text, shown, repair_images, record = _repair_input(deck, slides, knobs, best, slides_text, images)
+        values = {"findings": _findings_text(best["checks"]), "slides": repair_text, "previous": shown,
+                  "rules": _lesson_rules(deck, slides, knobs, part, False)}
         try:
             repaired = call_llm(provider, run["model"], system,
                                 prompts.fill(lesson.REPAIR_PATCH if previous else lesson.REPAIR_LESSON, values),
-                                images, knobs, {**context, "repair": True, "attempt": attempt_number,
-                                                "previous": previous})
+                                repair_images, knobs, {**context, "repair": True, "attempt": attempt_number,
+                                                       "previous": previous})
         except LLMError as error:
             attempts.append(_failed_call(error))
             break
         candidate = (lesson.evaluate_patch(previous, repaired.text, slides, theme, knobs, browser,
                                            repaired.truncated, figures) if previous else
                      lesson.evaluate(repaired.text, slides, theme, knobs, browser, repaired.truncated, figures))
-        attempts.append(_attempt_record("repair", candidate, repaired))
+        attempts.append({**_attempt_record("repair", candidate, repaired), **record})
         if fail_count(candidate["checks"]) <= fail_count(best["checks"]):
             best = candidate
         else:
             attempts[-1]["note"] = "Worse than the earlier version, so the earlier one was kept."
-    _store_result(run, LESSON_SLIDE, repeat, best, attempts)
+    return best, attempts, None
+
+
+def _part_record(number: int, slides: list[SlideIR], best: dict | None, attempts: list[dict],
+                 error: LLMError | None) -> dict:
+    """One part of a split lesson, as kept in the result: its slides, how its own checks ended, and
+    its cost. The joined page is checked again as a whole, so this shows where a failure came from."""
+    checks = best["checks"] if best else []
+    lost = next((check for check in checks if check["name"] == "lost_text"), {})
+    return {
+        "part": number, "slides": [slide.number for slide in slides],
+        "status": "error" if error else ("fail" if fail_count(checks) else "pass"),
+        "error": str(error) if error else "",
+        "checks": {check["name"]: check["status"] for check in checks},
+        "recall": lost.get("recall"),
+        "truncated": any(attempt.get("truncated") for attempt in attempts),
+        "calls": len(attempts),
+        "input_tokens": sum(attempt["input_tokens"] for attempt in attempts),
+        "output_tokens": sum(attempt["output_tokens"] for attempt in attempts),
+    }
+
+
+def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides: list[SlideIR], repeat: int,
+                    browser: LayoutChecker, figures: dict[str, dict]) -> None:
+    """Lesson mode: plan, render, check and repair the selected slides as one lesson. With Slides per
+    lesson part above 0 a long selection is planned part by part, then the parts are joined into
+    one page and the whole page is checked again."""
+    knobs = run["knobs"]
+    parts = lesson.split_parts(slides, knobs["lesson_part_size"], knobs["lesson_part_split"])
+    if len(parts) == 1:
+        best, attempts, error = _plan_lesson(run, deck, provider, theme, slides, repeat, browser, figures)
+        _store_result(run, LESSON_SLIDE, repeat, best, attempts, error=error)
+        return
+    attempts: list[dict] = []
+    specs: list[dict | None] = []
+    records: list[dict] = []
+    for number, part_slides in enumerate(parts, start=1):
+        if run["id"] in _CANCELLED:
+            raise InterruptedError
+        best, part_attempts, error = _plan_lesson(run, deck, provider, theme, part_slides, repeat, browser,
+                                                  figures, (number, len(parts)))
+        if error:
+            part_attempts = [{**_failed_call(error), "kind": "generate",
+                              "note": f"Planning call failed: {error}"}]
+        for attempt in part_attempts:
+            attempt["part"] = number
+        attempts += part_attempts
+        specs.append(best["spec"] if best else None)
+        records.append(_part_record(number, part_slides, best, part_attempts, error))
+    with _LOCK:
+        run["progress"]["message"] = f"Joining {len(parts)} parts into one lesson"
+    joined = lesson.join_plans(specs)
+    final = lesson.evaluate(json.dumps(joined, ensure_ascii=False) if joined else "", slides, theme, knobs,
+                            browser, False, figures)
+    attempts.append(_attempt_record("join", final, None,
+                                    note=f"{len(parts)} parts joined into one page and checked again as a whole."))
+    _store_result(run, LESSON_SLIDE, repeat, final, attempts, parts=records)
 
 
 def _rebuild_figures(run: dict, deck: Deck, provider: dict, slides: list[SlideIR], figures: dict[str, dict]) -> None:
@@ -882,4 +986,10 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
         "consistency_mean": round(sum(consistency.values()) / len(consistency), 4) if consistency else None,
         # How near the output is to the source, from 0 to 1. Sits beside pass or fail (checks/closeness.py).
         "closeness_mean": round(sum(scores) / len(scores), 4) if scores else None,
+        # Long lessons: how many parts, replies cut off, what the repairs cost, and repairs whose
+        # failing section fell past the cut of the previous plan (lesson repair input "full").
+        "lesson_parts": sum(len(entry.get("parts") or []) for entry in results),
+        "truncated_calls": sum(1 for attempt in attempts if attempt.get("truncated")),
+        "repair_input_tokens": sum(attempt["input_tokens"] for attempt in attempts if attempt["kind"] == "repair"),
+        "repairs_with_hidden_sections": sum(1 for attempt in attempts if attempt.get("hidden_sections")),
     }
