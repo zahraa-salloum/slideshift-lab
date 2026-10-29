@@ -529,7 +529,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-411 tests. No test calls a real model. The model client is tested against a
+432 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
@@ -557,7 +557,34 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
 - `app/sweep.py` tests the knobs one at a time for template and lesson mode,
   3 repeats each, and keeps a new value only when it wins by more than the
   noise. Every test is a normal run in the runs CSV, and the sweep writes a
-  report. Tested with the mock model. Not yet run on a real model.
+  report. First real run on ch01 with Gemini 3.5 Flash Lite (2.63 USD),
+  results in `EVALUATION_PLAN.md`. Slides per call is now 5 by default and
+  Slides per lesson part 20.
+
+**Sweep findings fixed**
+- A bar chart whose names do not fit under its bars runs across, one name
+  per row, so every name is shown and none sits on the axis numbers
+  (failure matrix row 95).
+- A rebuilt flow too tall for a slide that can not scroll (template slides,
+  lesson slides style) shows its picture, and the diagrams check warns
+  (rows 96 and 97). A scrolling lesson keeps the diagram.
+- A repair reply that can not be read no longer beats a readable plan. It
+  counted as one failure, so a whole lesson part of 20 slides could be
+  dropped from the page (row 98). Template mode had the same rule.
+- PDF bullets are read as the slide shows them: a bullet mark stored as a
+  line of its own still marks its text, and numbered items keep their
+  wrapped lines together (row 99). This caused most structure check
+  failures in template mode. Opening quotes hang like numbers, so a quote
+  stays one paragraph. A deck uploaded before this keeps the old reading
+  until it is uploaded again.
+- New lesson check, Every slide on the page: it names each slide that is
+  missing, as ranges, so a dropped part or a skipped slide is named and the
+  repair is told to add it back (row 98).
+- A bullet three levels deep is shown to the model as a sub-bullet, where an
+  item can hold it (row 100). Step titles are labels like card titles
+  (row 101). A repair that swaps one failure for a new one is not kept
+  (row 102). The structure check accepts sub-bullets under their bullet
+  shown as a column heading (row 103).
 
 **Tools the model may call**
 - Use tools lets the model call check_output, find_text, read_figure and

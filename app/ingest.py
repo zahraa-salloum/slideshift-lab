@@ -49,6 +49,8 @@ def _clean(text: str) -> str:
 _BULLET_CHARS = "•◦▪▫■□●○‣⁃∙·▸►➢➤❖✓✔–-*"
 _BULLET_PREFIX = re.compile(r"^[" + re.escape(_BULLET_CHARS) + r"]\s+(?=\S)")
 _SYMBOL_FONTS = ("wingdings", "webdings", "symbol", "dingbat")
+# What hangs in front of a paragraph: the number of a numbered item ("1.", "2)", "a.") or an opening quote.
+_HANGING = re.compile(r"^((\d{1,2}|[a-zA-Z])[.)]|[“‘\"«])$")
 
 
 def _is_marker(span: dict, following: dict | None) -> bool:
@@ -92,6 +94,7 @@ def _pdf_rows(page: pymupdf.Page) -> list[dict]:
                 lines.append({"spans": spans, "y0": y0, "x1": x1})
 
     rows = []
+    pending = None          # a bullet mark that PowerPoint stored as a line of its own
     for line in lines:
         spans = line["spans"]
         visible = [span for span in spans if span["text"].strip()]
@@ -99,16 +102,30 @@ def _pdf_rows(page: pymupdf.Page) -> list[dict]:
         following = visible[1] if len(visible) > 1 else None
         bullet = _is_marker(first, following)
         if bullet and following is None:
-            continue  # a bullet mark with no text after it
+            # A mark alone, often a few points above its text. It marks the line just beside it.
+            pending = (first, line["y0"])
+            continue
+        mark = None
+        if (pending and first["bbox"][0] >= pending[0]["bbox"][2] - 1
+                and abs(line["y0"] - pending[1]) <= 0.6 * pending[0]["size"]):
+            mark = pending[0]
+        pending = None
         start = following if bullet else first
+        if not bullet and following and _HANGING.match(first["text"].strip()):
+            start = following       # "1." or a quote, then the text: a wrapped line starts under the text
         body = spans[spans.index(first) + 1:] if bullet else spans
         text = _clean("".join(span["text"] for span in body))
         if not bullet and _BULLET_PREFIX.match(text):
             bullet, text = True, _BULLET_PREFIX.sub("", text)
+        if mark is not None:
+            bullet = True
         word = start["text"].strip()
         first_word = (start["bbox"][2] - start["bbox"][0]) * len(word.split()[0]) / len(word)
+        # Justified text can start its span with spaces, so the text begins a little to the right.
+        lead = len(start["text"]) - len(start["text"].lstrip())
+        text_x = start["bbox"][0] + (start["bbox"][2] - start["bbox"][0]) * lead / len(start["text"])
         rows.append({
-            "text": text, "bullet": bullet, "x": first["bbox"][0], "text_x": start["bbox"][0],
+            "text": text, "bullet": bullet, "x": (mark or first)["bbox"][0], "text_x": text_x,
             "size": max(span["size"] for span in visible), "y": line["y0"], "x1": line["x1"],
             "first_word": first_word,
         })
@@ -126,7 +143,8 @@ def _pdf_paragraphs(rows: list[dict], page_width: float) -> list[dict]:
             wrapped = (abs(row["text_x"] - previous["text_x"]) <= 0.25 * size
                        and abs(row["size"] - size) <= 1
                        and 0 < row["y"] - previous["bottom"] <= 1.6 * size
-                       and previous["x1"] + row["first_word"] > edge - 2)
+                       # the first word did not fit on the line above, with the space before it
+                       and previous["x1"] + 0.25 * size + row["first_word"] > edge - 2)
             if wrapped:
                 previous["text"] += " " + row["text"]
                 previous["bottom"], previous["x1"] = row["y"], row["x1"]

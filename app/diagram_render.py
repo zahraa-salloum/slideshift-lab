@@ -24,6 +24,10 @@ from html import escape
 TARGET_FONT_PX = 14       # the smallest SVG text allowed on screen (the default smallest text setting)
 FONT = 19                 # SVG text size in drawing units: 16 px on a capped chart, room for automatic fit
 CHAR = 0.56               # average character width, as a share of the font size
+LABEL_SAFETY = 1.15       # text can come out wider than CHAR says, so label room is taken this much wider
+MAX_ACROSS_ROWS = 12      # a bar chart whose names do not fit under its bars runs across, up to this many bars
+FIXED_SLIDE_WIDTH_PX = 1100   # room for a figure across a 1280 px template slide
+FIXED_SLIDE_FIGURE_PX = 480   # the tallest a figure may be on a template slide, as for pictures (render.py)
 WIDE = {"chart": (640, 300), "flow": 820, "plot": (640, 300)}
 NARROW = {"chart": (330, 280), "flow": 330, "plot": (330, 280)}
 # In slides style a chart or plot is capped in height like a picture, but never under this,
@@ -40,7 +44,7 @@ CSS = """
 .diagram .dg-axis-x{font-size:16px;text-align:center;margin-top:2px}
 .diagram svg{display:block;width:100%;height:auto;margin:0 auto;overflow:visible;fill:var(--text)}
 .diagram .dg-narrow{display:none}
-.slides .diagram:not([data-kind="flow"]) svg{max-height:max(FLOOR_PX,calc(56vh - 150px))}
+.slides .diagram:not([data-kind="flow"]) svg:not(.dg-across){max-height:max(FLOOR_PX,calc(56vh - 150px))}
 .dg-c0{--dg:var(--primary)}.dg-c1{--dg:var(--accent)}.dg-c2{--dg:var(--text)}.dg-c3{--dg:var(--primary)}
 .dg-line{fill:none;stroke:var(--dg);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
 .dg-c3 .dg-line,.dg-line.dg-c3{stroke-dasharray:8 6}
@@ -204,8 +208,8 @@ def wrap(text: str, chars: int) -> list[str]:
     return lines or [""]
 
 
-def _svg(width: float, height: float, inner: str, variant: str, label: str) -> str:
-    return (f'<svg class="dg-{variant}" viewBox="0 0 {width:.0f} {height:.0f}" style="max-width:{width:.0f}px" '
+def _svg(width: float, height: float, inner: str, variant: str, label: str, extra: str = "") -> str:
+    return (f'<svg class="dg-{variant}{extra}" viewBox="0 0 {width:.0f} {height:.0f}" style="max-width:{width:.0f}px" '
             f'role="img" aria-label="{escape(label)}" xmlns="http://www.w3.org/2000/svg">{inner}</svg>')
 
 
@@ -220,11 +224,12 @@ def _swap_rule(figure_id: str, wide_width: float) -> str:
 # ---------------------------------------------------------------- charts
 def _category_labels(categories: list[str], left: float, slot: float, right_edge: float, baseline: float) -> list[str]:
     """Labels under the slots: every n-th one, with n as small as it can be while no two touch.
-    Each is centred under its slot, but never out over the axis numbers or past the right edge."""
+    Each is centred under its slot, but never out over the axis numbers or past the right edge.
+    The width is an estimate per character, so it is taken a little wide (row 95)."""
     for every in range(1, len(categories) + 1):
         spots = []
         for index in range(0, len(categories), every):
-            half = text_width(categories[index]) / 2
+            half = text_width(categories[index]) * LABEL_SAFETY / 2
             cx = min(max(left + slot * (index + 0.5), left + half), right_edge - half)
             spots.append((cx - half, cx + half, cx, categories[index]))
         if all(a[1] + 8 <= b[0] for a, b in zip(spots, spots[1:])):
@@ -233,15 +238,80 @@ def _category_labels(categories: list[str], left: float, slot: float, right_edge
             for _, _, cx, text in spots]
 
 
-def _chart_svg(spec, width: int, height: int, variant: str) -> str:
-    stacked = spec.kind == "bar_chart" and spec.stacked
+def _value_axis(spec, count: int) -> tuple[list[float], list[str]]:
+    """Ticks and their texts for the value axis. A stacked axis reaches the top of the tallest stack."""
     values = [v for series in spec.series for v in series.values if v is not None]
-    if stacked:          # the axis must reach the top of the tallest stack
+    if spec.kind == "bar_chart" and spec.stacked:
         values = [sum(s.values[i] or 0 for s in spec.series) for i in range(len(spec.categories))]
-    low, high = min(values + [0.0]), max(values + [0.0])
-    ticks = nice_ticks(low, high, 5 if variant == "wide" else 4)
+    ticks = nice_ticks(min(values + [0.0]), max(values + [0.0]), count)
+    return ticks, tick_texts(ticks)
+
+
+def _names_fit_under(spec, width: int, variant: str) -> bool:
+    """Whether every category name fits under its own bar, as _chart_svg would draw it."""
+    _, labels = _value_axis(spec, 5 if variant == "wide" else 4)
+    left = max(text_width(text) for text in labels) + 16
+    slot = (width - left - 12) / len(spec.categories)
+    return all(text_width(name) * LABEL_SAFETY + 8 <= slot for name in spec.categories)
+
+
+def _bars_across_svg(spec, width: int, variant: str) -> str:
+    """A bar chart with its bars running across: one row per category, its name on the left,
+    wrapped onto more lines when it is long, and the value axis along the bottom (row 95)."""
+    stacked = spec.stacked
+    ticks, labels = _value_axis(spec, 4 if variant == "wide" else 3)
     low, high = ticks[0], ticks[-1]
-    labels = tick_texts(ticks)
+    line_h = FONT * 1.2
+    names_w = width * (0.42 if variant == "wide" else 0.4)
+    chars = max(6, int(names_w / (FONT * CHAR * LABEL_SAFETY)))
+    names = [wrap(name, chars) for name in spec.categories]
+    names_w = min(names_w, max(text_width(line) * LABEL_SAFETY for lines in names for line in lines))
+    gap = max(text_width(labels[0]) / 2, 12) + 8           # the first axis number is centred under the start
+    left, top = names_w + gap, 8
+    right = text_width(labels[-1]) / 2 + 6
+    plot_w = width - left - right
+    rows = [len(lines) * line_h + 9 for lines in names]
+    plot_h = sum(rows)
+    x = lambda v: left + (v - low) / (high - low) * plot_w         # noqa: E731
+    parts: list[str] = []
+    for tick, text in zip(ticks, labels):
+        parts.append(f'<line class="dg-grid" x1="{x(tick):.1f}" x2="{x(tick):.1f}" y1="{top:.1f}" y2="{top + plot_h:.1f}"/>'
+                     f'<text class="dg-tick" x="{x(tick):.1f}" y="{top + plot_h + FONT * 1.35:.1f}" text-anchor="middle">{text}</text>')
+    starts = [top + sum(rows[:i]) for i in range(len(rows))]
+    for lines, start, row in zip(names, starts, rows):
+        first = start + row / 2 - (len(lines) - 1) * line_h / 2 + FONT * 0.35
+        parts += [f'<text class="dg-tick" x="{names_w:.1f}" y="{first + i * line_h:.1f}" text-anchor="end">{escape(line)}</text>'
+                  for i, line in enumerate(lines)]
+    thick = min(min(rows) - 6, 30.0)
+    bar = thick if stacked else thick / len(spec.series)
+    base = [0.0] * len(spec.categories)
+    for s_index, series in enumerate(spec.series):
+        bars = []
+        for index, value in enumerate(series.values):
+            if value is None:
+                continue
+            y0 = starts[index] + (rows[index] - thick) / 2 + (0 if stacked else bar * s_index)
+            begin = base[index] if stacked else 0.0
+            if stacked:
+                base[index] += value
+            x0, x1 = sorted((x(begin), x(begin + value)))
+            tip = f"{series.name + ': ' if series.name else ''}{spec.categories[index]}: {_with_unit(value, spec.unit)}"
+            bars.append(f'<rect class="dg-bar" x="{x0:.1f}" y="{y0 + 1:.1f}" width="{max(1.0, x1 - x0):.1f}" '
+                        f'height="{max(1.0, bar - 2):.1f}" data-tip="{escape(tip)}"/>')
+        parts.append(f'<g class="dg-c{s_index % SERIES_CLASSES}" data-series="{s_index}">{"".join(bars)}</g>')
+    zero = x(0 if low <= 0 <= high else low)
+    parts.append(f'<line class="dg-base" x1="{zero:.1f}" x2="{zero:.1f}" y1="{top:.1f}" y2="{top + plot_h:.1f}"/>')
+    height = top + plot_h + FONT * 1.9
+    return _svg(width, height, "".join(parts), variant, spec.title or spec.y_label or "Chart", " dg-across")
+
+
+def _chart_svg(spec, width: int, height: int, variant: str) -> str:
+    if (spec.kind == "bar_chart" and len(spec.categories) <= MAX_ACROSS_ROWS
+            and not _names_fit_under(spec, width, variant)):
+        return _bars_across_svg(spec, width, variant)
+    stacked = spec.kind == "bar_chart" and spec.stacked
+    ticks, labels = _value_axis(spec, 5 if variant == "wide" else 4)
+    low, high = ticks[0], ticks[-1]
     label_width = max(text_width(text) for text in labels) + 12
     left, top, right, bottom = label_width + 4, 12, 12, FONT * 2.2
     plot_w, plot_h = width - left - right, height - top - bottom
@@ -863,6 +933,19 @@ def _function_plot(spec, figure_id: str) -> tuple[str, str]:
 # ---------------------------------------------------------------- the figure
 RENDERERS = {"line_chart": _chart, "bar_chart": _chart, "equation": _equation, "flow": _flow,
              "function_plot": _function_plot}
+
+
+def fits_fixed_slide(spec) -> bool:
+    """Whether the diagram fits a template slide, which can not scroll, as the page would show it:
+    the wide drawing when its text stays readable at the slide's width, else the narrow one (row 96).
+    Only flows grow with their content. Charts, plots and equations have a fixed height."""
+    if spec.kind != "flow":
+        return True
+    wide = flow_layout(spec, WIDE["flow"], spec.direction == "down")
+    if math.ceil(wide["width"] * TARGET_FONT_PX / FONT) <= FIXED_SLIDE_WIDTH_PX:
+        shown = min(FIXED_SLIDE_WIDTH_PX, wide["width"])
+        return wide["height"] * shown / wide["width"] <= FIXED_SLIDE_FIGURE_PX
+    return flow_layout(spec, NARROW["flow"], True)["height"] <= FIXED_SLIDE_FIGURE_PX
 
 
 def render(spec, figure_id: str, original: dict | None = None, show_original: bool = True) -> str:

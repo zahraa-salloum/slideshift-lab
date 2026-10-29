@@ -17,7 +17,7 @@ from html import escape
 from typing import Callable
 
 from .diagram_render import page_assets
-from .figures import figure_html
+from .figures import figure_html, on_fixed_slides
 from .schemas import Theme
 
 AI_TAG = '<span class="tag" data-role="ui">AI added</span>'
@@ -368,7 +368,7 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool, quiz: 
 
     if kind == "steps":
         rows = "".join(
-            "<li>" + (f"<b>{escape(item.title)}</b>" if item.title else "") + escape(item.text) + "</li>"
+            "<li>" + (f'<b data-role="label">{escape(item.title)}</b>' if item.title else "") + escape(item.text) + "</li>"
             for item in section.items)
         return f'<div class="card"><ol class="timeline">{rows}</ol></div>'
 
@@ -535,6 +535,8 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
                  then moves the ones that made their screen too tall. A joined figure is marked
                  data-joined with its section index, so the browser can tell where it went.
     """
+    if layout == "slides":                          # a screen can not scroll, see on_fixed_slides
+        figures = on_fixed_slides(figures)
     hero = ('<header class="hero">'
             f'<h1 data-role="heading">{escape(plan.title or "Lesson")}</h1><div class="rule"></div>'
             + (f'<p data-role="heading">{escape(plan.subtitle)}</p>' if plan.subtitle else "") + "</header>")

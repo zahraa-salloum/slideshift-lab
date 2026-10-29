@@ -235,6 +235,24 @@ def test_flattened_sub_bullet_is_caught():
     assert kinds(page(flat)) == {"flattened"}
 
 
+
+SLIDE_3 = [{"text": "Information Security", "sub": False, "bullet": True},
+           {"text": "preservation of confidentiality, integrity, and availability of information.", "sub": True, "bullet": True},
+           {"text": "authenticity, accountability, nonrepudiation, and reliability", "sub": True, "bullet": True}]
+
+
+def test_sub_bullets_under_their_bullet_as_a_column_heading_are_not_flattened():
+    """Settings sweep, ch01 slide 3: two columns headed by the main bullets, their sub-bullets in
+    the column. The check read the column items as main bullets and failed a fair layout."""
+    columns = ('<html><body><div class="cols"><div class="col"><h2>Information Security</h2><ul>'
+               "<li>preservation of confidentiality, integrity, and availability of information.</li>"
+               "<li>authenticity, accountability, nonrepudiation, and reliability</li></ul></div></div></body></html>")
+    assert check_structure(columns, SLIDE_3)["status"] == "pass"
+    as_list = ("<html><body><ul><li>Information Security</li>"
+               "<li>preservation of confidentiality, integrity, and availability of information.</li>"
+               "<li>authenticity, accountability, nonrepudiation, and reliability</li></ul></body></html>")
+    assert {f["kind"] for f in check_structure(as_list, SLIDE_3)["findings"]} == {"flattened"}
+
 def test_split_paragraph_is_caught():
     split = NESTED.replace("our position unassailable.", "our position</li><li>unassailable.")
     assert "split" in kinds(page(split))

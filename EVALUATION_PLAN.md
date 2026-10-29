@@ -363,8 +363,59 @@ on 29 October 2026.
   before they become the product defaults.
 
 Planned cost: about 25 template runs and 25 lesson runs, under 10 USD and 6
-to 8 hours. Built and tested with the mock model on 29 October 2026. No real
-run yet.
+to 8 hours. Built and tested with the mock model on 29 October 2026.
+
+### First real sweep on ch01, 29 October 2026
+
+Gemini 3.5 Flash Lite, 3 repeats per setting, 2.63 USD in total. Full
+report in `data/sweeps/ch01/report.md`.
+
+**Template mode**
+
+* Only one value beat the defaults: Slides per call 5 (0.991 against
+  0.984 for 1 on the 15 slides).
+* On all 70 slides: 0.996 and 97% of slides passing every check, against
+  0.982 and 93% for the defaults, and cheaper (0.098 USD against 0.141 USD).
+* Every other knob kept its default. Temperature 0.2 was best, but every
+  value from 0 to 1.2 was within the noise.
+* Figure mode rebuild showed 3 instructor failures (row 96 of the failure
+  matrix).
+* The most common failure was the structure check: 106 of the 1410 slide
+  results. Next was lost text: 32. Most structure failures were a wrong
+  reading of the PDF, not the model (row 99 of the failure matrix, fixed).
+
+**Lesson mode**
+
+* On the 15 slides, Figure mode rebuild beat keep (0.952 against 0.857).
+* Use tools on and Repair loops 3 both scored 1.000, but the gap was within
+  the noise of 3 repeats.
+* Lesson layout slides scored 0.238 (row 97). Instruction style negative
+  scored 0.524.
+* On all 70 slides with no parts, the plan was cut off at 4096 and 8192
+  max tokens, so no page was built and the score was 0. 16384 tokens
+  scored 0.524. Parts of 10 slides scored 0.476 and parts of 20 scored
+  0.667.
+* Every lesson overlap came from one rebuilt chart (row 95). Lost text in
+  long lessons is row 98.
+
+**Sweep rule flaw:** a page that was never built shows no instructor
+failures, so the rule kept the cut off value (0 parts, 4096 tokens) over
+values that built a page. The full deck lesson winners and the lesson
+confirm rows of the report are therefore not valid. Lesson parts by topic
+never ran for the same reason.
+
+**Defaults changed from these results:** Slides per call 1 to 5, and
+Slides per lesson part 0 to 20. A selection of 20 slides or fewer is still
+one lesson call.
+
+**Still open**
+
+* Figure mode rebuild won in lesson mode but failed in template mode. One
+  setting controls both, so the default stays keep. Rows 95, 96 and 97,
+  the causes of its layout failures, are fixed since. Rebuild should be
+  run again before it becomes the default.
+* Check the new defaults on a second deck.
+* Use tools and Repair loops 3 in lesson mode need more repeats to tell.
 
 ## Repeats
 

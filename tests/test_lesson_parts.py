@@ -246,3 +246,88 @@ def test_the_numbered_plan_cut_is_unchanged():
     text = lesson.numbered_plan(spec)
     assert f"Section {shown}: " in text and f"Section {shown + 1}: " not in text
     assert f"(Sections {shown + 1} to 10 are not shown." in text
+
+
+# ------------------------------------------- which version a repair keeps (row 98)
+def checks(**statuses: str) -> list[dict]:
+    return [{"name": name, "status": status} for name, status in statuses.items()]
+
+
+def test_a_reply_that_can_not_be_read_is_never_better_than_a_plan():
+    """A reply that can not be read runs only the format check, so it showed 1 failure and beat a
+    plan with 3. In the settings sweep that dropped 20 slides from a 70 slide lesson."""
+    broken = checks(format="fail")
+    usable = checks(format="pass", added_text="fail", lost_text="fail", layout="fail")
+    assert pipeline.worse(broken, usable) and not pipeline.worse(usable, broken)
+    assert pipeline.worse(checks(format="pass", lost_text="fail", layout="fail"), checks(format="pass", lost_text="fail"))
+    assert not pipeline.worse(checks(format="pass", lost_text="fail"), checks(format="pass", lost_text="fail"))
+
+
+def test_a_repair_that_trades_a_failure_for_a_new_one_is_not_kept():
+    """Settings sweep: a repair fixed lost text but dropped a figure that was on the page, and was kept
+    because the count stayed at one. With the same count, breaking a check that passed is worse."""
+    before = checks(format="pass", lost_text="fail", figures="pass")
+    assert pipeline.worse(checks(format="pass", lost_text="pass", figures="fail"), before)
+    assert not pipeline.worse(checks(format="pass", lost_text="fail", figures="pass"), before)
+    assert not pipeline.worse(checks(format="pass", lost_text="pass", figures="pass"), before)
+
+
+def test_a_repair_that_can_not_be_read_keeps_the_earlier_plan(tmp_path, monkeypatch):
+    first = plan(section(1), section(2, "Words that are on no slide at all"), section(3))   # added and lost text
+    result, sent = run_lesson(tmp_path, monkeypatch, [first, "not json at all"], repair_loops=1)
+    assert len(sent) == 2
+    assert sorted({n for s in result["spec"]["sections"] for n in s["source_slides"]}) == [1, 2, 3]
+    assert result["attempts"][-1]["note"].startswith("Worse than the earlier version")
+
+
+def test_a_readable_repair_replaces_a_first_reply_that_could_not_be_read(tmp_path, monkeypatch):
+    repaired = plan(section(1), section(2, "Words that are on no slide at all"), section(3))  # 2 failures, but a page
+    result, _ = run_lesson(tmp_path, monkeypatch, ["not json at all", repaired], repair_loops=1)
+    assert result["spec"] and len(result["spec"]["sections"]) == 3
+    assert not result["attempts"][-1]["note"]
+
+
+# ------------------------------------------- slides missing from the page (row 98)
+BODIES = {1: "Firewalls filter incoming traffic", 2: "Encryption hides message content",
+          3: "Hashing detects tampering quickly", 4: "Backups restore deleted records"}
+OWN = [slide(number, body=body) for number, body in BODIES.items()]
+OWN_DECK = Deck(id="d1", name="Long", kind="pdf", slides=OWN)
+
+
+def own(number: int, text: str = "") -> dict:
+    return section(number, text or BODIES[number])
+
+
+def covered(result: dict) -> dict:
+    return next(check for check in result["checks"] if check["name"] == "slides_covered")
+
+
+def test_a_slide_left_out_of_the_plan_is_named(tmp_path, monkeypatch):
+    """The sweep saw slides 18, 27 and 28 skipped. Lost text listed their lines, but no check said
+    which slides were gone, so a repair could not be told to add them back."""
+    result, _ = run_lesson(tmp_path, monkeypatch, [plan(own(1), own(2), own(4))], OWN, OWN_DECK, repair_loops=0)
+    check = covered(result)
+    assert check["status"] == "fail" and check["findings"][0]["detail"].startswith("Slide 3 is not on the page")
+
+
+def test_a_part_with_no_plan_is_named_on_the_joined_page(tmp_path, monkeypatch):
+    """A part the model failed even after repair was left out with no check naming it (row 98)."""
+    replies = [plan(own(1), own(2)), "not json at all", "still not json"]
+    result, _ = run_lesson(tmp_path, monkeypatch, replies, OWN, OWN_DECK, lesson_part_size=2, repair_loops=1)
+    check = covered(result)
+    assert check["status"] == "fail" and check["findings"][0]["detail"].startswith("Slides 3 to 4 are not on the page")
+
+
+def test_a_slide_whose_text_is_on_the_page_is_covered_even_when_its_number_is_not_listed(tmp_path, monkeypatch):
+    merged = own(2, f"{BODIES[2]}. {BODIES[3]}")
+    result, _ = run_lesson(tmp_path, monkeypatch, [plan(own(1), merged, own(4))], OWN, OWN_DECK, repair_loops=0)
+    assert covered(result)["status"] == "pass"
+
+
+def test_every_slide_on_the_page_passes(tmp_path, monkeypatch):
+    result, _ = run_lesson(tmp_path, monkeypatch, [plan(*[own(n) for n in range(1, 5)])], OWN, OWN_DECK)
+    assert covered(result)["status"] == "pass" and result["status"] == "pass"
+
+
+def test_slide_ranges_are_short():
+    assert lesson.slide_ranges([21, 22, 23, 40, 18, 27, 28]) == ["18", "21 to 23", "27 to 28", "40"]

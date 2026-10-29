@@ -157,6 +157,21 @@ def check_structure(html: str, outline: list[dict] | None, tables: int = 0) -> d
                              "detail": f'"{text[:120]}" starts with a leftover bullet mark. Remove the mark.'})
 
     items = list_items(html)
+    # A main bullet shown as a heading, not a list item (ch01 slide 3 in two columns). Its sub-bullets
+    # are then the items under that heading, so in the top list is where they belong.
+    listed = [set(words) for words, _, _ in items]
+    shown = [set(tokens(text)) for text in segments]
+    as_heading: set[int] = set()
+    for index, (paragraph, source) in enumerate(zip(outline, sources)):
+        if source and not paragraph["sub"] and not any(all(t in words for t in source) for words in listed) \
+                and any(all(t in words for t in source) and len(words) <= len(source) + 2 for words in shown):
+            as_heading.add(index)
+    parent = None
+    parents: list[int | None] = []
+    for index, paragraph in enumerate(outline):
+        parents.append(parent if paragraph["sub"] else None)
+        if not paragraph["sub"]:
+            parent = index
     for index, (paragraph, source, plain_line) in enumerate(zip(outline, sources, plain_lines(outline))):
         if not source:
             continue
@@ -167,7 +182,7 @@ def check_structure(html: str, outline: list[dict] | None, tables: int = 0) -> d
                 best_depth, best_share, best_plain, best_words = depth, share, plain, words
         before = sources[index - 1] if index else []
         joined = bool(before) and sum(1 for token in before if token in best_words) / len(before) >= MATCH
-        if paragraph["sub"] and best_depth == 1:
+        if paragraph["sub"] and best_depth == 1 and parents[index] not in as_heading:
             findings.append({"kind": "flattened",
                              "detail": f'"{paragraph["text"][:120]}" is a sub-bullet in the source but is shown '
                                        "as a main bullet. Put it under its bullet."})

@@ -218,6 +218,14 @@ def dropped_note(dropped: list[str]) -> list[str]:
     return [f"{FIGURE_DROPPED}: {', '.join(dict.fromkeys(dropped))}."] if dropped else []
 
 
+def on_fixed_slides(known: dict[str, dict] | None) -> dict[str, dict]:
+    """The figures as a page that can not scroll shows them (template slides, lesson slides style):
+    a diagram too tall for a slide ("fits_slide" False) shows its picture instead (row 96, row 97)."""
+    return {figure_id: ({key: value for key, value in figure.items() if key != "diagram"}
+                        if figure.get("fits_slide") is False else figure)
+            for figure_id, figure in (known or {}).items()}
+
+
 def figure_html(ids: list[str], known: dict[str, dict]) -> str:
     """The <figure> elements for `ids`. An id with no picture is left out (the figures check reports it).
     A figure rebuilt as a diagram is shown as that diagram."""

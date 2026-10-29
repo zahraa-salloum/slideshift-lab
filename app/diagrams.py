@@ -419,7 +419,8 @@ def rebuild(slides: list[SlideIR], sources: dict[str, dict], provider: dict, mod
             continue
         record["status"] = "rebuilt"
         record["spec"] = spec.model_dump(by_alias=True)
-        sources[figure.id] = {**sources[figure.id], "diagram": html}
+        sources[figure.id] = {**sources[figure.id], "diagram": html,
+                              "fits_slide": diagram_render.fits_fixed_slide(spec)}
     for record in records:          # the pages read what happened to their figures from here (page_check)
         if record["figure"] in sources:
             sources[record["figure"]] = {**sources[record["figure"]], "record": record}
@@ -464,6 +465,10 @@ def page_check(html: str, figures: dict[str, dict] | None) -> dict | None:
         elif record["status"] == "fallback":
             findings.append({"kind": "diagram_fallback",
                              "detail": f"{record['figure']}: original picture used, because {record['reason']}."})
+        elif record["status"] == "rebuilt":
+            findings.append({"kind": "diagram_fallback",
+                             "detail": f"{record['figure']}: original picture used, because the diagram is too tall "
+                                       "for a fixed slide, which can not scroll."})
     rebuilt = len(shown)
     on_page = [r for r in records if r["figure"] in placed]
     if not on_page:

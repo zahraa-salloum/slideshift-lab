@@ -822,6 +822,45 @@ def _kept_check(plan: "LessonPlan", slides: list[SlideIR], include_notes: bool) 
     }
 
 
+MISSING_SLIDE_RECALL = 0.5     # a slide with less than this share of its words on the page is not on it
+
+
+def slide_ranges(numbers: list[int]) -> list[str]:
+    """[3, 4, 5, 9] as ["3 to 5", "9"]."""
+    ranges: list[list[int]] = []
+    for number in sorted(numbers):
+        if ranges and number == ranges[-1][1] + 1:
+            ranges[-1][1] = number
+        else:
+            ranges.append([number, number])
+    return [f"{a}" if a == b else f"{a} to {b}" for a, b in ranges]
+
+
+def _covered_check(plan: "LessonPlan", slides: list[SlideIR], lost: dict, include_notes: bool) -> dict:
+    """Every selected slide is on the page. Lost text lists the lines of a missing slide one by one,
+    and a lesson part with no plan was left out with no check naming it (row 98). A slide counts as
+    missing when no section lists it and most of its words are not on the page, so a section that
+    took its text but forgot to list its number is not blamed."""
+    listed = {number for section in plan.sections for number in section.source_slides}
+    recall = lost.get("slide_recall") or {}
+    missing = [slide.number for slide in slides
+               if slide.source_texts(include_notes) and slide.number not in listed
+               and recall.get(slide.number, 1.0) < MISSING_SLIDE_RECALL]
+    findings = []
+    for span in slide_ranges(missing):
+        many = " to " in span
+        findings.append({"kind": "missing_slide",
+                         "detail": f"Slide{'s' if many else ''} {span} {'are' if many else 'is'} not on the page: "
+                                   f"no section lists {'them' if many else 'it'} and most of "
+                                   f"{'their' if many else 'its'} text is missing. Add a section for "
+                                   f"{'each of them' if many else 'it'}."})
+    return {"name": "slides_covered", "label": "Every slide on the page",
+            "status": "fail" if missing else "pass",
+            "summary": f"{len(missing)} of {len(slides)} slide(s) not on the page" if missing
+                       else f"All {len(slides)} slide(s) are on the page",
+            "findings": findings}
+
+
 def _kept_text_checks(plan: "LessonPlan", slides: list[SlideIR], html: str, source: Source, knobs: dict,
                       ui_words: list[str]) -> list[dict]:
     """Text checks for kept slides: each slide's sections are compared with that slide only,
@@ -1009,7 +1048,8 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
         _format_check(problems, fatal=False),
         check_colors(html, theme.colors(), knobs["color_tolerance"], knobs["allow_neutrals"], computed=computed),
         *text_checks,
-        *([_kept_check(plan, slides, knobs["include_notes"])] if keep else []),
+        *([_kept_check(plan, slides, knobs["include_notes"])] if keep else
+          [_covered_check(plan, slides, text_checks[1], knobs["include_notes"])]),
         *([figure_check] if figure_check else []),
         *([rebuilt] if (rebuilt := diagrams.page_check(html, figures)) else []),
         _layout_check(per_width, blocked, reason, _tall_screens(screen_sizes), tall_fails=not keep, fitted=fitted),

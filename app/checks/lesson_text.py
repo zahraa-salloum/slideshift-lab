@@ -220,6 +220,7 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
     lost: list[dict] = []
     retitled: list[dict] = []
     total = kept = 0
+    per_slide: dict[int, list[int]] = {}           # slide number: [words kept, words]
     for original in source_texts:
         words = content_words(original)
         if not words:
@@ -227,6 +228,10 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
         present = sum(1 for word in words if word in page_words)
         total += len(words)
         kept += present
+        if original in slide_of:
+            counts = per_slide.setdefault(slide_of[original], [0, 0])
+            counts[0] += present
+            counts[1] += len(words)
         if present / len(words) < strictness:
             if original in titles:
                 retitled.append({"kind": "title",
@@ -269,6 +274,7 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
                        + (f". {len(retitled)} slide title(s) replaced by new headings" if retitled else "")
                        + f". {describe(score)}",
             "findings": (lost + retitled)[:25], "recall": round(recall, 4), "closeness": score,
+            "slide_recall": {number: round(k / n, 4) for number, (k, n) in per_slide.items()},
         },
         {
             "name": "ai_text", "label": "AI written text",

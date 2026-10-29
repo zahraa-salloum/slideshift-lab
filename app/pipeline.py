@@ -133,7 +133,8 @@ def _element_text(element: SlideElement) -> str:
     """The element as the model sees it: "- " marks a bullet, indentation a sub-bullet."""
     if not element.paragraphs:
         return element.text
-    return "\n".join("  " * min(paragraph.level, 2) + ("- " if paragraph.bullet else "") + paragraph.text
+    # An item has one "sub" list, so a deeper bullet is shown as a sub-bullet too (slide 70 of ch01).
+    return "\n".join("  " * min(paragraph.level, 1) + ("- " if paragraph.bullet else "") + paragraph.text
                      for paragraph in element.paragraphs)
 
 
@@ -503,6 +504,21 @@ def fail_count(checks: list[dict]) -> int:
     return sum(1 for check in checks if check["status"] == "fail")
 
 
+def worse(candidate: list[dict], best: list[dict]) -> bool:
+    """Whether a repair's checks are worse than the version kept so far. A reply that can not be
+    read runs only the format check, so it shows one failure. Counted alone it beat a plan with
+    three, and a whole lesson part was dropped (row 98). So a readable reply always comes first.
+    With as many failures as before, a repair that breaks a check which passed (it fixed lost text
+    but dropped a figure) is worse too, so the earlier version is kept."""
+    def rank(checks: list[dict]) -> tuple[bool, int]:
+        unreadable = any(check["name"] == "format" and check["status"] == "fail" for check in checks)
+        return unreadable, fail_count(checks)
+    if rank(candidate) != rank(best):
+        return rank(candidate) > rank(best)
+    passed = {check["name"] for check in best if check["status"] != "fail"}
+    return any(check["status"] == "fail" and check["name"] in passed for check in candidate)
+
+
 def _attempt_record(kind: str, outcome: dict, result: LLMResult | None, share: float = 1.0, note: str = "") -> dict:
     return {
         "kind": kind, "note": note,
@@ -678,7 +694,7 @@ def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: S
         new_chunk = split_reply(repaired.text, [slide.number]).get(slide.number, repaired.text)
         candidate = consider(evaluate(new_chunk, slide, total, theme, knobs, browser, repaired.truncated,
                                       figures), "repair", repaired)
-        if fail_count(candidate["checks"]) <= fail_count(best["checks"]):
+        if not worse(candidate["checks"], best["checks"]):
             best = candidate
         else:
             attempts[-1]["note"] = (attempts[-1]["note"] + " " if attempts[-1]["note"] else "") + \
@@ -774,7 +790,7 @@ def _plan_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides: li
                                            repaired.truncated, figures) if previous else
                      lesson.evaluate(repaired.text, slides, theme, knobs, browser, repaired.truncated, figures))
         attempts.append({**_attempt_record("repair", candidate, repaired), **record})
-        if fail_count(candidate["checks"]) <= fail_count(best["checks"]):
+        if not worse(candidate["checks"], best["checks"]):
             best = candidate
         else:
             attempts[-1]["note"] = "Worse than the earlier version, so the earlier one was kept."

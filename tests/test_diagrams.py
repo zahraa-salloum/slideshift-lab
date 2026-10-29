@@ -35,6 +35,12 @@ SPECS = {
                     "categories": [str(year) for year in range(2001, 2022)],
                     "series": [{"name": name, "values": [(i * 37 + k * 90) % 900 + 100 for i in range(21)]}
                                for k, name in enumerate(["LOW", "MEDIUM", "HIGH"])]},
+    # The chart from the settings sweep (row 95): ten long names, so only two were shown and the first sat on the "0".
+    "long_names": {"kind": "bar_chart", "title": "Incidents reported",
+                   "categories": ["Phishing and credential harvesting", "Scams and fraud", "Unauthorised access",
+                                  "Malware", "Ransomware", "Website compromise", "Suspicious network traffic",
+                                  "Denial of service", "Botnet traffic", "Other"],
+                   "series": [{"values": [618, 390, 171, 32, 30, 19, 9, 5, 2, 75]}]},
     "equation": {"kind": "equation", "equations": [r"P(A|B)=\frac{P(B|A)\,P(A)}{P(B)}", r"\sum_{i=1}^{n} x_i^2"]},
     "flow": {"kind": "flow", "direction": "right",
              "nodes": [{"id": "a", "label": "Threat identified"}, {"id": "b", "label": "Assess risk level"},
@@ -232,6 +238,16 @@ def test_every_diagram_kind_passes_colors_and_layout_on_phone_tablet_and_desktop
         assert statuses[name]["status"] == "pass", (name, statuses[name]["findings"])
 
 
+def test_a_bar_chart_with_long_names_shows_every_name():
+    """Row 95: with long names the bars run across, one name per row, instead of showing every n-th name."""
+    html = diagram_render.render(spec_of(SPECS["long_names"]), "s1f1", PICTURE)
+    for variant in ("wide", "narrow"):
+        svg = re.search(rf'<svg class="dg-{variant}[^"]*".*?</svg>', html).group(0)
+        drawn = " ".join(re.findall(r"<text[^>]*>([^<]*)</text>", svg))
+        for name in SPECS["long_names"]["categories"]:
+            assert all(word in drawn.split() for word in name.split()), (variant, name)
+
+
 def test_svg_text_is_measured_at_its_size_on_screen(browser):
     """SVG text shrinks with its drawing. Before, the layout check read only the CSS size."""
     if not browser.available:
@@ -243,6 +259,7 @@ def test_svg_text_is_measured_at_its_size_on_screen(browser):
 
 
 @pytest.mark.parametrize("layout, kind, height", [("figure", "bar_chart", 360), ("bullets", "bar_chart", 360),
+                                                 ("figure", "long_names", 360), ("bullets", "long_names", 360),
                                                  ("bullets", "flow", 600), ("bullets", "function_plot", 600)])
 def test_a_template_slide_with_a_diagram_passes_its_checks(browser, layout, kind, height):
     """Below the text (a wide picture) and beside it (a tall one)."""
@@ -256,6 +273,51 @@ def test_a_template_slide_with_a_diagram_passes_its_checks(browser, layout, kind
     data, _, _ = browser.measure(html, 14)
     assert check_colors(html, THEME.colors(), 8, True, computed=data["colors"])["status"] == "pass"
     assert not data["overflow"] and not data["overlaps"] and not data["small"]
+
+
+# The flow from the settings sweep (row 96, ch01 slide 65): a chain of ten boxes, 1409 px tall on a 720 px slide.
+LONG_FLOW = {"kind": "flow", "direction": "right",
+             "nodes": [{"id": i, "label": label} for i, label in [
+                 ("sender", "Sender"), ("m1", "Message"), ("t1", "Security-related transformation"),
+                 ("s1", "Secure message"), ("ch", "Information Channel"), ("s2", "Secure message"),
+                 ("t2", "Security-related transformation"), ("m2", "Message"), ("rec", "Recipient"),
+                 ("tp", "Trusted third party (e.g., arbiter, distributer of secret information)"), ("op", "Opponent")]],
+             "edges": [{"from": a, "to": b} for a, b in [
+                 ("sender", "m1"), ("m1", "t1"), ("t1", "s1"), ("s1", "ch"), ("ch", "s2"), ("s2", "t2"),
+                 ("t2", "m2"), ("m2", "rec"), ("sender", "tp"), ("rec", "tp"), ("ch", "tp"), ("ch", "op")]]}
+
+
+def test_a_diagram_too_tall_for_a_fixed_slide_shows_its_picture_on_a_template_slide(browser):
+    """Row 96: a template slide can not scroll, so the picture is shown and the diagrams check warns.
+    A lesson page scrolls, so it keeps the diagram."""
+    spec = spec_of(LONG_FLOW)
+    assert not diagram_render.fits_fixed_slide(spec)
+    assert diagram_render.fits_fixed_slide(spec_of(SPECS["flow"]))
+    record = {"figure": "s1f1", "slide": 1, "kind": "flow", "status": "rebuilt", "labels": "verified", "reason": ""}
+    sources = {"s1f1": {**PICTURE, "diagram": diagram_render.render(spec, "s1f1", PICTURE),
+                        "fits_slide": False, "record": record}}
+    html = render_slide(SlideSpec(layout="figure", title="Model for Network Security", figures=["s1f1"]),
+                        THEME, 1, 1, figures=sources)
+    assert 'class="fig diagram"' not in html and 'data-figure="s1f1"' in html and "<img" in html
+    warning = diagrams.page_check(html, sources)
+    assert warning["status"] == "warn" and "fixed slide" in warning["findings"][0]["detail"]
+    if browser.available:
+        data, _, _ = browser.measure(html, 14)
+        assert not data["overflow"] and not data["overlaps"]
+    # Row 97: in slides style a lesson screen can not scroll either. A scrolling lesson keeps the diagram.
+    slides = [SlideIR(number=1, title="Model for Network Security",
+                      elements=[SlideElement(id="e1", kind="title", text="Model for Network Security",
+                                             paragraphs=[Paragraph(text="Model for Network Security")])],
+                      figures=[Figure(id="s1f1", file="x.png", width=640, height=360)])]
+    plan = {"title": "Network security", "sections": [{"component": "figure", "heading": "Model for Network Security",
+                                                       "source_slides": [1], "figures": ["s1f1"]}]}
+    for layout, shown in (("slides", False), ("scroll", True)):
+        result = lesson.evaluate(json.dumps(plan), slides, THEME, knobs(output_mode="lesson", lesson_layout=layout),
+                                 browser, False, sources)
+        assert ('class="fig diagram"' in result["html"]) is shown, layout
+        if browser.available:
+            layout_check = next(check for check in result["checks"] if check["name"] == "layout")
+            assert layout_check["status"] == "pass", (layout, layout_check["findings"])
 
 
 def test_the_lesson_prints_to_pdf_with_every_figure(browser):

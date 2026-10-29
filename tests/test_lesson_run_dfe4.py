@@ -101,6 +101,17 @@ def test_the_prompt_asks_for_card_titles_from_the_slide():
     assert "card" in system and "title" in system and "slide's own words" in system
 
 
+
+def test_a_short_step_title_written_by_the_model_is_a_label_like_a_card_title():
+    """Settings sweep: "Step 1" and "2. Key Generation" failed lessons as added text, because step
+    titles were drawn with no label role while card titles had one."""
+    plan = lesson.LessonPlan.model_validate({"title": "Design", "sections": [{
+        "component": "steps", "heading": "Design", "source_slides": [14],
+        "items": [{"title": "Step 1", "text": SLIDE_14}]}]})
+    found = checks(render_lesson(plan, THEME, lambda text: False, False), [SLIDE_14])
+    assert found["added_text"]["status"] == "pass", found["added_text"]["findings"]
+    assert any(f["kind"] == "label" and "Step 1" in f["detail"] for f in found["ai_text"]["findings"])
+
 # ------------------------------------------------------------------ 4
 def test_the_structure_setting_says_the_wording_is_kept():
     knob = knob_defs.KNOB_INDEX["lesson_structure"]

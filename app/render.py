@@ -10,7 +10,7 @@ from html import escape
 
 from .config import SLIDE_HEIGHT, SLIDE_WIDTH
 from .diagram_render import page_assets
-from .figures import figure_html
+from .figures import figure_html, on_fixed_slides
 from .schemas import Item, SlideSpec, Theme
 
 BASE_FONT_PX = 24
@@ -132,7 +132,7 @@ def _body(spec: SlideSpec, figures: dict[str, dict]) -> tuple[str, str]:
         return (f'<div class="cover"><h1>{escape(spec.title)}</h1>'
                 f'<div class="rule"></div>{subtitle}</div>'), ""
     content, script = _content(spec)
-    pictures = figure_html(spec.figures, figures) if spec.layout != "quiz" else ""
+    pictures = figure_html(spec.figures, on_fixed_slides(figures)) if spec.layout != "quiz" else ""
     shown = [figures[figure_id] for figure_id in spec.figures if figure_id in figures]
     if pictures and (spec.layout == "figure" or all(f["width"] >= WIDE * f["height"] for f in shown)):
         # Wide figures go under the content and take the rest of the slide.
