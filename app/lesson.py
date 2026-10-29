@@ -34,23 +34,24 @@ COMPONENTS: dict[str, tuple[str, str]] = {
     "text": ("One or two short paragraphs that read best as prose.",
              '{"component": "text", "heading": "...", "text": "paragraph\\nsecond paragraph"}'),
     "key_points": ("A list of points with no order. Sub-points stay under their point.",
-                   '{"component": "key_points", "heading": "...", "items": ["a point", {"text": "a point", "sub": ["a sub-point"]}]}'),
+                   '{"component": "key_points", "heading": "...", "text": "optional lead in sentence from the slide", "items": ["a point", {"text": "a point", "sub": ["a sub-point"]}]}'),
     "reveal": ("Pairs where the first half sets up the second: a claim and its consequence, a question and its "
                "answer, 'not this, but that'. The reader clicks to see the second half.",
                '{"component": "reveal", "heading": "...", "text": "optional lead in sentence", "items": [{"text": "first half", "detail": "second half"}], "attribution": "optional source of the lines"}'),
     "cards": ("Three to six parallel things of the same kind, each a short name with a short description.",
               '{"component": "cards", "heading": "...", "text": "optional lead in sentence", "items": [{"title": "name", "text": "description"}]}'),
     "flip_cards": ("Terms with their definitions. The term is on the front and the definition on the back.",
-                   '{"component": "flip_cards", "heading": "...", "items": [{"title": "term", "text": "definition"}]}'),
+                   '{"component": "flip_cards", "heading": "...", "text": "optional lead in sentence from the slide", "items": [{"title": "term", "text": "definition"}]}'),
     "tabs": ("Content that falls into two to four named groups, where a reader looks at one group at a time.",
              '{"component": "tabs", "heading": "...", "text": "optional lead in sentence", "groups": [{"label": "group name", "items": ["...", "..."]}]}'),
     "steps": ("A sequence where order matters: a process, an algorithm, a timeline.",
-              '{"component": "steps", "heading": "...", "items": [{"title": "optional short name", "text": "what happens"}]}'),
+              '{"component": "steps", "heading": "...", "text": "optional lead in sentence from the slide", "items": [{"title": "optional short name", "text": "what happens"}]}'),
     "compare": ("Exactly two things set side by side.",
                 '{"component": "compare", "heading": "...", "text": "optional lead in sentence", "groups": [{"label": "first thing", "items": ["..."]}, {"label": "second thing", "items": ["..."]}]}'),
     "table": ("Data with rows and columns.",
-              '{"component": "table", "heading": "...", "headers": ["..."], "rows": [["...", "..."]]}  '
-              '(every row has as many cells as there are headers)'),
+              '{"component": "table", "heading": "...", "text": "optional lead in sentence from the slide", "headers": ["..."], "rows": [["...", "..."]]}  '
+              '(every row has as many cells as there are headers. Keep every column of the slide, also one '
+              'with an empty header, such as a rank number)'),
     "quote": ("A quotation with its author.",
               '{"component": "quote", "heading": "...", "text": "the quotation", "attribution": "who said it"}'),
     "callout": ("One key statement or definition that deserves to stand alone.",
@@ -610,12 +611,20 @@ def split_parts(slides: list[SlideIR], size: int, split: str) -> list[list[Slide
 
 def join_plans(specs: list[dict | None]) -> dict | None:
     """The plans of the parts of a lesson as one plan: the first usable title, every section in
-    order. A part with no usable plan adds nothing, so its slides show up as lost text."""
+    order. A part with no usable plan adds nothing, so its slides show up as lost text.
+    Each part is planned as a lesson of its own and ends with its own quiz, so the joined page had a
+    quiz after every part. The quizzes become one quiz at the end, with the first one's heading."""
     usable = [spec for spec in specs if spec]
     if not usable:
         return None
-    return {"title": usable[0].get("title", ""), "subtitle": usable[0].get("subtitle", ""),
-            "sections": [section for spec in usable for section in spec.get("sections") or []]}
+    sections = [section for spec in usable for section in spec.get("sections") or []]
+    quizzes = [section for section in sections if section.get("component") == "quiz"]
+    sections = [section for section in sections if section.get("component") != "quiz"]
+    if quizzes:
+        slides = sorted({number for quiz in quizzes for number in quiz.get("source_slides") or []})
+        sections.append({**quizzes[0], "source_slides": slides,
+                         "questions": [question for quiz in quizzes for question in quiz.get("questions") or []]})
+    return {"title": usable[0].get("title", ""), "subtitle": usable[0].get("subtitle", ""), "sections": sections}
 
 
 def _positions(value: object, name: str, lowest: int, count: int, problems: list[str]) -> list[int | None]:
@@ -898,13 +907,47 @@ def _kept_text_checks(plan: "LessonPlan", slides: list[SlideIR], html: str, sour
     ]
 
 
+def _table_columns(plan: "LessonPlan", slides: list[SlideIR], lost_check: dict) -> dict:
+    """A table shown with fewer columns than its slide has. Lost text only listed the numbers of a
+    dropped rank column one by one, and the repair did not see that a column was gone (run a5f536acdb43)."""
+    columns = {slide.number: [len(element.text.splitlines()[0].split(" | ")) for element in slide.elements
+                              if element.kind == "table" and element.text.strip()] for slide in slides}
+    findings = []
+    for section in plan.sections:
+        if section.component != "table" or len(section.source_slides) != 1:
+            continue
+        number = section.source_slides[0]
+        shown = max([len(section.headers)] + [len(row) for row in section.rows])
+        wanted = columns.get(number) or []
+        if wanted and shown < min(wanted):
+            findings.append({"kind": "lost_column",
+                             "detail": f"The table from slide {number} has {min(wanted)} columns, but the page shows "
+                                       f"{shown}. Keep every column, also one with an empty header such as a rank."})
+    if not findings:
+        return lost_check
+    return {**lost_check, "status": "fail", "findings": findings + lost_check["findings"],
+            "summary": f"{len(findings)} table(s) missing a column. " + lost_check["summary"]}
+
+
+_NEGATED = re.compile(r"\b(not|except)\b", re.IGNORECASE)
+
+
 def _quiz_answers(plan: "LessonPlan", source: Source, ai_check: dict) -> dict:
-    """A quiz is written by the model, but its correct answer must come from the slides."""
+    """A quiz is written by the model, but its correct answer must come from the slides. In a NOT or
+    EXCEPT question the answer is the one that is not on the slides (run 5b131f7b42c7), so there
+    the other options, the true statements, must come from the slides instead."""
     findings = []
     for section in plan.sections:
         for question in section.questions:
             answer = question.options[question.answer_index]
-            if not source.covers(answer):
+            if _NEGATED.search(question.question):
+                for index, option in enumerate(question.options):
+                    if index != question.answer_index and not source.covers(option):
+                        findings.append({"kind": "quiz_answer",
+                                         "detail": f'"{question.question[:120]}" asks which is not true, but the '
+                                                   f'option "{option[:80]}" is not in the slides either. Check '
+                                                   "that the question has one answer."})
+            elif not source.covers(answer):
                 findings.append({"kind": "quiz_answer",
                                  "detail": f'The answer to "{question.question[:120]}" is "{answer[:80]}", which '
                                            "is not in the slides. Check that the answer is right."})
@@ -1041,6 +1084,7 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
                    check_lesson_text(html, texts, knobs["text_match"], ui_words, MAX_HEADING_WORDS,
                                      title_texts(slides), slide_of))
     text_checks[2] = _quiz_answers(plan, source, text_checks[2])
+    text_checks[1] = _table_columns(plan, slides, text_checks[1])
     figure_check = figure_tools.check_figures(
         [(figure_id, section.source_slides) for section in plan.sections for figure_id in section.figures],
         slides, keep, html)

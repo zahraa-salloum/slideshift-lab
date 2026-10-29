@@ -6,6 +6,8 @@ below, so the model has no way to change either.
 """
 from __future__ import annotations
 
+import re
+
 from html import escape
 
 from .config import SLIDE_HEIGHT, SLIDE_WIDTH
@@ -41,7 +43,6 @@ ul.sub li::before{background:var(--background);border:2px solid var(--accent)}
 ol{counter-reset:step}
 ol>li{counter-increment:step}
 ol>li::before{content:counter(step);position:absolute;left:0;top:0;color:var(--primary);font-weight:700}
-.hidden{visibility:hidden}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:48px}
 .col h2{margin:0 0 12px 0;padding-top:10px;border-top:6px solid var(--accent);color:var(--primary);font-size:1.15em}
 table{border-collapse:collapse;width:100%%;font-size:0.85em}
@@ -51,13 +52,11 @@ table.dense{line-height:1.2}
 table.dense th,table.dense td{padding:0.25em 0.6em}
 .caption{margin:0 0 14px 0}
 .callout{border-left:12px solid var(--accent);padding:6px 0 6px 28px;font-size:1.3em;margin-bottom:24px}
-.controls{margin-top:22px}
-button{font:inherit;font-size:0.85em;padding:8px 22px;margin-right:12px;cursor:pointer;
-  background:var(--primary);color:var(--background);border:2px solid var(--primary)}
-.options button{display:block;width:100%%;text-align:left;margin:0 0 12px 0;
-  background:var(--background);color:var(--text)}
-.options button.right{background:var(--primary);color:var(--background)}
-.options button.wrong{border-color:var(--accent);text-decoration:line-through}
+ol.options>li::before{content:counter(step, upper-alpha)}
+ol.own>li{padding-left:0;counter-increment:none}
+ol.own>li::before{content:none}
+.answer{margin-top:22px;border-left:12px solid var(--accent);padding:4px 0 4px 28px}
+.answer .label{font-weight:700;color:var(--primary)}
 .question{font-size:1.15em;margin-bottom:20px}
 .explanation{margin-top:14px}
 .cover{height:%(h)dpx;background:var(--primary);color:var(--background);
@@ -76,22 +75,12 @@ button{font:inherit;font-size:0.85em;padding:8px 22px;margin-right:12px;cursor:p
 .cover-pageno{color:var(--background)}
 """
 
-STEPS_SCRIPT = """
-(function(){var items=document.querySelectorAll('ol > li'),shown=1;
-function draw(){for(var i=0;i<items.length;i++){items[i].classList.toggle('hidden',i>=shown);}}
-document.getElementById('next').onclick=function(){if(shown<items.length){shown++;draw();}};
-document.getElementById('back').onclick=function(){if(shown>1){shown--;draw();}};
-})();
-"""
+OWN_NUMBER = re.compile(r"^\s*\d{1,2}[.)]\s")    # an item that starts with its own number, "1. Design"
 
-QUIZ_SCRIPT = """
-(function(){var answer=%d,buttons=document.querySelectorAll('.options button');
-function mark(i){buttons[i].className=(i===answer)?'right':'wrong';}
-for(var i=0;i<buttons.length;i++){(function(i){buttons[i].onclick=function(){mark(i);};})(i);}
-document.getElementById('show').onclick=function(){mark(answer);
-document.getElementById('explanation').className='explanation';};
-})();
-"""
+# A template slide becomes a PDF or PowerPoint page, so a rebuilt diagram on it keeps only what
+# prints: its series names as a legend, with no buttons, sliders or hover values.
+STATIC_DIAGRAMS = ("body .dg-tools,body .dg-params input,body .dg-tip,body .dg-tip.on{display:none}"
+                   "body .dg-key{pointer-events:none}")
 
 
 def min_scale(min_font_px: int) -> float:
@@ -104,10 +93,10 @@ def fit_scales(min_font_px: int) -> list[float]:
     return [scale for scale in FIT_SCALES if scale >= floor - 1e-9] or [1.0]
 
 
-def _list(items: list[Item], tag: str = "ul", hide_after_first: bool = False) -> str:
+def _list(items: list[Item], tag: str = "ul") -> str:
     parts = []
-    for index, item in enumerate(items):
-        names = (["hidden"] if hide_after_first and index > 0 else []) + ([] if item.bullet else ["plain"])
+    for item in items:
+        names = [] if item.bullet else ["plain"]
         cls = f' class="{" ".join(names)}"' if names else ""
         sub = ""
         if item.sub:
@@ -150,9 +139,12 @@ def _content(spec: SlideSpec) -> tuple[str, str]:
         return _list(spec.items), ""
 
     if spec.layout == "steps":
-        controls = ('<div class="controls"><button id="back" type="button">Back</button>'
-                    '<button id="next" type="button">Next</button></div>')
-        return _list(spec.items, "ol", hide_after_first=True) + controls, STEPS_SCRIPT
+        # Every step shows: a template slide is printed or exported, so nothing is revealed by clicking.
+        # Steps that carry the slide's own numbers ("1. Design ...") get no second number (slide 67).
+        html = _list(spec.items, "ol")
+        if any(OWN_NUMBER.match(item.text) for item in spec.items):
+            html = html.replace("<ol>", '<ol class="own">', 1)
+        return html, ""
 
     if spec.layout == "two_column":
         columns = []
@@ -179,15 +171,14 @@ def _content(spec: SlideSpec) -> tuple[str, str]:
     if spec.layout == "figure":
         return caption, ""
 
-    # quiz
-    options = "".join(f'<button type="button">{escape(option)}</button>' for option in spec.options)
-    explanation = (f'<div id="explanation" class="explanation hidden">{escape(spec.explanation)}</div>'
-                   if spec.explanation else '<div id="explanation" class="explanation hidden"></div>')
+    # quiz, as on a printed page: the options lettered, then the answer and why
+    options = "".join(f"<li>{escape(option)}</li>" for option in spec.options)
+    answer = spec.options[spec.answer_index] if 0 <= spec.answer_index < len(spec.options) else ""
+    why = f'<div class="explanation">{escape(spec.explanation)}</div>' if spec.explanation else ""
     html = (f'<div class="question">{escape(spec.question)}</div>'
-            f'<div class="options">{options}</div>'
-            '<div class="controls"><button id="show" type="button">Show answer</button></div>'
-            + explanation)
-    return html, QUIZ_SCRIPT % spec.answer_index
+            f'<ol class="options">{options}</ol>'
+            f'<div class="answer"><div class="label" data-role="ui">Answer</div><div>{escape(answer)}</div>{why}</div>')
+    return html, ""
 
 
 def render_slide(spec: SlideSpec, theme: Theme, number: int, total: int,
@@ -199,7 +190,7 @@ def render_slide(spec: SlideSpec, theme: Theme, number: int, total: int,
     variables = ";".join(f"--{name}:{value}" for name, value in theme.colors().items())
     inner, script = _body(spec, figures or {})
     diagram_css, diagram_script = page_assets(inner)
-    css += diagram_css
+    css += diagram_css + (STATIC_DIAGRAMS if diagram_css else "")
     script += diagram_script
     page_class = "pageno cover-pageno" if spec.layout == "title" else "pageno"
     script_tag = f"<script>{script}</script>" if script else ""

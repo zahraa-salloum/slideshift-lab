@@ -41,6 +41,18 @@ SPECS = {
                                   "Malware", "Ransomware", "Website compromise", "Suspicious network traffic",
                                   "Denial of service", "Botnet traffic", "Other"],
                    "series": [{"values": [618, 390, 171, 32, 30, 19, 9, 5, 2, 75]}]},
+    # ch01 slide 54 from run 5db815cef571: three groups, each with its own items. In one wrapped row
+    # the arrows to the nine items crossed all over the drawing.
+    "groups": {"kind": "flow", "direction": "down",
+               "nodes": [{"id": i, "label": label} for i, label in [
+                   ("keyless", "Keyless"), ("hash", "Cryptographic\nhash function"),
+                   ("prng", "Pseudo-\nrandom number\ngenerator"), ("single", "Single-Key"),
+                   ("block", "Block cipher\nsymmetric\nencryption"), ("stream", "Stream cipher\nsymmetric\nencryption"),
+                   ("mac", "Message\nauthentication\ncode"), ("two", "Two-Key"), ("asym", "Asymmetric\nencryption"),
+                   ("sign", "Digital\nsignature"), ("exchange", "Key\nexchange"), ("user", "User\nauthentication")]],
+               "edges": [{"from": a, "to": b} for a, b in [
+                   ("keyless", "hash"), ("keyless", "prng"), ("single", "block"), ("single", "stream"),
+                   ("single", "mac"), ("two", "asym"), ("two", "sign"), ("two", "exchange"), ("two", "user")]]},
     "equation": {"kind": "equation", "equations": [r"P(A|B)=\frac{P(B|A)\,P(A)}{P(B)}", r"\sum_{i=1}^{n} x_i^2"]},
     "flow": {"kind": "flow", "direction": "right",
              "nodes": [{"id": "a", "label": "Threat identified"}, {"id": "b", "label": "Assess risk level"},
@@ -246,6 +258,27 @@ def test_a_bar_chart_with_long_names_shows_every_name():
         drawn = " ".join(re.findall(r"<text[^>]*>([^<]*)</text>", svg))
         for name in SPECS["long_names"]["categories"]:
             assert all(word in drawn.split() for word in name.split()), (variant, name)
+
+
+@pytest.mark.parametrize("width", [diagram_render.WIDE["flow"], diagram_render.NARROW["flow"]])
+def test_groups_are_drawn_as_columns_with_their_items_under_them(width):
+    """Each main box heads a column and its items sit under it, so no arrow crosses another column."""
+    spec = spec_of(SPECS["groups"])
+    layout = diagram_render.flow_layout(spec, width, True)
+    assert diagram_render.flow_problems(layout) == []
+    boxes = layout["boxes"]
+    for edge in spec.edges:
+        parent, child = boxes[edge.source], boxes[edge.target]
+        assert parent[0] <= child[0] and child[1] > parent[1] + parent[3]      # under its own box, a little in
+    columns = [("keyless", ["hash", "prng"]), ("single", ["block", "stream", "mac"]),
+               ("two", ["asym", "sign", "exchange", "user"])]
+    for (a, items_a), (b, items_b) in zip(columns, columns[1:]):
+        right_of_a = max(boxes[n][0] + boxes[n][2] for n in [a] + items_a)
+        left_of_b = min(boxes[n][0] for n in [b] + items_b)
+        below_a = max(boxes[n][1] + boxes[n][3] for n in [a] + items_a)
+        assert right_of_a < left_of_b or below_a < boxes[b][1]              # beside it, or under it on a phone
+    if width == diagram_render.WIDE["flow"]:
+        assert len({round(boxes[name][1]) for name, _ in columns}) == 1     # three columns in one row
 
 
 def test_svg_text_is_measured_at_its_size_on_screen(browser):

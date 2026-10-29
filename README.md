@@ -529,7 +529,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-432 tests. No test calls a real model. The model client is tested against a
+461 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
@@ -585,6 +585,32 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
   (row 101). A repair that swaps one failure for a new one is not kept
   (row 102). The structure check accepts sub-bullets under their bullet
   shown as a column heading (row 103).
+
+**Full deck run 5b131f7b42c7 fixed**
+- Key points, steps, flip cards and tables draw their lead line, which was
+  dropped and counted as lost (row 104).
+- A stacked chart closes the gap when a series is hidden (row 105).
+- A NOT or EXCEPT quiz question checks its other options against the slides
+  instead of its answer (row 106).
+- The table component asks to keep a column with an empty header, such as
+  a rank (row 107).
+- Lost text says when a table shows fewer columns than its slide (row 107),
+  and a stacked chart in billions no longer loses its bars after a click
+  (row 108). Both found in run a5f536acdb43.
+- A lesson split into parts gets one quiz at the end instead of one after
+  every part (row 109).
+- Key points, steps, flip cards and tables offer a lead in line in the
+  prompt (row 110). Hints and tags are 16 px so automatic fit can shrink
+  their screens (row 111). A flow of groups is drawn as columns (row 112).
+
+**Template slides are static**
+- A template slide is meant to become a PDF or PowerPoint page, so it has
+  nothing to click: every step shows, a quiz shows its options, answer and
+  explanation, and a rebuilt diagram keeps only its legend (row 113). Lesson
+  pages stay interactive.
+- Steps with the slide's own numbers get no second number (row 114). The
+  structure check catches two items merged into one (row 115). A numbered
+  line in a PDF never joins the line above (row 116).
 
 **Tools the model may call**
 - Use tools lets the model call check_output, find_text, read_figure and

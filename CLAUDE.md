@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (432, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (461, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -62,7 +62,8 @@ palettes.json          ready made theme palettes (from colorhunt.co), checked fo
 tests/                 regression tests
 ```
 
-Three output modes: template (one fixed slide per slide), raw HTML, and
+Three output modes: template (one fixed, static slide per slide, nothing to
+click, since it is meant to become a PDF or PowerPoint page), raw HTML, and
 lesson page (the model plans sections with components, code renders one
 responsive page, as a scrolling page or as slides, with the original slide
 structure kept or free).

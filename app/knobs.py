@@ -453,7 +453,7 @@ KNOBS: list[dict[str, Any]] = [
     },
     {
         "key": "ui_text", "group": "Checks and repair", "label": "Allowed interface words",
-        "type": "text", "default": "Next, Back, Show answer, Reset",
+        "type": "text", "default": "Next, Back, Show answer, Answer, Reset",
         "help": "Button labels that are allowed even though they are not on the original slide. Separate with commas.",
         "expect": [
             ["short list", "Anything else the model writes on a button is flagged as added text."],

@@ -331,3 +331,26 @@ def test_every_slide_on_the_page_passes(tmp_path, monkeypatch):
 
 def test_slide_ranges_are_short():
     assert lesson.slide_ranges([21, 22, 23, 40, 18, 27, 28]) == ["18", "21 to 23", "27 to 28", "40"]
+
+
+# ------------------------------------------- one quiz at the end of a split lesson
+def quiz(slide_number: int, question: str) -> dict:
+    return {"component": "quiz", "heading": f"Check Your Understanding {slide_number}", "source_slides": [slide_number],
+            "questions": [{"question": question, "options": ["a", "b"], "answer_index": 0}]}
+
+
+def test_the_quizzes_of_the_parts_become_one_quiz_at_the_end():
+    """Each part is planned as a lesson of its own, so each ended with a quiz, and the joined page
+    had a quiz after every 20 slides."""
+    first = {"title": "One", "sections": [section(1), quiz(1, "First?"), section(2)]}
+    second = {"title": "Two", "sections": [section(3), quiz(3, "Second?")]}
+    joined = lesson.join_plans([first, second])
+    assert [s["component"] for s in joined["sections"]] == ["text", "text", "text", "quiz"]
+    last = joined["sections"][-1]
+    assert [q["question"] for q in last["questions"]] == ["First?", "Second?"]
+    assert last["heading"] == "Check Your Understanding 1" and last["source_slides"] == [1, 3]
+
+
+def test_a_lesson_with_no_quiz_gets_none_when_joined():
+    joined = lesson.join_plans([{"title": "One", "sections": [section(1)]}, {"title": "Two", "sections": [section(2)]}])
+    assert [s["component"] for s in joined["sections"]] == ["text", "text"]

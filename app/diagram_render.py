@@ -121,6 +121,14 @@ if(eqs.length){var probe=document.createElement('div');
     var w=c.getBoundingClientRect().width;probe.removeChild(c);
     if(w>0){box.style.setProperty('--eqw',(w/100*1.02).toFixed(3));}});
   probe.remove();}
+// A stacked chart with a series hidden: the shown segments close up, on the same axis.
+function restack(f){f.querySelectorAll('svg[data-stack]').forEach(function(svg){
+  var p=svg.getAttribute('data-stack').split(','),up=p[0]==='up',zero=+p[1],per=+p[2],base={};
+  svg.querySelectorAll('g[data-series]').forEach(function(g){if(g.classList.contains('dg-off')){return;}
+    g.querySelectorAll('rect[data-v]').forEach(function(r){var i=r.getAttribute('data-i'),v=+r.getAttribute('data-v'),s=base[i]||0;
+      base[i]=s+v;
+      if(up){r.setAttribute('y',(zero-(s+v)*per).toFixed(1));r.setAttribute('height',Math.max(1,v*per).toFixed(1));}
+      else{r.setAttribute('x',(zero+s*per).toFixed(1));r.setAttribute('width',Math.max(1,v*per).toFixed(1));}});});});}
 document.querySelectorAll('.diagram').forEach(function(f){
   var tip=f.querySelector('.dg-tip');
   f.addEventListener('pointerover',function(e){var t=e.target.closest&&e.target.closest('[data-tip]');
@@ -131,7 +139,8 @@ document.querySelectorAll('.diagram').forEach(function(f){
   f.addEventListener('pointerout',function(e){if(tip&&e.target.closest&&e.target.closest('[data-tip]')){tip.classList.remove('on');}});
   f.querySelectorAll('.dg-key').forEach(function(k){k.onclick=function(){
     var on=k.getAttribute('aria-pressed')!=='false';k.setAttribute('aria-pressed',on?'false':'true');
-    f.querySelectorAll('[data-series="'+k.dataset.series+'"]').forEach(function(s){s.classList.toggle('dg-off',on);});};});
+    f.querySelectorAll('[data-series="'+k.dataset.series+'"]').forEach(function(s){s.classList.toggle('dg-off',on);});
+    restack(f);};});
   f.querySelectorAll('.dg-btn').forEach(function(b){b.onclick=function(){
     var t=f.querySelector('.'+b.dataset.show);if(t){var on=t.classList.toggle('on');b.setAttribute('aria-expanded',on);}};});
   var inputs=f.querySelectorAll('.dg-params input');
@@ -208,8 +217,8 @@ def wrap(text: str, chars: int) -> list[str]:
     return lines or [""]
 
 
-def _svg(width: float, height: float, inner: str, variant: str, label: str, extra: str = "") -> str:
-    return (f'<svg class="dg-{variant}{extra}" viewBox="0 0 {width:.0f} {height:.0f}" style="max-width:{width:.0f}px" '
+def _svg(width: float, height: float, inner: str, variant: str, label: str, extra: str = "", attrs: str = "") -> str:
+    return (f'<svg class="dg-{variant}{extra}"{attrs} viewBox="0 0 {width:.0f} {height:.0f}" style="max-width:{width:.0f}px" '
             f'role="img" aria-label="{escape(label)}" xmlns="http://www.w3.org/2000/svg">{inner}</svg>')
 
 
@@ -255,6 +264,21 @@ def _names_fit_under(spec, width: int, variant: str) -> bool:
     return all(text_width(name) * LABEL_SAFETY + 8 <= slot for name in spec.categories)
 
 
+def _stack_data(stacked: bool, value: float, index: int) -> str:
+    """A stacked segment's value and category, so the page can restack when a series is hidden."""
+    return f' data-v="{value!r}" data-i="{index}"' if stacked else ""
+
+
+def _stack_axis(spec, direction: str, zero: float, per: float) -> str:
+    """Where value 0 is and drawing units per value, for restacking in the page (SCRIPT). Only for
+    stacks with no negative values, which grow one way from 0."""
+    values = [v for series in spec.series for v in series.values if v is not None]
+    if not spec.stacked or any(v < 0 for v in values):
+        return ""
+    # Written in full: a chart in billions has about 1.7e-07 units per value, which six decimals made 0.
+    return f' data-stack="{direction},{zero!r},{per!r}"'
+
+
 def _bars_across_svg(spec, width: int, variant: str) -> str:
     """A bar chart with its bars running across: one row per category, its name on the left,
     wrapped onto more lines when it is long, and the value axis along the bottom (row 95)."""
@@ -297,12 +321,13 @@ def _bars_across_svg(spec, width: int, variant: str) -> str:
             x0, x1 = sorted((x(begin), x(begin + value)))
             tip = f"{series.name + ': ' if series.name else ''}{spec.categories[index]}: {_with_unit(value, spec.unit)}"
             bars.append(f'<rect class="dg-bar" x="{x0:.1f}" y="{y0 + 1:.1f}" width="{max(1.0, x1 - x0):.1f}" '
-                        f'height="{max(1.0, bar - 2):.1f}" data-tip="{escape(tip)}"/>')
+                        f'height="{max(1.0, bar - 2):.1f}" data-tip="{escape(tip)}"{_stack_data(stacked, value, index)}/>')
         parts.append(f'<g class="dg-c{s_index % SERIES_CLASSES}" data-series="{s_index}">{"".join(bars)}</g>')
     zero = x(0 if low <= 0 <= high else low)
     parts.append(f'<line class="dg-base" x1="{zero:.1f}" x2="{zero:.1f}" y1="{top:.1f}" y2="{top + plot_h:.1f}"/>')
     height = top + plot_h + FONT * 1.9
-    return _svg(width, height, "".join(parts), variant, spec.title or spec.y_label or "Chart", " dg-across")
+    return _svg(width, height, "".join(parts), variant, spec.title or spec.y_label or "Chart", " dg-across",
+                _stack_axis(spec, "right", x(0), plot_w / (high - low)))
 
 
 def _chart_svg(spec, width: int, height: int, variant: str) -> str:
@@ -339,7 +364,7 @@ def _chart_svg(spec, width: int, height: int, variant: str) -> str:
                 y0, y1 = sorted((y(start), y(start + value)))
                 tip = f"{series.name + ': ' if series.name else ''}{spec.categories[index]}: {_with_unit(value, spec.unit)}"
                 bars.append(f'<rect class="dg-bar" x="{x + 1:.1f}" y="{y0:.1f}" width="{max(1.0, bar - 2):.1f}" '
-                            f'height="{max(1.0, y1 - y0):.1f}" data-tip="{escape(tip)}"/>')
+                            f'height="{max(1.0, y1 - y0):.1f}" data-tip="{escape(tip)}"{_stack_data(stacked, value, index)}/>')
             parts.append(f'<g class="dg-c{s_index % SERIES_CLASSES}" data-series="{s_index}">{"".join(bars)}</g>')
     else:
         for s_index, series in enumerate(spec.series):
@@ -358,7 +383,8 @@ def _chart_svg(spec, width: int, height: int, variant: str) -> str:
             parts.append(f'<g class="dg-c{s_index % SERIES_CLASSES}" data-series="{s_index}">{lines}{"".join(dots)}</g>')
     parts.append(f'<line class="dg-base" x1="{left:.1f}" x2="{left + plot_w:.1f}" y1="{y(0 if low <= 0 <= high else low):.1f}" '
                  f'y2="{y(0 if low <= 0 <= high else low):.1f}"/>')
-    return _svg(width, height, "".join(parts), variant, spec.title or spec.y_label or "Chart")
+    return _svg(width, height, "".join(parts), variant, spec.title or spec.y_label or "Chart", "",
+                _stack_axis(spec, "up", y(0), plot_h / (high - low)) if spec.kind == "bar_chart" else "")
 
 
 def _chart(spec, figure_id: str) -> str:
@@ -496,6 +522,59 @@ def _ranks(spec) -> tuple[dict[str, int], set[tuple[str, str]]]:
     return rank, back
 
 
+def _groups(spec) -> list[tuple[str, list[str]]] | None:
+    """[(main box, its items)] when the flow is groups: two or more main boxes, each item joined to
+    exactly one of them and to nothing else, with no arrow labels. None for any other flow."""
+    targets = [edge.target for edge in spec.edges]
+    sources = {edge.source for edge in spec.edges}
+    roots = [node.id for node in spec.nodes if node.id not in targets]
+    if (len(roots) < 2 or not spec.edges or any(edge.label for edge in spec.edges)
+            or len(set(targets)) != len(targets) or sources & set(targets) or not sources <= set(roots)):
+        return None
+    return [(root, [edge.target for edge in spec.edges if edge.source == root]) for root in roots]
+
+
+def groups_layout(groups: list[tuple[str, list[str]]], spec, max_width: float) -> dict:
+    """Groups as columns (ch01 slide 54, run 5db815cef571): each main box heads a column, its items
+    are stacked under it, and one line runs down the side of the column with a short arrow into
+    each item. Columns that do not fit across `max_width` wrap onto a new row of columns. In one
+    wrapped row of items instead, the arrows to them crossed all over the drawing."""
+    line_h, gap, indent, margin, spine = FONT * 1.25, 16.0, 40.0, 16.0, 14.0
+    labels = {node.id: node.label for node in spec.nodes}
+
+    def size(node_id: str, room: float) -> tuple[float, float, list[str]]:
+        lines = wrap(labels[node_id], 16)
+        return (min(max(84.0, max(text_width(line) for line in lines) + 26), room),
+                len(lines) * line_h + 18, lines)
+
+    room = max_width - 2 * margin
+    columns = []
+    for root, items in groups:
+        head = size(root, room)
+        sizes = [size(item, room - indent) for item in items]
+        width = max([head[0]] + [indent + s[0] for s in sizes])
+        height = head[1] + sum(gap + s[1] for s in sizes)
+        columns.append((root, items, head, sizes, width, height))
+    boxes: dict[str, tuple] = {}
+    edges: list = []
+    x, y, band, right = margin, margin, 0.0, 0.0
+    for root, items, head, sizes, width, height in columns:
+        if x > margin and x + width > max_width - margin:        # the next row of columns
+            x, y, band = margin, y + band + 3 * gap, 0.0
+        boxes[root] = (x, y, head[0], head[1], head[2])
+        top = y + head[1] + gap
+        for item, (w, h, lines) in zip(items, sizes):
+            boxes[item] = (x + indent, top, w, h, lines)
+            edges.append(([(x + spine, y + head[1]), (x + spine, top + h / 2), (x + indent, top + h / 2)],
+                          "", False, root, item))
+            top += h + gap
+        right = max(right, x + width)
+        band = max(band, height)
+        x += width + 3 * gap
+    return {"width": right + margin, "height": y + band + margin, "boxes": boxes, "edges": edges,
+            "labels": [None] * len(edges)}
+
+
 def flow_layout(spec, max_width: float, down: bool) -> dict:
     """Boxes, arrow routes and label spots for a flow. Positions come only from these rules.
 
@@ -507,6 +586,9 @@ def flow_layout(spec, max_width: float, down: bool) -> dict:
     Returns {"width", "height", "boxes": {id: (x, y, w, h, lines)},
     "edges": [(points, label, back, source, target)], "labels": [(x, y, w, h) or None]}.
     """
+    groups = _groups(spec)
+    if groups:
+        return groups_layout(groups, spec, max_width)
     chars = 16 if max_width < 500 else 20
     line_h = FONT * 1.25
     gap_across, gap_along, margin = 26.0, 56.0, 16.0

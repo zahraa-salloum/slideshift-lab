@@ -51,11 +51,11 @@ button{font:inherit;color:inherit;text-align:left;cursor:pointer}
 .lead{margin-bottom:14px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3.5vw,24px)}
 .card p+p{margin-top:10px}
-.hint{font-size:14px;color:var(--muted);margin-top:10px}
+.hint{font-size:16px;color:var(--muted);margin-top:10px}
 .credit{margin-top:10px;text-align:right;color:var(--muted);font-weight:600}
 .note{margin-top:14px;padding:12px 14px;border-left:4px solid var(--accent);background:var(--accent-soft);
   border-radius:0 10px 10px 0;font-size:.96rem}
-.tag{display:inline-block;font-size:14px;line-height:1.3;padding:1px 9px;border-radius:99px;
+.tag{display:inline-block;font-size:16px;line-height:1.3;padding:1px 9px;border-radius:99px;
   border:1px solid var(--primary-line);color:var(--primary);background:var(--background);margin-left:6px;
   font-weight:600;white-space:nowrap}
 
@@ -321,7 +321,10 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool, quiz: 
     if kind == "figure":
         # The figures are added by _section_html. Text here is usually the chart's caption from the slide.
         return _p(section.text, "lead") if section.text.strip() else ""
-    lead = _p(section.text, "lead") if section.text and kind in ("reveal", "cards", "tabs", "compare") else ""
+    # A lead in line above a list, cards or a table. The model writes it for key points and steps too,
+    # where it was dropped and counted as lost (run 5b131f7b42c7).
+    lead = (_p(section.text, "lead") if section.text and kind in
+            ("reveal", "cards", "tabs", "compare", "key_points", "steps", "flip_cards", "table") else "")
 
     if kind == "text":
         return f'<div class="card">{_p(section.text)}</div>'
@@ -331,7 +334,7 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool, quiz: 
         for item in section.items:
             sub = ("<ul>" + "".join(f"<li>{escape(entry)}</li>" for entry in item.sub) + "</ul>") if item.sub else ""
             rows.append(f"<li>{escape(item.text)}{sub}</li>")
-        return f'<div class="card"><ul class="points">{"".join(rows)}</ul></div>'
+        return f'<div class="card">{lead}<ul class="points">{"".join(rows)}</ul></div>'
 
     if kind == "reveal":
         buttons = "".join(
@@ -355,7 +358,7 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool, quiz: 
                          f'<div class="face front"><b data-role="label">{escape(item.title)}</b>'
                          '<span class="hint" data-role="ui">select to flip</span></div>'
                          f'{back}</div></button>')
-        return f'<div class="grid">{"".join(cards)}</div>'
+        return f'{lead}<div class="grid">{"".join(cards)}</div>'
 
     if kind == "tabs":
         tabs = "".join(
@@ -370,7 +373,7 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool, quiz: 
         rows = "".join(
             "<li>" + (f'<b data-role="label">{escape(item.title)}</b>' if item.title else "") + escape(item.text) + "</li>"
             for item in section.items)
-        return f'<div class="card"><ol class="timeline">{rows}</ol></div>'
+        return f'<div class="card">{lead}<ol class="timeline">{rows}</ol></div>'
 
     if kind == "compare":
         columns = "".join(
@@ -390,7 +393,7 @@ def _section_body(section, covers: Callable[[str], bool], allow_ai: bool, quiz: 
                 attr = f' data-label="{escape(label, quote=True)}"' if label else ""
                 cells += f"<td{attr}>{escape(cell)}</td>"
             body += f"<tr>{cells}</tr>"
-        return f'<div class="card"><table>{head}<tbody>{body}</tbody></table></div>'
+        return f'<div class="card">{lead}<table>{head}<tbody>{body}</tbody></table></div>'
 
     if kind == "quote":
         caption = f"<figcaption>{escape(section.attribution)}</figcaption>" if section.attribution else ""
@@ -503,7 +506,9 @@ def split_table(section) -> list:
     if section.component != "table" or len(rows) <= TABLE_ROWS_PER_SCREEN:
         return [section]
     size = -(-len(rows) // -(-len(rows) // TABLE_ROWS_PER_SCREEN))   # parts of even size
-    return [section.model_copy(update={"rows": rows[start:start + size]}) for start in range(0, len(rows), size)]
+    # The caption (lead line) goes on the first part only, so it is not repeated.
+    return [section.model_copy(update={"rows": rows[start:start + size], **({"text": ""} if start else {})})
+            for start in range(0, len(rows), size)]
 
 
 def joinable(sections: list, index: int) -> bool:

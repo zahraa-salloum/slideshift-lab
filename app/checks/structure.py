@@ -8,6 +8,7 @@ flattened     a sub-bullet shown as a main bullet
 extra bullet  a line with no bullet in the source shown with one. A plain line joined into the
               item of the line before it is not one: in a PDF it is often that line wrapped.
 split         one source paragraph cut into several items
+merged        two bullets or numbered items of the source shown as one item
 table lost    a slide with a table shown with no table, for example as lines of "a | b | c"
 """
 from __future__ import annotations
@@ -19,6 +20,7 @@ from .text_source import SKIP_TAGS, tokens, visible_segments
 
 _MARK = re.compile(r"^[•◦▪▫■□●○‣⁃∙·▸►➢➤❖–\-*]\s+\S")
 MATCH = 0.8          # share of a sub-bullet's words an output item needs to count as that sub-bullet
+_NUMBERED = re.compile(r"^\s*\d{1,2}[.)]\s")    # a numbered item of the source, "2. Single-key: ..."
 LABEL = "Structure kept"
 
 
@@ -190,6 +192,25 @@ def check_structure(html: str, outline: list[dict] | None, tables: int = 0) -> d
             findings.append({"kind": "extra_bullet",
                              "detail": f'"{paragraph["text"][:120]}" has no bullet in the source but is shown '
                                        'with one. Show it as plain text ("bullet": false).'})
+
+    # Two bullets or numbered items of the source shown as one item (run 7bc9f5ed83f2: "2. Single-key ..."
+    # and "3. Two-key ..." on slide 55). A plain line joined to the item before it is not one: in a PDF
+    # it is often that line wrapped.
+    starts = [bool(paragraph.get("bullet")) or bool(_NUMBERED.match(paragraph["text"])) for paragraph in outline]
+    for words, _, _ in items:
+        present = set(words)
+        inside = [index for index, source in enumerate(sources) if len(source) >= 4
+                  and sum(1 for token in source if token in present) / len(source) >= MATCH]
+        # Next to each other in the source, and the item long enough to hold both: two similar bullets
+        # (slide 5, "Network Security - measures to protect data ..." and "Internet Security - ...") each
+        # in its own item are not merged, though one holds every word of the other.
+        pairs = [(a, b) for a, b in zip(inside, inside[1:]) if b == a + 1 and starts[b]
+                 and len(words) >= 0.8 * (len(sources[a]) + len(sources[b]))]
+        if pairs:
+            first, second = outline[pairs[0][0]]["text"], outline[pairs[0][1]]["text"]
+            findings.append({"kind": "merged",
+                             "detail": f'"{first[:70]}" and "{second[:70]}" are separate items in the source '
+                                       "but are shown as one item. Give each its own item."})
 
     joined = [" ".join(tokens(text)) for text in segments]
     everything = " ".join(part for part in joined if part)

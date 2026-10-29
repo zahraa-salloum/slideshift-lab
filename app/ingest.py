@@ -128,6 +128,8 @@ def _pdf_rows(page: pymupdf.Page) -> list[dict]:
             "text": text, "bullet": bullet, "x": (mark or first)["bbox"][0], "text_x": text_x,
             "size": max(span["size"] for span in visible), "y": line["y0"], "x1": line["x1"],
             "first_word": first_word,
+            # "1." or "2)" in front: a numbered item starts here, so it never continues the line above.
+            "numbered": not bullet and start is not first and first["text"].strip()[:1].isalnum(),
         })
     return rows
 
@@ -136,7 +138,7 @@ def _pdf_paragraphs(rows: list[dict], page_width: float) -> list[dict]:
     paragraphs: list[dict] = []
     for row in rows:
         previous = paragraphs[-1] if paragraphs else None
-        if previous and not row["bullet"]:
+        if previous and not row["bullet"] and not row["numbered"]:
             size = previous["size"]
             # The right edge of the text column this paragraph sits in.
             edge = max(other["x1"] for other in rows if abs(other["text_x"] - previous["text_x"]) <= 90)

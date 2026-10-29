@@ -86,3 +86,14 @@ def test_slide_49_keeps_each_quote_in_one_paragraph():
     assert [(bullet, text[:9]) for bullet, _, text in found] == [
         (True, "X.800:"), (False, "“ A servi"), (True, "RFC 2828:"), (False, "“ A proce")]
     assert found[1][2].endswith("of the systems or of data transfers”")
+
+
+@pytest.mark.skipif(not CH01.exists(), reason="sample lecture not present")
+def test_slide_55_keeps_each_numbered_item_apart():
+    """Run 7bc9f5ed83f2: "2. Single-key: ... a secret key." reaches the right edge, so the line wrap rule
+    took "3. Two-key: ..." for its next line and the slide came out with two items in one."""
+    with pymupdf.open(CH01) as doc:
+        slide = _pdf_slide(doc[54], 55)
+    numbered = [text for _, _, text in paragraphs(slide) if text[:2] in ("1.", "2.", "3.")]
+    assert [text[:12] for text in numbered] == ["1. Keyless: ", "2. Single-ke", "3. Two-key: "]
+    assert numbered[1].endswith("known as a secret key.")
