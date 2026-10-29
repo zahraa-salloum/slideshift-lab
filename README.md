@@ -292,6 +292,22 @@ several times and you get a consistency score.
 If a knob seems to do nothing, check the output mode first. Many knobs apply
 to one mode only. KNOBS_GUIDE.md has the full table.
 
+### Settings sweep
+
+The sweep does the steps above automatically for every knob that matters,
+one knob at a time, and keeps the best value of each for the next knob.
+See "Settings sweep" in `EVALUATION_PLAN.md` for the method.
+
+```
+.venv\Scripts\python.exe -m app.sweep --mode both --dry-run   show the plan, call nothing
+.venv\Scripts\python.exe -m app.sweep --mode template         template mode on Gemini
+.venv\Scripts\python.exe -m app.sweep --mode lesson           lesson mode on Gemini
+```
+
+Options: `--provider`, `--model`, `--repeats` (3), `--name` (ch01, the folder
+under `data/sweeps`), `--budget` (stop at 10 USD). Run the same command again
+to continue a stopped sweep. The lab does not need to be running.
+
 ## The checks
 
 | Check | What it catches | Modes |
@@ -476,6 +492,7 @@ app/
   ingest.py          PDF and PPTX reading
   llm.py             one call_llm() for every provider, and call_with_tools() for the tool loop
   tools.py           the tools the model may call (Use tools)
+  sweep.py           the settings sweep, one knob at a time
   figures.py         crops pictures at upload, places them by id, the figures check
   replies.py         reads the JSON object out of a model reply
   errors.py          error types, so every failure in a run is counted by kind
@@ -494,6 +511,7 @@ tests/
   test_figures.py    pictures and charts reach the page and are checked (samples/ch01_images.pdf)
   test_slide_input.py the auto slide input rule and the drawn shape count
   test_tools.py      Use tools: each tool, the call limit, tool results as data
+  test_sweep.py      the settings sweep: score, winner rule, resume, budget
 samples/             sample decks, two hand written lesson plans and their pages
 data/                uploaded decks and saved runs (not in git)
 KNOBS_GUIDE.md       every setting explained
@@ -511,7 +529,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-401 tests. No test calls a real model. The model client is tested against a
+411 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
@@ -534,6 +552,12 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
 - Only upload decks you are allowed to send to the provider you selected.
 
 ## Change log
+
+**Settings sweep**
+- `app/sweep.py` tests the knobs one at a time for template and lesson mode,
+  3 repeats each, and keeps a new value only when it wins by more than the
+  noise. Every test is a normal run in the runs CSV, and the sweep writes a
+  report. Tested with the mock model. Not yet run on a real model.
 
 **Tools the model may call**
 - Use tools lets the model call check_output, find_text, read_figure and

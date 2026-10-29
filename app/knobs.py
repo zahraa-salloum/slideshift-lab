@@ -195,11 +195,11 @@ KNOBS: list[dict[str, Any]] = [
     },
     {
         "key": "slides_per_call", "group": "What the model sees", "label": "Slides per call",
-        "type": "int", "min": 1, "max": 10, "step": 1, "default": 1,
+        "type": "int", "min": 1, "max": 10, "step": 1, "default": 5,
         "help": "How many slides are sent to the model in one request.",
         "expect": [
-            ["1", "One slide at a time. Most reliable and easiest to debug. Most requests."],
-            ["3 to 5", "Fewer requests and more consistent style. Raise max output tokens. Weak models start mixing slides up or skipping one."],
+            ["1", "One slide at a time. Easiest to debug. Most requests."],
+            ["3 to 5", "Fewer requests and more consistent style. Raise max output tokens. Weak models start mixing slides up or skipping one. 5 won the ch01 sweep with Gemini 3.5 Flash Lite: 97% of slides passed against 93% for 1, at lower cost."],
             ["10", "Whole small deck in one go. Cheapest per slide, highest risk of a cut off or missing slide."],
         ],
     },

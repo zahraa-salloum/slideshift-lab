@@ -116,7 +116,7 @@ Provider notes:
 | **Deck context** | none | none, outline, neighbours | Tells the model the titles of all slides, or the full text of nearby slides |
 | **Nearby slides before** | 1 | 0 to 5 | With neighbours: how many slides before are sent as context |
 | **Nearby slides after** | 1 | 0 to 5 | With neighbours: how many slides after are sent as context |
-| **Slides per call** | 1 | 1 to 10 | How many slides go in one request |
+| **Slides per call** | 5 | 1 to 10 | How many slides go in one request |
 
 What to expect:
 

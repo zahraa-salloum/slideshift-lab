@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (401, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (411, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -50,6 +50,7 @@ app/checks/            colors, text_source, closeness, lesson_text, structure, l
 app/ingest.py          PDF and PPTX reading
 app/llm.py             one call_llm() for every provider, call_with_tools() for the tool loop
 app/tools.py           tools the model may call (Use tools knob): check_output, find_text, read_figure, get_slide
+app/sweep.py           settings sweep, one knob at a time (python -m app.sweep), report in data/sweeps/
 app/errors.py          error types, counted per run and in the runs CSV
 app/figures.py         pictures cropped at upload, placed by id, the figures check
 app/diagrams.py        figure mode "rebuild": diagram spec, figure reading call, labels check, fallback

@@ -1,0 +1,155 @@
+(.venv) PS C:\Users\zahra\Desktop\slideshift-lab> .venv\Scripts\python.exe -m app.sweep --mode both
+
+=== template mode ===
+[input_mode]
+  running: template input_mode=text
+    score 0.984 (spread 0.005), instructor failures 0, cost $0.0404
+  running: template input_mode=image
+    score 0.965 (spread 0.005), instructor failures 0, cost $0.0526
+  running: template input_mode=both
+    score 0.971 (spread 0.000), instructor failures 0, cost $0.0517
+  running: template input_mode=auto
+    score 0.981 (spread 0.000), instructor failures 0, cost $0.0379
+  -> input_mode = "text"
+[figure_mode]
+  running: template figure_mode=rebuild
+    score 0.976 (spread 0.005), instructor failures 3, cost $0.0492
+  -> figure_mode = "keep"
+[slides_per_call]
+  running: template slides_per_call=3
+    score 0.978 (spread 0.009), instructor failures 0, cost $0.0342
+  running: template slides_per_call=5
+    score 0.991 (spread 0.000), instructor failures 0, cost $0.0263
+  -> slides_per_call = 5
+[use_tools]
+  running: template use_tools=True
+    score 0.984 (spread 0.005), instructor failures 0, cost $0.1128
+  -> use_tools = false
+[repair_loops]
+  running: template repair_loops=0
+    score 0.966 (spread 0.014), instructor failures 0, cost $0.0171
+  running: template repair_loops=2
+    score 0.987 (spread 0.005), instructor failures 0, cost $0.0311
+  running: template repair_loops=3
+    score 0.984 (spread 0.005), instructor failures 0, cost $0.0412
+  -> repair_loops = 1
+[enhancement]
+  running: template enhancement=faithful
+    score 0.984 (spread 0.005), instructor failures 0, cost $0.0304
+  running: template enhancement=rich
+    score 0.981 (spread 0.009), instructor failures 0, cost $0.0281
+  -> enhancement = "light"
+[instruction_style]
+  running: template instruction_style=negative
+    score 0.991 (spread 0.000), instructor failures 0, cost $0.0249
+  -> instruction_style = "positive"
+[deck_context]
+  running: template deck_context=outline
+    score 0.987 (spread 0.005), instructor failures 0, cost $0.0330
+  running: template deck_context=neighbours
+    score 0.984 (spread 0.005), instructor failures 0, cost $0.0343
+  -> deck_context = "none"
+[temperature]
+  running: template temperature=0.0
+    score 0.984 (spread 0.009), instructor failures 0, cost $0.0294
+  running: template temperature=0.5
+    score 0.987 (spread 0.005), instructor failures 0, cost $0.0289
+  running: template temperature=0.8
+    score 0.987 (spread 0.005), instructor failures 0, cost $0.0278
+  running: template temperature=1.2
+    score 0.978 (spread 0.014), instructor failures 0, cost $0.0275
+  -> temperature = 0.2
+[auto_fit]
+  running: template auto_fit=False
+    score 0.991 (spread 0.000), instructor failures 0, cost $0.0267
+  -> auto_fit = true
+[auto_nest]
+  running: template auto_nest=False
+    score 0.984 (spread 0.009), instructor failures 0, cost $0.0295
+  -> auto_nest = true
+[confirm on the full deck]
+  running: template confirm defaults
+    score 0.982 (spread 0.006), instructor failures 0, cost $0.1407
+  running: template confirm best
+    score 0.996 (spread 0.002), instructor failures 0, cost $0.0984
+
+=== lesson mode ===
+[input_mode]
+  running: lesson input_mode=text
+    score 0.857 (spread 0.000), instructor failures 0, cost $0.0331
+  running: lesson input_mode=image
+    score 0.762 (spread 0.143), instructor failures 0, cost $0.0588
+  running: lesson input_mode=both
+    score 0.857 (spread 0.000), instructor failures 0, cost $0.0636
+  running: lesson input_mode=auto
+    score 0.857 (spread 0.143), instructor failures 0, cost $0.0355
+  -> input_mode = "text"
+[figure_mode]
+  running: lesson figure_mode=rebuild
+    score 0.952 (spread 0.071), instructor failures 0, cost $0.0326
+  -> figure_mode = "rebuild"
+[lesson_structure]
+  running: lesson lesson_structure=keep
+    score 0.917 (spread 0.062), instructor failures 0, cost $0.0307
+  -> lesson_structure = "free"
+[lesson_layout]
+  running: lesson lesson_layout=slides
+    score 0.238 (spread 0.357), instructor failures 1, cost $0.0389
+  -> lesson_layout = "scroll"
+[enhancement]
+  running: lesson enhancement=faithful
+    score 0.667 (spread 0.500), instructor failures 0, cost $0.0371
+  running: lesson enhancement=rich
+    score 0.952 (spread 0.071), instructor failures 0, cost $0.0333
+  -> enhancement = "light"
+[ai_explanations]
+  running: lesson ai_explanations=True
+    score 0.841 (spread 0.167), instructor failures 0, cost $0.0384
+  -> ai_explanations = false
+[use_tools]
+  running: lesson use_tools=True
+    score 1.000 (spread 0.000), instructor failures 0, cost $0.1624
+  -> use_tools = false
+[repair_loops]
+  running: lesson repair_loops=0
+    score 0.714 (spread 0.000), instructor failures 0, cost $0.0229
+  running: lesson repair_loops=2
+    score 0.952 (spread 0.071), instructor failures 0, cost $0.0466
+  running: lesson repair_loops=3
+    score 1.000 (spread 0.000), instructor failures 0, cost $0.0413
+  -> repair_loops = 1
+[lesson_repair_input]
+  running: lesson lesson_repair_input=focused
+    score 0.905 (spread 0.071), instructor failures 0, cost $0.0310
+  -> lesson_repair_input = "full"
+[instruction_style]
+  running: lesson instruction_style=negative
+    score 0.524 (spread 0.429), instructor failures 0, cost $0.0475
+  -> instruction_style = "positive"
+[temperature]
+  running: lesson temperature=0.0
+    score 0.905 (spread 0.071), instructor failures 0, cost $0.0332
+  running: lesson temperature=0.5
+    score 0.857 (spread 0.000), instructor failures 0, cost $0.0356
+  running: lesson temperature=0.8
+    score 0.905 (spread 0.071), instructor failures 0, cost $0.0338
+  running: lesson temperature=1.2
+    score 0.905 (spread 0.071), instructor failures 0, cost $0.0342
+  -> temperature = 0.2
+[max_tokens] (full deck)
+  running: lesson max_tokens=4096
+    score 0.000 (spread 0.000), instructor failures 0, cost $0.0981
+  running: lesson max_tokens=8192
+    score 0.000 (spread 0.000), instructor failures 0, cost $0.1415
+  running: lesson max_tokens=16384
+    score 0.524 (spread 0.071), instructor failures 3, cost $0.0912
+  -> max_tokens = 4096
+[lesson_part_size] (full deck)
+  running: lesson lesson_part_size=10
+    score 0.476 (spread 0.071), instructor failures 3, cost $0.1471
+  running: lesson lesson_part_size=20
+    score 0.667 (spread 0.071), instructor failures 2, cost $0.1328
+  -> lesson_part_size = 0
+[confirm on the full deck]
+  running: lesson confirm defaults
+    score 0.000 (spread 0.000), instructor failures 0, cost $0.0791

@@ -333,6 +333,39 @@ the tools pay for their extra requests.
 No real run yet. Built and tested with the mock model and a fake provider
 on 29 October 2026.
 
+## Settings sweep: the best values for template and lesson mode
+
+`app/sweep.py` finds the values the product ships with, one knob at a time.
+
+* **Model:** Gemini 3.5 Flash Lite.
+* **Deck:** `samples/ch01.pdf`. Most stages use 15 slides that cover the hard
+  cases: 1, 4, 7, 10, 12, 16, 18, 24, 29, 34, 42, 60, 63, 65, 70 (title and
+  quote, colored terms, a diagram picture, dense text, bar and scatter
+  charts, a table, numbers, text running into a chart, flow and box
+  diagrams, a long numbered list, a short summary). The long lesson knobs
+  (max tokens, part size, part split) run on all 70 slides.
+* **Method:** start from the knob defaults. Each stage changes one knob
+  through its values with every other knob at the best value found so far.
+  The winner is kept for the next stage. Every setting runs 3 times.
+* **Score:** the share of automatic checks passed. Warnings do not count and
+  a failed call scores 0. The spread is half the range between the repeats.
+* **Rule:** a value replaces the current one only if it beats it by more
+  than the spread of both, and only if it shows no more of the instructor's
+  three failures (colors, footer text, layout).
+* **Confirm:** the defaults and the best values both run on all 70 slides.
+* **Not swept:** color tolerance, text match, minimum font and UI text. They
+  change how the checks measure, so loosening them would only raise the
+  score without making the output better.
+* **Output:** every setting is a normal run labelled `sweep ch01 ...`, so it
+  is in the runs CSV. The sweep writes `data/sweeps/ch01/report.md` and
+  `results.csv`. A stopped sweep picks up where it stopped.
+* **Limit:** one deck. The best values should be checked on a second deck
+  before they become the product defaults.
+
+Planned cost: about 25 template runs and 25 lesson runs, under 10 USD and 6
+to 8 hours. Built and tested with the mock model on 29 October 2026. No real
+run yet.
+
 ## Repeats
 
 * Run each setting at least 3 times to see how stable it is.
