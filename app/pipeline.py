@@ -5,6 +5,7 @@ render.py, llm.py and schemas.py) is the part to copy into the main project.
 """
 from __future__ import annotations
 
+import dataclasses
 import difflib
 import json
 import re
@@ -19,11 +20,13 @@ import pymupdf
 from pydantic import ValidationError
 
 from . import config, diagrams, errors, figures as figure_tools, knobs as knob_defs, lesson, prompts, replies
+from . import tools as tool_defs
 from .checks import LayoutChecker, has_overflow, run_checks, visible_text
 from .checks.structure import nest_items
-from .llm import LLMError, LLMResult, call_llm
+from .llm import LLMError, LLMResult, call_llm, call_with_tools
 from .render import fit_scales, render_slide
 from .schemas import Deck, RunRequest, SlideElement, SlideIR, SlideSpec, Theme
+from .tools import Toolbox
 
 _MARKER = re.compile(r"^\s*=+\s*SLIDE\s+(\d+)\s*=+\s*$", re.IGNORECASE | re.MULTILINE)
 _FENCE = re.compile(r"^\s*```[a-zA-Z]*\s*\n?|\n?\s*```\s*$")
@@ -519,6 +522,9 @@ def _attempt_record(kind: str, outcome: dict, result: LLMResult | None, share: f
         # What went wrong in this model call, counted by summarise(). Steps without a call add nothing.
         "errors": errors.from_checks(outcome["checks"]) if result else [],
         "sent": result.sent if result else {},
+        # With Use tools: every tool call of this attempt (tools.Toolbox.run) and the model requests it took.
+        "tool_calls": list(result.tool_log) if result else [],
+        "rounds": result.rounds if result else 0,
         # Seconds our own code spent on this attempt: building the HTML, the browser, the other checks.
         "timings": dict(outcome.get("timings") or {}),
     }
@@ -552,6 +558,9 @@ def start_run(request: RunRequest) -> dict:
     if provider["type"] == "openai" and provider["missing"]:
         raise ValueError(f"Provider '{provider['id']}' is not set up. Add {', '.join(provider['missing'])} "
                          "to the .env file, then press Reload providers.")
+    if tools_on(knobs) and provider["type"] not in ("openai", "mock"):
+        raise ValueError("Tools work with OpenAI compatible providers (Gemini among them) and the mock model. "
+                         "Switch Use tools off for this provider.")
     known = {slide.number for slide in deck.slides}
     numbers = sorted(set(request.slides) & known) or sorted(known)
 
@@ -661,8 +670,8 @@ def _process_slide(run: dict, deck: Deck, provider: dict, theme: Theme, slide: S
                    "include_notes": knobs["include_notes"], "repeat": repeat, "repair": True,
                    "attempt": attempt_number}
         try:
-            repaired = call_llm(provider, run["model"], system,
-                                prompts.fill(knobs["repair_prompt"], values), images, knobs, context)
+            repaired = _ask(provider, run["model"], system, prompts.fill(knobs["repair_prompt"], values), images,
+                            knobs, context, _toolbox(run, deck, provider, theme, [slide], browser, figures))
         except LLMError as error:
             attempts.append(_failed_call(error))
             break
@@ -733,10 +742,10 @@ def _plan_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides: li
     context = {"slides": [slide.model_dump() for slide in slides], "theme": theme.colors(), "mode": "lesson",
                "include_notes": knobs["include_notes"], "repeat": repeat, "repair": False, "attempt": 0}
     try:
-        result = call_llm(provider, run["model"], system,
-                          prompts.fill(lesson.USER_LESSON, {"count": str(len(slides)), "slides": slides_text,
-                                                            "rules": _lesson_rules(deck, slides, knobs, part, True)}),
-                          images, knobs, context)
+        result = _ask(provider, run["model"], system,
+                      prompts.fill(lesson.USER_LESSON, {"count": str(len(slides)), "slides": slides_text,
+                                                        "rules": _lesson_rules(deck, slides, knobs, part, True)}),
+                      images, knobs, context, _toolbox(run, deck, provider, theme, slides, browser, figures))
     except LLMError as error:
         return None, [], error
     best = lesson.evaluate(result.text, slides, theme, knobs, browser, result.truncated, figures)
@@ -753,10 +762,11 @@ def _plan_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides: li
         values = {"findings": _findings_text(best["checks"]), "slides": repair_text, "previous": shown,
                   "rules": _lesson_rules(deck, slides, knobs, part, False)}
         try:
-            repaired = call_llm(provider, run["model"], system,
-                                prompts.fill(lesson.REPAIR_PATCH if previous else lesson.REPAIR_LESSON, values),
-                                repair_images, knobs, {**context, "repair": True, "attempt": attempt_number,
-                                                       "previous": previous})
+            repaired = _ask(provider, run["model"], system,
+                            prompts.fill(lesson.REPAIR_PATCH if previous else lesson.REPAIR_LESSON, values),
+                            repair_images, knobs, {**context, "repair": True, "attempt": attempt_number,
+                                                   "previous": previous},
+                            _toolbox(run, deck, provider, theme, slides, browser, figures, previous))
         except LLMError as error:
             attempts.append(_failed_call(error))
             break
@@ -827,20 +837,101 @@ def _process_lesson(run: dict, deck: Deck, provider: dict, theme: Theme, slides:
     _store_result(run, LESSON_SLIDE, repeat, final, attempts, parts=records)
 
 
+# -------------------------------------------------------------------- tools
+def tools_on(knobs: dict) -> bool:
+    """Use tools is on and the mode has tools: template and lesson, never raw HTML (the baseline)."""
+    return bool(knobs.get("use_tools")) and places_figures(knobs)
+
+
+def model_reads_figures(knobs: dict) -> bool:
+    """With figure mode "rebuild", the read_figure tool decides which figures are read, so they are
+    not all read before the run."""
+    return tools_on(knobs) and "read_figure" in knobs["tools"]
+
+
+def _ask(provider: dict, model: str, system: str, user: str, images: list[bytes], knobs: dict, context: dict,
+         toolbox: Toolbox | None) -> LLMResult:
+    """One model call, with tools when `toolbox` is given."""
+    if toolbox is None:
+        return call_llm(provider, model, system, user, images, knobs, context)
+    return call_with_tools(provider, model, system, user, images, knobs, context, toolbox)
+
+
+def _figure_call(run: dict, provider: dict):
+    def call(system: str, user: str, images: list[bytes], context: dict) -> LLMResult:
+        return call_llm(provider, run["model"], system, user, images, run["knobs"], context)
+    return call
+
+
+def _toolbox(run: dict, deck: Deck, provider: dict, theme: Theme, slides: list[SlideIR],
+             browser: LayoutChecker | None, figures: dict[str, dict], previous: dict | None = None) -> Toolbox | None:
+    """The tools for one call about `slides`, or None when tools are off. `previous` is the plan a
+    lesson repair patches, so check_output checks the changes the same way the repair will be."""
+    knobs = run["knobs"]
+    if not tools_on(knobs):
+        return None
+    total = len(deck.slides)
+
+    def check(draft: str, number: int | None) -> dict:
+        if knobs["output_mode"] == "lesson":
+            outcome = (lesson.evaluate_patch(previous, draft, slides, theme, knobs, browser, False, figures)
+                       if previous else lesson.evaluate(draft, slides, theme, knobs, browser, False, figures))
+        else:
+            slide = next(item for item in slides if item.number == number)
+            chunk = split_reply(draft, [number]).get(number, draft)
+            outcome = evaluate(chunk, slide, total, theme, knobs, browser, False, figures)
+            # The same free fixes the real answer gets, so the model is not asked to fix what code fixes.
+            outcome = auto_nest(outcome, slide, total, theme, knobs, browser, figures) or outcome
+            outcome = auto_fit(outcome, slide, total, theme, knobs, browser, figures) or outcome
+        failed = [found for found in outcome["checks"] if found["status"] == "fail"]
+        return {"passed": not failed, "failed_checks": [found["label"] for found in failed],
+                "problems": _findings_text(outcome["checks"]).splitlines()}
+
+    return Toolbox(names=list(knobs["tools"]), mode=knobs["output_mode"], slides=slides,
+                   include_notes=knobs["include_notes"], max_calls=knobs["max_tool_calls"], check=check,
+                   read_figure=_figure_reader(run, deck, provider, slides, figures),
+                   describe=lambda slide: format_slide(slide, knobs["include_notes"], True, None, True))
+
+
+def _figure_reader(run: dict, deck: Deck, provider: dict, slides: list[SlideIR], figures: dict[str, dict]):
+    """The read_figure tool: the text inside a figure, and with figure mode "rebuild" the figure is
+    read and drawn again (once per run). Its record joins run["diagrams"] like an up front rebuild."""
+    knobs = run["knobs"]
+    deck_dir = config.DECKS_DIR / deck.id
+
+    def read(figure_id: str) -> dict:
+        slide = next(item for item in slides if any(figure.id == figure_id for figure in item.figures))
+        figure = next(item for item in slide.figures if item.id == figure_id)
+        inside = diagrams.figure_texts(diagrams.source_pdf(deck_dir), [slide]).get(figure_id, "")
+        found = {"figure": figure_id, "slide": slide.number,
+                 "text_inside": inside or "(no text inside, the figure is a picture)"}
+        if knobs["figure_mode"] != "rebuild":
+            return found
+        record = (figures.get(figure_id) or {}).get("record")
+        if record is None:
+            records = diagrams.rebuild([slide.model_copy(update={"figures": [figure]})], figures, provider,
+                                       run["model"], knobs, deck_dir, _figure_call(run, provider),
+                                       lambda: run["id"] in _CANCELLED)
+            record = records[0]
+            with _LOCK:
+                run.setdefault("diagrams", []).append(record)
+        return {**found, "status": record["status"], "kind": record["kind"], "reason": record["reason"],
+                "shown_as": "a rebuilt diagram" if record["status"] == "rebuilt" else "the original picture"}
+
+    return read
+
+
 def _rebuild_figures(run: dict, deck: Deck, provider: dict, slides: list[SlideIR], figures: dict[str, dict]) -> None:
     """Figure mode "rebuild": every figure is read by the model and drawn again where it passes
     its checks (diagrams.py). `figures` is updated in place, so every page after this uses it."""
     knobs = run["knobs"]
-
-    def call(system: str, user: str, images: list[bytes], context: dict) -> LLMResult:
-        return call_llm(provider, run["model"], system, user, images, knobs, context)
 
     def progress(message: str) -> None:
         with _LOCK:
             run["progress"]["message"] = message
 
     records = diagrams.rebuild(slides, figures, provider, run["model"], knobs, config.DECKS_DIR / deck.id,
-                               call, lambda: run["id"] in _CANCELLED, progress)
+                               _figure_call(run, provider), lambda: run["id"] in _CANCELLED, progress)
     with _LOCK:
         run["diagrams"] = records
     _save(run)
@@ -856,7 +947,10 @@ def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
     figures = figure_tools.sources(config.DECKS_DIR / deck.id, slides)
     try:
         if knobs["figure_mode"] == "rebuild" and places_figures(knobs) and figures:
-            _rebuild_figures(run, deck, provider, slides, figures)
+            if model_reads_figures(knobs):
+                run["diagrams"] = []          # filled by read_figure, only for the figures the model asks for
+            else:
+                _rebuild_figures(run, deck, provider, slides, figures)
         browser_started = time.perf_counter()
         with LayoutChecker() as browser:
             with _LOCK:
@@ -883,7 +977,8 @@ def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
                                "components": knobs["components"], "include_notes": knobs["include_notes"],
                                "repeat": repeat, "repair": False, "attempt": 0}
                     try:
-                        result = call_llm(provider, run["model"], system, user, images, knobs, context)
+                        result = _ask(provider, run["model"], system, user, images, knobs, context,
+                                      _toolbox(run, deck, provider, theme, batch, browser, figures))
                         consecutive_errors = 0
                     except LLMError as error:
                         consecutive_errors += 1
@@ -895,9 +990,11 @@ def _execute(run: dict, deck: Deck, provider: dict, theme: Theme) -> None:
                                                f"in a row. Last error: {error}") from error
                         continue
                     chunks = split_reply(result.text, numbers)
-                    for slide in batch:
+                    for position, slide in enumerate(batch):
+                        # The tool calls of a call with several slides are counted once, with its first slide.
+                        shared = result if position == 0 else dataclasses.replace(result, tool_log=[])
                         _process_slide(run, deck, provider, theme, slide, repeat, chunks.get(slide.number),
-                                       result, 1 / len(batch), browser, figures,
+                                       shared, 1 / len(batch), browser, figures,
                                        marker_notes(result.text, slide.number, chunks))
                     _save(run)
         status, message = "done", ""
@@ -955,7 +1052,10 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
     generation = sum(attempt["generation"] for attempt in attempts if attempt.get("generation"))
     generated = sum(attempt["output_tokens"] for attempt in attempts if attempt.get("generation"))
     tool = {key: round(sum((entry.get("timings") or {}).get(key, 0) for entry in results), 2) for key in TOOL_STEPS}
-    model_seconds = round(sum(entry["latency"] for entry in results) + figure_step["seconds"], 2)
+    tool_calls = [call for attempt in attempts for call in attempt.get("tool_calls") or []]
+    # Figures read by the read_figure tool are already inside the time of the call that asked for them.
+    figure_seconds = 0.0 if model_reads_figures(run.get("knobs") or {}) else figure_step["seconds"]
+    model_seconds = round(sum(entry["latency"] for entry in results) + figure_seconds, 2)
     browser_start = run.get("browser_start_seconds") or 0.0
 
     return {
@@ -992,4 +1092,11 @@ def summarise(run: dict, provider: dict, wall_seconds: float) -> dict:
         "truncated_calls": sum(1 for attempt in attempts if attempt.get("truncated")),
         "repair_input_tokens": sum(attempt["input_tokens"] for attempt in attempts if attempt["kind"] == "repair"),
         "repairs_with_hidden_sections": sum(1 for attempt in attempts if attempt.get("hidden_sections")),
+        # Use tools: model requests (a call with tools is several), and the tool calls by name.
+        "model_requests": sum(attempt.get("rounds") or 1 for attempt in attempts
+                              if attempt["kind"] in ("generate", "repair") and attempt.get("input_tokens")),
+        "tool_calls": len(tool_calls),
+        "tool_calls_by_name": {name: sum(1 for call in tool_calls if call["name"] == name) for name in tool_defs.NAMES},
+        "tool_errors": sum(1 for call in tool_calls if call.get("error")),
+        "tool_seconds": round(sum(call.get("seconds", 0) for call in tool_calls), 2),
     }

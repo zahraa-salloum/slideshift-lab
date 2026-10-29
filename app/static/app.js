@@ -510,6 +510,16 @@ function diagramLine(run) {
           .map((t) => h("td", { text: t }))))))));
 }
 
+/* Use tools: how many tool calls the model made, by tool, and how many model requests they took. */
+function toolLine(run, s) {
+  if (!run.knobs.use_tools || run.knobs.output_mode === "raw_html") return null;
+  const names = Object.entries(s.tool_calls_by_name || {}).filter(([, n]) => n).map(([name, n]) => `${name} ${n}`);
+  return h("p", { class: "hint", text: `Tools: ${s.tool_calls || 0} tool call(s)`
+    + (names.length ? ` (${names.join(", ")})` : "")
+    + `${s.tool_errors ? `, ${s.tool_errors} with an error` : ""}, ${s.model_requests || 0} model requests`
+    + ` for ${s.calls} model calls, ${s.tool_seconds || 0}s spent in the tools.` });
+}
+
 /* Failed calls and unusable replies, counted by type (app/errors.py). */
 function errorLine(s) {
   const types = Object.values(s.error_types || {});
@@ -550,7 +560,7 @@ function renderSummary() {
     ? `Layout measured in ${run.browser}.` : `Layout check skipped: ${run.browser}`;
   $("summary").replaceChildren(...[
     h("p", { class: "hint", text: `${run.provider} / ${run.model}, ${MODE_NAMES[run.knobs.output_mode] || run.knobs.output_mode} mode. ${browser}` }),
-    stats, usageLine(s), timeLine(s), inputLine(run), diagramLine(run), errorLine(s), ...rows,
+    stats, usageLine(s), timeLine(s), inputLine(run), diagramLine(run), toolLine(run, s), errorLine(s), ...rows,
     run.status !== "done" ? h("p", { class: "status error", text: run.error }) : null,
   ].filter(Boolean));
 }
@@ -656,7 +666,9 @@ function cardBody(number, result, base, rerender) {
           + (a.usage_estimated ? ", tokens estimated" : "") + (a.truncated ? ", cut off" : "")
           + (a.repair_input ? `, input ${a.repair_input}` : "")
           + (a.hidden_sections && a.hidden_sections.length
-            ? `, failing section(s) ${a.hidden_sections.join(", ")} not shown to the model` : "");
+            ? `, failing section(s) ${a.hidden_sections.join(", ")} not shown to the model` : "")
+          + (a.tool_calls && a.tool_calls.length
+            ? `, ${a.rounds} requests, tools: ${a.tool_calls.map((t) => t.name + (t.error ? " (error)" : "")).join(", ")}` : "");
       const errors = (a.errors || []).map(errorName).join(", ");
       return `${name} (${fails} failing, ${cost}${errors ? ", " + errors : ""}${a.note ? ", " + a.note : ""})`;
     });

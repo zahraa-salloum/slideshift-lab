@@ -334,6 +334,12 @@ def figure_texts(pdf_path: Path, slides: list[SlideIR]) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------- the run step
+def source_pdf(deck_dir: Path) -> Path:
+    """Figures are cropped from the PDF: the upload itself, or the PDF a PPTX was turned into."""
+    return next((path for path in (deck_dir / "source.pdf", deck_dir / "converted.pdf") if path.exists()),
+                deck_dir / "source.pdf")
+
+
 def _cache_key(png: bytes, provider: dict, model: str, kinds: list[str], positive: bool = False) -> str:
     digest = hashlib.sha256(png)
     # Only the positive prompt adds to the key, so readings cached with the original prompt stay valid.
@@ -357,10 +363,7 @@ def rebuild(slides: list[SlideIR], sources: dict[str, dict], provider: dict, mod
     positive = knobs.get("instruction_style") == "positive"
     cache = deck_dir / CACHE_DIR
     cache.mkdir(exist_ok=True)
-    # Figures are cropped from the PDF: the upload itself, or the PDF a PPTX was turned into.
-    pdf = next((path for path in (deck_dir / "source.pdf", deck_dir / "converted.pdf") if path.exists()),
-               deck_dir / "source.pdf")
-    inside = figure_texts(pdf, slides)
+    inside = figure_texts(source_pdf(deck_dir), slides)
     records: list[dict] = []
     figures = [(slide, figure) for slide in slides for figure in slide.figures]
     for position, (slide, figure) in enumerate(figures, start=1):

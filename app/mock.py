@@ -110,6 +110,30 @@ def _raw_html(slide: dict, lines: list[dict], context: dict, rng: random.Random,
     )
 
 
+def tool_calls(context: dict, knobs: dict, system: str, user_text: str, names: list[str]) -> list[dict]:
+    """With tools on, the mock's first reply: one call of each offered tool, in the OpenAI format."""
+    slides = context.get("slides") or []
+    first = slides[0] if slides else {}
+    words = " ".join(line["text"] for line in _lines(first, False)).split() if first else []
+    figure_ids = [figure["id"] for slide in slides for figure in slide.get("figures", [])]
+    wanted: list[tuple[str, dict]] = []
+    if "get_slide" in names and first:
+        wanted.append(("get_slide", {"slide": first["number"]}))
+    if "find_text" in names and words:
+        wanted.append(("find_text", {"query": " ".join(words[:3])}))
+    if "read_figure" in names and figure_ids:
+        wanted.append(("read_figure", {"figure": figure_ids[0]}))
+    if "check_output" in names:
+        draft = generate(context, knobs, system, user_text)
+        if context.get("mode") == "lesson":
+            wanted.append(("check_output", {"draft": draft}))
+        elif first:
+            wanted.append(("check_output", {"draft": draft, "slide": first["number"]}))
+    return [{"id": f"call_{index}", "type": "function",
+             "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
+            for index, (name, args) in enumerate(wanted)]
+
+
 def generate(context: dict, knobs: dict, system: str, user_text: str) -> str:
     """Return the reply text for every slide in the call."""
     time.sleep(0.15)

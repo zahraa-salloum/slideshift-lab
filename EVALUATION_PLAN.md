@@ -35,6 +35,7 @@ Most of these are already in the runs CSV (`/api/runs.csv`).
 | Lesson repairs that followed the patch format | no | yes, `errors_full_plan` and `errors_bad_patch` against `calls` |
 | Lecturer rating from 1 to 5 | no | not yet |
 | Figures rebuilt, unverified, kept and put back | no | yes, `figures_` columns |
+| Tool calls by tool, tool errors, model requests | yes (tool use, C5) | yes, `tool_calls_` columns, `tool_errors`, `model_requests` |
 
 ## Baselines
 
@@ -311,6 +312,26 @@ rebuild, color tolerance 0, one repair loop.
 * **Replayed with the fixes, same replies:** slides 6, 10, 12 and 16 pass the
   checks that failed, and slide 17's callout fails the structure check. A new
   run is still needed.
+
+## Tools: with and without
+
+Use tools lets the model call check_output, find_text, read_figure and
+get_slide before it answers (see `KNOBS_GUIDE.md`). The question is whether
+the tools pay for their extra requests.
+
+* **Model:** Gemini only. Llama 4 Scout is no longer used.
+* **Modes:** template and lesson, on the same decks and seed.
+* **Settings per mode:** tools off, all tools on, then one tool at a time.
+* **Measure:** pass rate, repair loops (`calls` against slides), format
+  failures, added text and footer text failures, tokens, cost per pass,
+  model requests and time. One table per mode.
+* **Keep a tool if** it raises the pass rate or cuts repairs by more than its
+  extra cost. Otherwise the product ships with it off.
+* **Watch for:** a model that keeps calling tools until the limit, and tool
+  calls with errors (`tool_errors`).
+
+No real run yet. Built and tested with the mock model and a fake provider
+on 29 October 2026.
 
 ## Repeats
 

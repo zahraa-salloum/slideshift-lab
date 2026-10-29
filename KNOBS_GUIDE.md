@@ -48,6 +48,7 @@ the most confusion, so check it first when a knob seems to do nothing.
 | Allow AI written explanations | no | no | yes |
 | Page style | no | no | yes |
 | Slide structure | no | no | yes |
+| Use tools, Tools the model may call, Max tool calls | yes | no | yes |
 | Automatic fit | yes | no | yes, slides style only |
 | Automatic bullet structure | yes | no | no |
 | Repair loops | yes | yes | yes |
@@ -306,6 +307,41 @@ What to expect:
 * "Verified" means every label and number is printed in the figure. It does
   not prove each value is on the right label. Compare by hand with Show original.
 
+## Tools
+
+Template and lesson modes only. Raw HTML mode never gets tools, since it is
+the baseline. Works with OpenAI compatible providers (Gemini among them) and
+the mock model. A run with Claude and Use tools on is refused with a message.
+
+The tools only read the slides or run our checks. None of them writes colors,
+positions or HTML, and the model still returns the same JSON at the end.
+
+| Setting | Values | What to expect |
+|---|---|---|
+| Use tools | off, on | **Off** is one request per call, as before, and is the baseline. **On** lets the model call the ticked tools before it answers, in the first call and in every repair. Each call becomes a short conversation, so it costs more requests, tokens and time. Tool replies are not streamed, so first token time is not measured |
+| Tools the model may call | check_output, find_text, read_figure, get_slide | An unticked tool is never offered. Untick all but one to measure one tool at a time |
+| Max tool calls per model call | 1 to 20, default 6 | After this many tool calls the model is told to answer and can call no more. Counted per generate or repair call, not per run, so every slide gets the same room |
+
+The tools:
+
+* **check_output** runs the same checks the final answer must pass on a draft
+  and returns the problems. In template mode it also applies automatic fit and
+  automatic bullet structure first, so the model is not asked to fix what code
+  fixes for free. In a lesson repair it checks the changes applied to the
+  previous plan.
+* **find_text** searches the slides of the call for a phrase and returns each
+  line that has it, with its slide. With no exact match it returns the three
+  closest lines. Aimed at added text and footer text failures.
+* **read_figure** returns the text printed inside a figure. With figure mode
+  rebuild the figures are no longer all read before the run: only a figure
+  the model asks for is read and drawn again, and the others stay pictures.
+  With read_figure unticked, rebuild reads every figure up front as before.
+* **get_slide** returns the text and figure ids of one slide of the call.
+
+What is recorded: every tool call (name, sizes, seconds, error) in the attempt,
+the number of model requests per call, and in the summary and runs CSV the
+tool calls by name, tool errors, tool seconds and model requests.
+
 ## Checks and repair
 
 | Knob | Default | Range | What it does |
@@ -399,6 +435,10 @@ shade off, so type the real brand color when you know it.
 10. **Positive instructions.** Same decks, model and seed, Repeats 3, once with
     Instruction style original and once positive. Compare format, added text
     and footer failures in the runs CSV.
+11. **Tools.** Gemini, same decks and seed, in template and in lesson mode:
+    Use tools off, then on with all tools, then on with one tool at a time.
+    Compare pass rate, repair loops, format failures, tokens, cost per pass
+    and time. Keep tools only where they pay for their extra requests.
 
 ## When something looks wrong
 

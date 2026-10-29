@@ -72,6 +72,16 @@ tools. This can be defended, because our components play the role of action
 schemas, but the report must explain the choice. The other option is to let
 the planner call real tools (see gap 1).
 
+Built on 29 October 2026: the Use tools knob. In template and lesson mode the
+model may call four tools with function schemas: check_output (our checks on
+its draft), find_text (exact wording from the slides), read_figure (the text
+inside a figure, and with figure mode rebuild the model decides which figures
+are drawn again, which is also an answer to gap 1) and get_slide. Each tool
+has its own switch, and Max tool calls bounds the loop, as C3 recommends. The
+tools only read or check, so the design rule holds. Tests in
+`tests/test_tools.py`. Still to do: the real Gemini runs with and without
+tools, and the comparison.
+
 ### 6. Positive instructions
 
 C4 says to frame instructions positively, because "do not do X" makes the

@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from . import diagrams, lesson, prompts
+from . import diagrams, lesson, prompts, tools
 
 COMPONENTS = list(prompts.COMPONENT_DOCS.keys())
 
@@ -359,6 +359,38 @@ KNOBS: list[dict[str, Any]] = [
         "expect": [
             ["on", "Readers can compare the diagram with the slide. The page is larger, since the picture is inside it."],
             ["off", "Smaller page, but nobody can see what the diagram was rebuilt from."],
+        ],
+    },
+    # ---------------------------------------------------------------- tools
+    {
+        "key": "use_tools", "group": "Tools", "label": "Use tools",
+        "type": "bool", "default": False,
+        "help": "Template and lesson modes. Lets the model call the tools ticked below before it answers, in the first call and in every repair. The tools only read the slides or run our checks. The model still returns the same JSON and code still builds the page. Raw HTML mode never gets tools, since it is the baseline. Works with OpenAI compatible providers (Gemini among them) and the mock model.",
+        "expect": [
+            ["off", "One request per call, as before. The baseline for the comparison."],
+            ["on", "Each call becomes a short conversation: the model asks for a tool, gets the result and asks again. More requests, tokens and time per call. Worth it only if pass rate goes up or repairs go down. Replies are not streamed, so first token time is not measured."],
+        ],
+    },
+    {
+        "key": "tools", "group": "Tools", "label": "Tools the model may call",
+        "type": "multi", "default": list(tools.NAMES),
+        "options": [[name, tools.LABELS[name]] for name in tools.NAMES],
+        "help": "With Use tools on. Untick a tool to measure the run without it. An unticked tool is never offered to the model.",
+        "expect": [
+            ["check_output", "The model checks its own draft with our checks before it answers. Expect fewer repair loops, and more tokens per call."],
+            ["find_text", "The model looks up the exact wording on the slides. Expect fewer added text and footer text failures."],
+            ["read_figure", "The text inside a figure. With figure mode rebuild, figures are no longer all read up front: only the ones the model asks for are read and drawn again, the others stay pictures. Fewer figure reading calls, and a choice made by the model."],
+            ["get_slide", "The text of one slide again. Mostly useful on long selections, where the slide is far back in the prompt."],
+        ],
+    },
+    {
+        "key": "max_tool_calls", "group": "Tools", "label": "Max tool calls per model call",
+        "type": "int", "min": 1, "max": 20, "step": 1, "default": 6,
+        "help": "With Use tools on. How many tool calls one generate or repair call may make. After that the model is told to answer and can call no more.",
+        "expect": [
+            ["1 to 2", "Cheap. The model can check once and has no second try."],
+            ["6", "Room to look up a few phrases and check the draft twice."],
+            ["15 or more", "A model that keeps calling tools can make a call slow and costly. The run records every tool call, so you can see if that happens."],
         ],
     },
     # --------------------------------------------------------------- checks

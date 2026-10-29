@@ -44,6 +44,12 @@ class LLMResult:
     first_token: float | None = None
     generation: float | None = None
     usage_estimated: bool = False     # the provider sent no token counts, so they were estimated
+    # With tools (call_with_tools): the assistant message as sent, the tool calls in it, and after
+    # the loop, one record per tool call (tools.Toolbox.run) and the number of model requests.
+    message: dict | None = None
+    tool_calls: list[dict] = field(default_factory=list)
+    tool_log: list[dict] = field(default_factory=list)
+    rounds: int = 1
 
 
 def _extra(knobs: dict) -> dict:
@@ -85,19 +91,108 @@ def call_llm(provider: dict, model: str, system: str, user_text: str, images: li
     return result
 
 
+# ------------------------------------------------------------- with tools
+def call_with_tools(provider: dict, model: str, system: str, user_text: str, images: list[bytes],
+                    knobs: dict, context: dict | None, toolbox) -> LLMResult:
+    """Like call_llm, but the model may call the tools of `toolbox` (tools.Toolbox) first.
+
+    The loop: ask, run the tools the reply asks for, send their results back, and ask again,
+    until a reply has no tool call. After toolbox.max_calls tool calls the model is told to
+    answer and may call no more. Tokens and time add up over every request of the loop.
+    Only OpenAI compatible providers (Gemini among them) and the mock take tools.
+    """
+    kind = provider["type"]
+    if kind not in ("openai", "mock"):
+        raise LLMError(f"Tools work with OpenAI compatible providers and the mock model, not '{kind}'. "
+                       "Switch Use tools off for this provider.")
+    started = time.perf_counter()
+    system = system + "\n\n" + _tool_note(toolbox)
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": _openai_content(user_text, images)}]
+    total = LLMResult(text="", rounds=0)
+    used = 0
+    for _ in range(toolbox.max_calls + 2):
+        allow = used < toolbox.max_calls
+        if kind == "mock":
+            reply = _mock_round(context or {}, knobs, system, user_text, toolbox, allow, total.rounds)
+        else:
+            reply = _openai_round(provider, model, messages, knobs, toolbox.schemas(), allow)
+        total.rounds += 1
+        total.input_tokens += reply.input_tokens
+        total.output_tokens += reply.output_tokens
+        total.retries += reply.retries
+        total.truncated = reply.truncated
+        total.usage_estimated = total.usage_estimated or reply.usage_estimated
+        total.sent = reply.sent
+        total.text = reply.text
+        if not reply.tool_calls:
+            break
+        messages.append(reply.message or {"role": "assistant", "content": None, "tool_calls": reply.tool_calls})
+        for call in reply.tool_calls:
+            function = call.get("function") or {}
+            name = str(function.get("name") or "")
+            if used >= toolbox.max_calls:
+                result = json.dumps({"error": LIMIT_REACHED})
+                toolbox.log.append({"name": name, "input_chars": len(function.get("arguments") or ""),
+                                    "result_chars": len(result), "seconds": 0.0, "error": "limit reached"})
+            else:
+                used += 1
+                arguments = function.get("arguments")
+                result = toolbox.run(name, arguments if isinstance(arguments, str) else json.dumps(arguments or {}))
+            messages.append({"role": "tool", "tool_call_id": call.get("id") or name, "name": name, "content": result})
+    total.tool_log = list(toolbox.log)
+    total.latency = round(time.perf_counter() - started, 3)
+    return total
+
+
+LIMIT_REACHED = "The tool call limit for this answer is reached. Reply now with your final answer."
+
+
+def _tool_note(toolbox) -> str:
+    from .tools import note
+    return note(toolbox.names)
+
+
+def _openai_round(provider: dict, model: str, messages: list[dict], knobs: dict, schemas: list[dict],
+                  allow: bool) -> LLMResult:
+    """One request of the tool loop. Not streamed: the whole reply is needed to read its tool calls."""
+    _check_setup(provider)
+    params = _openai_params(provider, knobs)
+    params.pop("response_format", None)          # a forced JSON reply leaves no room for a tool call
+    body = {"model": model, "messages": messages, "tools": schemas, "tool_choice": "auto" if allow else "none",
+            **params}
+    prompt_chars = sum(len(json.dumps(message.get("content") or "")) for message in messages)
+    return _send_openai(provider, body, ["plain"], prompt_chars, params)
+
+
+def _mock_round(context: dict, knobs: dict, system: str, user_text: str, toolbox, allow: bool,
+                round_number: int) -> LLMResult:
+    """The mock model calls each offered tool once in its first reply, then answers."""
+    calls = mock.tool_calls(context, knobs, system, user_text, toolbox.names) if allow and round_number == 0 else []
+    text = "" if calls else mock.generate(context, knobs, system, user_text)
+    return LLMResult(text=text, input_tokens=(len(system) + len(user_text)) // 4,
+                     output_tokens=len(text or json.dumps(calls)) // 4, tool_calls=calls,
+                     message={"role": "assistant", "content": None, "tool_calls": calls} if calls else None,
+                     sent={key: knobs[key] for key in ("temperature", "seed") if knobs.get(key) is not None})
+
+
 # --------------------------------------------------- OpenAI compatible APIs
-def _call_openai(provider: dict, model: str, system: str, user_text: str, images: list[bytes],
-                 knobs: dict) -> LLMResult:
+def _check_setup(provider: dict) -> None:
     if provider.get("missing"):
         raise LLMError(f"Provider '{provider['id']}' is not set up. Add {', '.join(provider['missing'])} "
                        "to the .env file, then press Reload providers.", "auth")
-    content: object = user_text
-    if images:
-        content = [{"type": "text", "text": user_text}] + [
-            {"type": "image_url",
-             "image_url": {"url": "data:image/png;base64," + base64.b64encode(image).decode("ascii")}}
-            for image in images
-        ]
+
+
+def _openai_content(user_text: str, images: list[bytes]) -> object:
+    if not images:
+        return user_text
+    return [{"type": "text", "text": user_text}] + [
+        {"type": "image_url",
+         "image_url": {"url": "data:image/png;base64," + base64.b64encode(image).decode("ascii")}}
+        for image in images
+    ]
+
+
+def _openai_params(provider: dict, knobs: dict) -> dict:
     params: dict = {provider.get("max_tokens_param") or "max_tokens": knobs["max_tokens"]}
     for key in ("temperature", "top_p", "top_k", "seed", "frequency_penalty", "presence_penalty"):
         if knobs.get(key) is not None:
@@ -107,19 +202,30 @@ def _call_openai(provider: dict, model: str, system: str, user_text: str, images
     if knobs.get("json_mode") and knobs.get("output_mode") == "template" and knobs.get("slides_per_call") == 1:
         params["response_format"] = {"type": "json_object"}
     params.update(_extra(knobs))
+    return params
 
+
+def _call_openai(provider: dict, model: str, system: str, user_text: str, images: list[bytes],
+                 knobs: dict) -> LLMResult:
+    _check_setup(provider)
+    params = _openai_params(provider, knobs)
     body = {"model": model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
+            "messages": [{"role": "system", "content": system},
+                         {"role": "user", "content": _openai_content(user_text, images)}],
             **params}
+    url = provider["base_url"] + "/chat/completions"
+    # A streamed reply lets us time the first piece of text. A provider that refuses
+    # streaming, or the usage option, is asked again in the next simpler way.
+    modes = ["plain"] if url in _NO_STREAM else ["stream_usage", "stream", "plain"]
+    return _send_openai(provider, body, modes, len(system) + len(user_text), params)
+
+
+def _send_openai(provider: dict, body: dict, modes: list[str], prompt_chars: int, params: dict) -> LLMResult:
+    """Send `body`, trying `modes` in order, with retries. Raises LLMError when nothing worked."""
     headers = {"Content-Type": "application/json"}
     if provider.get("api_key"):
         headers["Authorization"] = f"Bearer {provider['api_key']}"
     url = provider["base_url"] + "/chat/completions"
-
-    # A streamed reply lets us time the first piece of text. A provider that refuses
-    # streaming, or the usage option, is asked again in the next simpler way.
-    modes = ["plain"] if url in _NO_STREAM else ["stream_usage", "stream", "plain"]
-    prompt_chars = len(system) + len(user_text)
     last_error, last_type = "", "provider_error"
     attempt = 0
     while attempt < MAX_ATTEMPTS:
@@ -271,11 +377,16 @@ def _parse_openai(response: httpx.Response) -> LLMResult:
     except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
         raise LLMError(f"The provider returned an unexpected reply: {response.text[:300]}") from error
     usage = data.get("usage") or {}
+    calls = choice["message"].get("tool_calls") or []
     return LLMResult(
         text=text,
         input_tokens=int(usage.get("prompt_tokens") or 0),
         output_tokens=int(usage.get("completion_tokens") or 0),
         truncated=choice.get("finish_reason") == "length",
+        # Kept as sent, so the next request of a tool loop returns it unchanged (Gemini adds a
+        # thought signature to its tool calls and wants it back).
+        message=choice["message"] if calls else None,
+        tool_calls=calls if isinstance(calls, list) else [],
     )
 
 

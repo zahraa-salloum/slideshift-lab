@@ -171,6 +171,24 @@ Rebuild them with:
 .venv\Scripts\python.exe samples\render_sample_lesson.py
 ```
 
+## Tools
+
+With **Use tools** on, the model may call tools before it answers, in
+template and lesson mode, in the first call and in every repair. It is a knob
+so the same decks can be run with and without tools and compared.
+
+| Tool | What it does |
+|---|---|
+| check_output | runs our checks on a draft and returns the problems |
+| find_text | finds the exact wording of a phrase on the slides |
+| read_figure | the text inside a figure. With figure mode rebuild, only the figures the model asks for are read and drawn again |
+| get_slide | the text and figure ids of one slide |
+
+The tools only read or check. The model still returns the same JSON, and code
+still builds and checks the page. Each tool can be unticked, and Max tool
+calls stops a model that keeps calling. Tools work with OpenAI compatible
+providers (Gemini among them) and the mock model. Details in `KNOBS_GUIDE.md`.
+
 ## Models
 
 The lab starts on the **Mock** provider, which needs no key. It is a fake
@@ -380,6 +398,9 @@ CSV download.
 - For each attempt: what the model wrote, the check results, tokens and time
 - The generated HTML and the screenshot the checks used
 
+With Use tools on: every tool call (name, sizes, seconds, error), the model
+requests per call, and in the CSV the tool calls by name.
+
 Not recorded yet: a lecturer's rating of the result, and export to a tracing
 tool such as Langfuse.
 
@@ -453,7 +474,8 @@ app/
     structure.py     bullets keep their shape
     layout.py        measures the page in a real browser
   ingest.py          PDF and PPTX reading
-  llm.py             one call_llm() for every provider
+  llm.py             one call_llm() for every provider, and call_with_tools() for the tool loop
+  tools.py           the tools the model may call (Use tools)
   figures.py         crops pictures at upload, places them by id, the figures check
   replies.py         reads the JSON object out of a model reply
   errors.py          error types, so every failure in a run is counted by kind
@@ -471,6 +493,7 @@ tests/
   test_errors.py     every unusable reply and failed call gets its error type
   test_figures.py    pictures and charts reach the page and are checked (samples/ch01_images.pdf)
   test_slide_input.py the auto slide input rule and the drawn shape count
+  test_tools.py      Use tools: each tool, the call limit, tool results as data
 samples/             sample decks, two hand written lesson plans and their pages
 data/                uploaded decks and saved runs (not in git)
 KNOBS_GUIDE.md       every setting explained
@@ -488,7 +511,7 @@ page.
 .venv\Scripts\python.exe -m pytest
 ```
 
-187 tests. No test calls a real model. The model client is tested against a
+401 tests. No test calls a real model. The model client is tested against a
 small fake provider that runs on this computer and behaves the way real
 providers do, including the awkward ways.
 
@@ -511,6 +534,13 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
 - Only upload decks you are allowed to send to the provider you selected.
 
 ## Change log
+
+**Tools the model may call**
+- Use tools lets the model call check_output, find_text, read_figure and
+  get_slide in template and lesson mode, each with its own switch, and a
+  limit on tool calls per model call. Tools off is exactly as before. Every
+  tool call is recorded and counted in the runs CSV. Not yet run on a real
+  model.
 
 **A figure shares the screen with its text when it fits**
 - In slides style a figure with no heading, or from the same slide as the
