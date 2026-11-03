@@ -67,6 +67,10 @@ general, never tuned to one deck.
 | Deck | Subject | Slides | Run | What it showed |
 |---|---|---|---|---|
 | Lecture 1, chapter 2 (PDF) | Digital logic design | 25 | d3273079eec2 | Header and footer read as content (row 122), page numbers counted as lost (row 123), a screen too tall (row 124), a quiz with no source slides (row 125), three figures lost to the free tier rate limit (row 126). Colors, added text and figures passed. 96% of the words kept, $0.036 |
+| Same deck, lesson, after the fixes | Digital logic design | 25 | 65b7c3bb4215 | Passed every check. 100% of the words kept, no repair call, $0.027. Only the three rate limit errors are left |
+| Same deck, template | Digital logic design | 25 | 27ac8a2e6150 | 25 of 25 slides passed, $0.016, 38 s. Looking at the slides found two problems the checks missed: bullets merged into a figure caption (row 127), lines run together (row 128), small figures (row 129) and the last PDF page with only its title (row 130) |
+| Same deck, template, after the fixes | Digital logic design | 25 | f588302c7f3c | 24 of 25 passed, $0.027, 98 s. Slide 17 now keeps its bullets beside the flowchart, slide 1 keeps its lines, figures fill the slide. Slide 6 failed on plain lines written as sub-bullets (row 131). Four figures lost to the free tier rate limit |
+| Same deck, template, after row 131 | Digital logic design | 25 | 58417a618495 | 25 of 25 passed, $0.025, 105 s. Slide 6 fixed by code with no model call. Slide 7 order changed by that fix (row 132), one kept figure counted as a failure (row 133), figures side by side swapped (row 134). Four figures lost to the free tier rate limit |
 
 ## Slide input: text, auto or both
 

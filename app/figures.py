@@ -147,8 +147,27 @@ def find_areas(doc: pymupdf.Document) -> list[list[tuple[pymupdf.Rect, int]]]:
         for rect, width in kept:
             if not any(rect == other for other, _ in unique):
                 unique.append((rect, width))
-        areas.append(sorted(unique, key=lambda pair: (round(pair[0].y0), pair[0].x0)))
+        areas.append(reading_order(unique))
     return areas
+
+
+def reading_order(pictures: list[tuple]) -> list[tuple]:
+    """(rect, ...) tuples in reading order: row by row, each row left to right. Pictures whose heights
+    overlap by at least half of the smaller one are one row, so a picture that starts a few points
+    higher does not come first (run 58417a618495, slide 4: the right figure of each row starts 10 pt
+    higher than the left one, so every row was numbered right to left)."""
+    rows: list[list[tuple]] = []
+    for picture in sorted(pictures, key=lambda item: item[0].y0):
+        rect = picture[0]
+        row = rows[-1] if rows else None
+        if row is not None:
+            top, bottom = min(other[0].y0 for other in row), max(other[0].y1 for other in row)
+            overlap = min(bottom, rect.y1) - max(top, rect.y0)
+            if overlap >= 0.5 * min(rect.height, max(other[0].height for other in row)):
+                row.append(picture)
+                continue
+        rows.append([picture])
+    return [picture for row in rows for picture in sorted(row, key=lambda item: item[0].x0)]
 
 
 def count_shapes(page: pymupdf.Page) -> int:

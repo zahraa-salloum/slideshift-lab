@@ -184,6 +184,13 @@ class Keep(_Base):
     kind: Literal["keep"]
     reason: Annotated[str, Field(max_length=200)] = ""
 
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _short(cls, value: object) -> object:
+        # The reason is only shown to the lecturer. A long one is cut, not a failed reading
+        # (run 58417a618495: a 270 character reason made s9f2 a fallback instead of kept).
+        return value[:197].rstrip() + "..." if isinstance(value, str) and len(value) > 200 else value
+
     def problems(self) -> list[str]:
         return []
 

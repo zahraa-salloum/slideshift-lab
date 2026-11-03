@@ -37,6 +37,7 @@ li{position:relative;padding-left:1.4em;margin-bottom:0.55em}
 ul li::before{content:"";position:absolute;left:0;top:0.45em;width:0.5em;height:0.5em;background:var(--accent)}
 ul li.plain,ol>li.plain{padding-left:0;counter-increment:none}
 ul li.plain::before,ol>li.plain::before{content:none}
+ul li.cont{padding-left:1.4em}
 ul.sub{margin-top:0.4em;font-size:0.9em}
 ul.sub li{margin-bottom:0.3em}
 ul.sub li::before{background:var(--background);border:2px solid var(--accent)}
@@ -68,11 +69,13 @@ ol.own>li::before{content:none}
 .fig img{display:block;width:auto;height:auto;max-width:100%%;max-height:480px;margin:0 auto}
 .side.many .fig img{max-height:232px}
 .content.below{display:flex;flex-direction:column;height:%(below)dpx;padding-bottom:48px}
-.figs{flex:1;min-height:0;display:flex;gap:24px;justify-content:center;margin-top:18px}
-.figs .fig{min-height:0;min-width:0;height:100%%}
-.figs .fig img{max-height:100%%}
+.fig{margin:0}
+.figs{flex:1;min-height:0;display:grid;gap:24px;margin-top:18px}
+.figs .fig{min-height:0;min-width:0;height:100%%;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.figs .fig img{max-height:100%%;min-height:0}
 .pageno{position:absolute;right:28px;bottom:16px;font-size:%(foot)dpx;color:var(--text)}
 .cover-pageno{color:var(--background)}
+@media print{html{height:%(h)dpx;overflow:hidden}}
 """
 
 OWN_NUMBER = re.compile(r"^\s*\d{1,2}[.)]\s")    # an item that starts with its own number, "1. Design"
@@ -93,10 +96,18 @@ def fit_scales(min_font_px: int) -> list[float]:
     return [scale for scale in FIT_SCALES if scale >= floor - 1e-9] or [1.0]
 
 
+def _lines(text: str) -> str:
+    """Text with its own line breaks kept (run 27ac8a2e6150, slide 1: a name, an email and a course
+    code on separate lines ran into one line). Blank and wrapped lines are left to the browser."""
+    return "<br>".join(escape(line.strip()) for line in text.splitlines() if line.strip())
+
+
 def _list(items: list[Item], tag: str = "ul") -> str:
     parts = []
     for item in items:
         names = [] if item.bullet else ["plain"]
+        if not item.text and item.sub:
+            names.append("cont")          # sub-bullets that continue after a plain line keep their indent
         cls = f' class="{" ".join(names)}"' if names else ""
         sub = ""
         if item.sub:
@@ -109,6 +120,37 @@ def _heading(spec: SlideSpec) -> str:
     if not spec.title:
         return ""
     return f"<h1>{escape(spec.title)}</h1><div class=\"rule\"></div>"
+
+
+FIGURE_WIDTH = 1152         # the width under the content for figures, in px
+FIGURE_ROOM = 600           # about the height left on a slide with no heading and no text
+HEADING_PX, LINE_PX = 110, 40
+FIGURE_GAP = 24
+
+
+def figure_room(spec: SlideSpec) -> int:
+    """About the height left for the figures under the heading and text, only to choose their grid."""
+    lines = len(spec.items) + sum(len(item.sub) for item in spec.items) + len(spec.text.splitlines())
+    return max(200, FIGURE_ROOM - (HEADING_PX if spec.title else 0) - LINE_PX * lines)
+
+
+def figure_grid(shown: list[dict], height: int = FIGURE_ROOM - HEADING_PX) -> tuple[int, int]:
+    """(columns, rows) that show the figures under the content as big as they can be, never bigger than
+    they are. One row of four made each figure 190 px wide on a 1152 px slide (run 27ac8a2e6150,
+    slide 4). On a tie, the grid with fewer empty cells wins, so four figures make two by two."""
+    if not shown:
+        return 1, 1
+    width = FIGURE_WIDTH
+    best: tuple = ()
+    for columns in range(1, len(shown) + 1):
+        rows = -(-len(shown) // columns)
+        cell_w = (width - FIGURE_GAP * (columns - 1)) / columns
+        cell_h = (height - FIGURE_GAP * (rows - 1)) / rows
+        smallest = min(min(cell_w / (f.get("width") or 4), cell_h / (f.get("height") or 3), 1.0) for f in shown)
+        key = (round(smallest, 2), -(columns * rows - len(shown)), columns)
+        if not best or key > best[0]:
+            best = (key, columns, rows)
+    return best[1], best[2]
 
 
 def _body(spec: SlideSpec, figures: dict[str, dict]) -> tuple[str, str]:
@@ -125,8 +167,10 @@ def _body(spec: SlideSpec, figures: dict[str, dict]) -> tuple[str, str]:
     shown = [figures[figure_id] for figure_id in spec.figures if figure_id in figures]
     if pictures and (spec.layout == "figure" or all(f["width"] >= WIDE * f["height"] for f in shown)):
         # Wide figures go under the content and take the rest of the slide.
+        columns, rows = figure_grid(shown, figure_room(spec))
+        grid = f"grid-template-columns:repeat({columns},minmax(0,1fr));grid-template-rows:repeat({rows},minmax(0,1fr))"
         return (f'<div class="strip"></div><div class="content below">{_heading(spec)}{content}'
-                f'<div class="figs">{pictures}</div></div>'), script
+                f'<div class="figs" style="{grid}">{pictures}</div></div>'), script
     if pictures:
         side = "side many" if len(set(spec.figures)) > 1 else "side"
         content = f'<div class="withfig"><div>{content}</div><div class="{side}">{pictures}</div></div>'
@@ -153,7 +197,7 @@ def _content(spec: SlideSpec) -> tuple[str, str]:
             columns.append(f'<div class="col">{heading}{_list(column.items if column else [])}</div>')
         return f'<div class="cols">{"".join(columns)}</div>', ""
 
-    caption = f'<p class="caption">{escape(spec.text)}</p>' if spec.text else ""
+    caption = f'<p class="caption">{_lines(spec.text)}</p>' if spec.text else ""
     if spec.layout == "table":
         header = ""
         if spec.headers:
@@ -165,7 +209,7 @@ def _content(spec: SlideSpec) -> tuple[str, str]:
         return f"{caption}<table{dense}>{header}{rows}</table>", ""
 
     if spec.layout == "callout":
-        box = f'<div class="callout">{escape(spec.text)}</div>' if spec.text else ""
+        box = f'<div class="callout">{_lines(spec.text)}</div>' if spec.text else ""
         return box + (_list(spec.items) if spec.items else ""), ""
 
     if spec.layout == "figure":

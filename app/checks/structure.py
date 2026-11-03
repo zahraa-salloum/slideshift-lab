@@ -90,7 +90,8 @@ def nest_items(items: list, outline: list[dict]) -> tuple[int, int]:
     """Give template items the bullet structure of the source slide.
 
     Moves items that are sub-bullets in the source under the bullet before them,
-    and takes the bullet off items that are plain text in the source. `items`
+    and takes the bullet off items that are plain text in the source, also when they
+    were written as sub-bullets. `items`
     (objects with .text, .sub and .bullet) are changed in place. An item is only
     moved when the item before it is its own bullet in the source.
     Returns (items moved, bullets removed).
@@ -128,7 +129,27 @@ def nest_items(items: list, outline: list[dict]) -> tuple[int, int]:
             unbulleted += 1
         kept.append(item)
         kept_sources.append(index)
-    items[:] = kept
+    # A plain line of the source written as a sub-bullet goes back out as a plain line, where it was
+    # (run f588302c7f3c, slide 6: "(1) Design entry" to "(6) Chip Configuration" under "the following
+    # tasks:"). The model's own "bullet": false on a sub-bullet can not be kept, sub-bullets are text.
+    # Sub-bullets after it stay sub-bullets, under an item with no text, so the order is kept
+    # (run 58417a618495, slide 7: "(done manually ...)" sits between two sub-bullets).
+    items[:] = []
+    for item in kept:
+        entries, item.sub = item.sub, []
+        items.append(item)
+        current = item
+        for entry in entries:
+            index = source_of(entry)
+            if index is not None and plain[index]:
+                items.append(type(item)(text=entry, bullet=False))
+                unbulleted += 1
+                current = None
+                continue
+            if current is None:
+                current = type(item)(text="", bullet=False)
+                items.append(current)
+            current.sub.append(entry)
     return moved, unbulleted
 
 
@@ -148,6 +169,13 @@ def check_structure(html: str, outline: list[dict] | None, tables: int = 0) -> d
                                    "Use the table layout."})
     segments = [text for text, _ in visible_segments(html)]
     sources = [tokens(paragraph["text"]) for paragraph in outline]
+    items = list_items(html)
+    # Run 27ac8a2e6150, slide 17: a bullet and its two sub-bullets became one caption under a figure.
+    # With no list on the page, the checks below had nothing to compare and the slide passed.
+    if sum(1 for paragraph in outline if paragraph.get("bullet")) >= 2 and not items:
+        findings.append({"kind": "list_lost",
+                         "detail": "The source slide has bullets, but none are shown as a list. Use the "
+                                   "bullets layout, which can show the slide's figures too."})
 
     for text in segments:
         mark = bool(_MARK.match(text))
@@ -158,7 +186,6 @@ def check_structure(html: str, outline: list[dict] | None, tables: int = 0) -> d
             findings.append({"kind": "bullet_mark",
                              "detail": f'"{text[:120]}" starts with a leftover bullet mark. Remove the mark.'})
 
-    items = list_items(html)
     # A main bullet shown as a heading, not a list item (ch01 slide 3 in two columns). Its sub-bullets
     # are then the items under that heading, so in the top list is where they belong.
     listed = [set(words) for words, _, _ in items]

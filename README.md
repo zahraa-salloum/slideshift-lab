@@ -781,6 +781,22 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
 - Delete deck button next to the list of uploaded decks. Runs made from it
   are kept.
 
+**Run 27ac8a2e6150 fixed (same deck, template)**
+- A slide whose source has bullets and whose page shows no list fails the
+  structure check (`list_lost`), so the repair moves it to the bullets
+  layout (row 127).
+- The text of a caption or callout keeps its line breaks (row 128).
+- Figures under the content are placed in the grid that shows them
+  biggest, with no margins, so four figures make two by two (row 129).
+- A slide a little taller than the page still prints on one page, so the
+  PDF download keeps its content (row 130).
+- A plain line written as a sub-bullet is moved back out as a plain line
+  by the automatic bullet structure step (row 131), in its own place, so
+  the order is kept (row 132).
+- A long reason for keeping a figure is cut, not a failed reading (row 133).
+- Figures side by side are numbered left to right at upload, so they keep
+  their places on the slide (row 134). Upload a deck again to get this.
+
 **Tools the model may call**
 - Use tools lets the model call check_output, find_text, read_figure and
   get_slide in template and lesson mode, each with its own switch, and a
