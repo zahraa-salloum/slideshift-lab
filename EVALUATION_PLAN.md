@@ -58,6 +58,16 @@ fails per check and cost.
 * **Held out set**: one third. Do not look at it until the settings are
   fixed. The final numbers come only from this set.
 
+### Decks from other subjects, from 3 November 2026
+
+Until now every setting was tuned on one deck. From here each new deck is
+run, reviewed run by run, and a problem found is fixed only when the fix is
+general, never tuned to one deck.
+
+| Deck | Subject | Slides | Run | What it showed |
+|---|---|---|---|---|
+| Lecture 1, chapter 2 (PDF) | Digital logic design | 25 | d3273079eec2 | Header and footer read as content (row 122), page numbers counted as lost (row 123), a screen too tall (row 124), a quiz with no source slides (row 125), three figures lost to the free tier rate limit (row 126). Colors, added text and figures passed. 96% of the words kept, $0.036 |
+
 ## Slide input: text, auto or both
 
 * **Question:** does sending the slide image only where the rule says it helps

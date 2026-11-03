@@ -539,6 +539,8 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
                  own. None puts every figure on its own screen. lesson.evaluate first joins them all,
                  then moves the ones that made their screen too tall. A joined figure is marked
                  data-joined with its section index, so the browser can tell where it went.
+                 A section with no heading is treated the same way, and on a screen of its own it
+                 shows the heading and number of the section it continues.
     """
     if layout == "slides":                          # a screen can not scroll, see on_fixed_slides
         figures = on_fixed_slides(figures)
@@ -563,25 +565,36 @@ def render_lesson(plan, theme: Theme, covers: Callable[[str], bool], allow_ai: b
             screens.append((f' data-slide="{slide_number}"', body))
     else:
         screens.append(("", hero))
+        last_heading = ""
         for index, section in enumerate(plan.sections):
             # A section with a heading starts a new screen, one without continues the screen above.
             # In slides style a figure is big: it shares the screen above only when it belongs with it
             # and the browser found that it fits (alone), and never shares the title screen.
-            joined = False
+            joined = carried = False
             if layout == "slides" and section.component == "figure":
                 joined = (alone is not None and index not in alone and joinable(plan.sections, index)
                           and len(screens) > 1 and screens[-1][1] != "")
                 new_screen = not joined and screens[-1][1] != ""
+            elif layout == "slides" and not section.heading and alone is not None and len(screens) > 1:
+                # A section that continues the one above moves to a screen of its own when the browser
+                # found their screen too tall, under the same heading and number (run d3273079eec2).
+                carried = index in alone and screens[-1][1] != ""
+                joined = not carried
+                new_screen = carried
             else:
                 new_screen = bool(section.heading)
+            last_heading = section.heading or last_heading
             if new_screen:
                 screens.append(("", ""))
+            if carried:
+                section = section.model_copy(update={"heading": last_heading})
             parts = split_quiz(section) if section.component == "quiz" else split_table(section)
             if layout != "slides":
                 parts = [section]
             quiz = (len(screens), len(section.questions)) if len(parts) > 1 and section.component == "quiz" else None
             attributes, body = screens[-1]
-            first = numbered(parts[0], quiz=quiz)
+            first = (_section_html(parts[0], count, covers, allow_ai, figures, quiz=quiz) if carried
+                     else numbered(parts[0], quiz=quiz))
             if joined:
                 first = first.replace('<section class="sec"', f'<section class="sec" data-joined="{index}"', 1)
             screens[-1] = (attributes, body + first)

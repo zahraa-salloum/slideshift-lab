@@ -767,6 +767,20 @@ type in `app/errors.py` and a test in `tests/test_errors.py`.
   puts back a rank column the plan left out, from the slide (row 120). Both
   show as warnings and are counted as `lead_dropped` and `column_restored`.
 
+**Run d3273079eec2 fixed (first deck from another subject)**
+- The header and footer repeated on most slides (course name, lecturer,
+  page number) are left out of the content and of the slide title at
+  upload, with a warning naming them (row 122). Decks uploaded before this
+  keep the old reading until they are uploaded again.
+- A block that is only a number is not lost text (row 123).
+- A section with no heading moves to its own screen, under the heading it
+  continues, when it makes the screen too tall (row 124).
+- A section with no source slides or reason is a format warning, counted as
+  `missing_fields` (row 125).
+- The free tier rate limit is left as it is on purpose (row 126).
+- Delete deck button next to the list of uploaded decks. Runs made from it
+  are kept.
+
 **Tools the model may call**
 - Use tools lets the model call check_output, find_text, read_figure and
   get_slide in template and lesson mode, each with its own switch, and a

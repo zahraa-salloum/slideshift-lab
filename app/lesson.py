@@ -1026,6 +1026,18 @@ def _quiz_answers(plan: "LessonPlan", source: Source, ai_check: dict) -> dict:
             "findings": findings + ai_check["findings"]}
 
 
+def _missing_plan_fields(plan: LessonPlan) -> list[str]:
+    """Sections without the "source_slides" or "reason" the prompt asks for. Without source slides a
+    section can not be traced to the slides or kept with them (run d3273079eec2: a quiz had neither)."""
+    problems = []
+    for field, label in (("source_slides", "source slides"), ("reason", "reason")):
+        missing = [section.heading or section.component for section in plan.sections if not getattr(section, field)]
+        if missing:
+            shown = ", ".join(f'"{name[:40]}"' for name in missing[:5]) + (" ..." if len(missing) > 5 else "")
+            problems.append(f"{replies.MISSING_FIELDS}: {len(missing)} with no {label} ({shown}).")
+    return problems
+
+
 def _format_check(problems: list[str], fatal: bool) -> dict:
     return {
         "name": "format", "label": "Valid output",
@@ -1073,6 +1085,7 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
                          if not (section.component == "figure" and not section.figures and not section.text.strip())]
         problems = problems + figure_tools.dropped_note(dropped)
         problems = problems + _drop_made_up_leads(plan, slides, knobs) + _restore_rank_columns(plan, slides)
+        problems = problems + _missing_plan_fields(plan)
         ids = with_ids([{"id": section.id} for section in plan.sections])
         for section, given in zip(plan.sections, ids):
             section.id = given["id"]
@@ -1086,8 +1099,9 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
     source = Source(texts, knobs["text_match"])
     as_slides = knobs["lesson_layout"] == "slides"
     keep = knobs["lesson_structure"] == "keep"
-    # In slides style a figure first joins the screen of its text. It moves to its own screen only
-    # when the browser finds that screen too tall. With no browser every figure gets its own screen.
+    # In slides style a figure, or a section with no heading, first joins the screen above. It moves
+    # to its own screen only when the browser finds that screen too tall. With no browser every
+    # figure gets its own screen.
     alone: set[int] | None = set() if as_slides and not keep and browser is not None and browser.available else None
 
     def build(fit: dict[int, float] | None = None) -> str:
@@ -1129,7 +1143,7 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
     crowded = {joined for index, size in enumerate(screen_sizes or [])
                if len(size) > 4 and size[0] > size[1] + 4 and index not in fixable for joined in size[4]}
     if alone is not None and crowded:
-        alone = crowded                         # these figures did not fit with their text
+        alone = crowded                         # these figures and sections did not fit with the screen above
         html = build()
         outcome["html"] = html
         per_width, blocked, computed, screen_sizes, outcome["screenshot"], reason = measure(html)

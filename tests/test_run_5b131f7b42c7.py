@@ -222,7 +222,7 @@ def test_a_lead_in_line_from_the_slide_stays():
     from app.schemas import Paragraph, SlideElement
     lines = ["Have considered:", "X.800 standard."]
     body = SlideElement(id="b", kind="text", text="\n".join(lines), paragraphs=[Paragraph(text=t, bullet=True) for t in lines])
-    result = lesson_result([{"component": "key_points", "heading": "Summary", "source_slides": [16],
+    result = lesson_result([{"component": "key_points", "heading": "Summary", "source_slides": [16], "reason": "test",
                              "text": "Have considered:", "items": ["X.800 standard."]}], [body])
     assert "Have considered:" in result["html"] and statuses(result)["format"]["status"] == "pass"
 

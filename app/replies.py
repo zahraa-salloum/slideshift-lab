@@ -19,6 +19,7 @@ FULL_PLAN = "The repair returned the whole plan instead of only its changes, so 
 BAD_PATCH = "The repair changes can not be applied"                          # and this as "bad_patch"
 WRONG_MARKER = "Wrong slide mark"                                            # "wrong_marker"
 NO_MARKER = "Slide mark missing"                                             # "no_marker"
+MISSING_FIELDS = "Sections without the source slides or reason the prompt asks for"   # "missing_fields"
 
 
 def read_object(text: str) -> tuple[object, str]:

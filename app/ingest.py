@@ -190,9 +190,64 @@ def _inside(row: dict, tables: list[dict]) -> bool:
                for t in tables)
 
 
-def _pdf_slide(page: pymupdf.Page, number: int) -> SlideIR:
+# Header and footer. Text that sits in the top or bottom band of the page on at least half of the
+# slides (and on at least MIN_RUNNING of them) is the deck's header or footer, such as the course
+# name, the lecturer or the page number. It is left out of the slide's content and of its title
+# (run d3273079eec2: "Dr. H. Hijazi" became the title of nine slides, page numbers were "lost text").
+EDGE_BAND = 0.15
+RUNNING_SHARE = 0.5
+MIN_RUNNING = 3
+
+
+def running_key(text: str) -> str:
+    """The same header or footer on every slide: case, spacing and numbers do not count."""
+    return re.sub(r"\d+", "#", " ".join(text.lower().split()))
+
+
+def find_running(edges: list[set[str]]) -> set[str]:
+    """Keys (running_key) of the texts found at the top or bottom edge of most slides.
+    `edges` holds, for each slide, the keys of the texts in its top and bottom bands."""
+    counts = Counter(key for keys in edges for key in keys)
+    need = max(MIN_RUNNING, RUNNING_SHARE * len(edges))
+    return {key for key, count in counts.items() if count >= need}
+
+
+def _at_edge(top: float, height: float) -> bool:
+    return top < EDGE_BAND * height or top > (1 - EDGE_BAND) * height
+
+
+def _pdf_parts(page: pymupdf.Page) -> dict:
     tables = _pdf_tables(page)
     paragraphs = _pdf_paragraphs([row for row in _pdf_rows(page) if not _inside(row, tables)], page.rect.width)
+    height = page.rect.height
+    edge = {running_key(p["text"]) for p in paragraphs if _at_edge(p["top"], height)}
+    return {"tables": tables, "paragraphs": paragraphs, "height": height, "edge": edge,
+            "pictures": len(page.get_images(full=True))}
+
+
+def _pdf_slides(doc: pymupdf.Document) -> tuple[list[SlideIR], list[str]]:
+    """Every page as a slide, without the header and footer. Also returns the header and footer texts left out."""
+    parts = [_pdf_parts(page) for page in doc]
+    running = find_running([part["edge"] for part in parts])
+    left_out: list[str] = []
+    for part in parts:
+        kept = []
+        for paragraph in part["paragraphs"]:
+            if _at_edge(paragraph["top"], part["height"]) and running_key(paragraph["text"]) in running:
+                left_out.append(paragraph["text"])
+            else:
+                kept.append(paragraph)
+        part["paragraphs"] = kept
+    return [_build_pdf_slide(part, index + 1) for index, part in enumerate(parts)], _distinct(left_out)
+
+
+def _pdf_slide(page: pymupdf.Page, number: int) -> SlideIR:
+    """One page read on its own, so with no header or footer left out (that needs the whole deck)."""
+    return _build_pdf_slide(_pdf_parts(page), number)
+
+
+def _build_pdf_slide(part: dict, number: int) -> SlideIR:
+    tables, paragraphs = part["tables"], part["paragraphs"]
 
     # The title is the topmost paragraph in the biggest font, plus the lines right under it in that font.
     title: list[int] = []
@@ -240,8 +295,7 @@ def _pdf_slide(page: pymupdf.Page, number: int) -> SlideIR:
             id=f"s{number}e{len(elements) + 1}", kind="text",
             text="\n".join(paragraph["text"] for paragraph in block),
             paragraphs=[Paragraph(text=p["text"], level=p["level"], bullet=p["bullet"]) for p in block]))
-    return SlideIR(number=number, title=title_text, elements=elements,
-                   pictures=len(page.get_images(full=True)))
+    return SlideIR(number=number, title=title_text, elements=elements, pictures=part["pictures"])
 
 
 def _render_pdf_pages(pdf_path: Path, out_dir: Path) -> list[str]:
@@ -274,12 +328,21 @@ def _pptx_bullet(shape, paragraph) -> bool:
     return shape.is_placeholder and shape.placeholder_format.type in (PP_PLACEHOLDER.BODY, PP_PLACEHOLDER.OBJECT)
 
 
-def _pptx_slides(path: Path) -> list[SlideIR]:
+def _pptx_slides(path: Path) -> tuple[list[SlideIR], list[str]]:
+    """Every slide, without the header and footer. Also returns the header and footer texts left out:
+    the footer, date and slide number placeholders, and text repeated at the edge of most slides."""
     from pptx import Presentation
+    from pptx.enum.shapes import PP_PLACEHOLDER
 
+    footer_kinds = (PP_PLACEHOLDER.FOOTER, PP_PLACEHOLDER.SLIDE_NUMBER, PP_PLACEHOLDER.DATE, PP_PLACEHOLDER.HEADER)
+    presentation = Presentation(str(path))
+    height = presentation.slide_height or 1
     slides = []
-    for number, slide in enumerate(Presentation(str(path)).slides, start=1):
+    edges: list[dict[str, str]] = []            # per slide, {element id: running_key} of the text at the edge
+    left_out: list[str] = []
+    for number, slide in enumerate(presentation.slides, start=1):
         elements: list[SlideElement] = []
+        edge: dict[str, str] = {}
         title_shape = slide.shapes.title
         title = _clean(title_shape.text_frame.text) if title_shape is not None and title_shape.has_text_frame else ""
         pictures = 0
@@ -299,6 +362,10 @@ def _pptx_slides(path: Path) -> list[SlideIR]:
                     continue
                 if not getattr(shape, "has_text_frame", False) or not shape.has_text_frame:
                     continue
+                if shape.is_placeholder and shape.placeholder_format.type in footer_kinds:
+                    if shape.text_frame.text.strip() and shape.placeholder_format.type != PP_PLACEHOLDER.SLIDE_NUMBER:
+                        left_out.append(_clean(shape.text_frame.text))
+                    continue
                 is_title = title_shape is not None and shape.shape_id == title_shape.shape_id
                 paragraphs = []
                 for p in shape.text_frame.paragraphs:
@@ -308,17 +375,37 @@ def _pptx_slides(path: Path) -> list[SlideIR]:
                                                     bullet=not is_title and _pptx_bullet(shape, p)))
                 if not paragraphs:
                     continue
-                elements.append(SlideElement(id=f"s{number}e{len(elements) + 1}",
-                                             kind="title" if is_title else "text",
-                                             text="\n".join(paragraph.text for paragraph in paragraphs),
-                                             paragraphs=paragraphs))
+                element = SlideElement(id=f"s{number}e{len(elements) + 1}", kind="title" if is_title else "text",
+                                       text="\n".join(paragraph.text for paragraph in paragraphs),
+                                       paragraphs=paragraphs)
+                elements.append(element)
+                if not is_title and shape.top is not None and _at_edge(shape.top, height):
+                    edge[element.id] = running_key(element.text)
 
         walk(slide.shapes)
         notes = ""
         if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
             notes = _clean(slide.notes_slide.notes_text_frame.text)
         slides.append(SlideIR(number=number, title=title, elements=elements, notes=notes, pictures=pictures))
-    return slides
+        edges.append(edge)
+
+    running = find_running([set(edge.values()) for edge in edges])
+    for slide, edge in zip(slides, edges):
+        gone = [element for element in slide.elements if edge.get(element.id) in running]
+        if gone:
+            left_out += [element.text for element in gone]
+            slide.elements = [element for element in slide.elements if element not in gone]
+            for index, element in enumerate(slide.elements, start=1):
+                element.id = f"s{slide.number}e{index}"
+    return slides, _distinct(left_out)
+
+
+def _distinct(texts: list[str]) -> list[str]:
+    """Each header or footer once, however its numbers change from slide to slide."""
+    seen: dict[str, str] = {}
+    for text in texts:
+        seen.setdefault(running_key(text), text)
+    return list(seen.values())
 
 
 def _pptx_to_pdf(pptx_path: Path, pdf_path: Path) -> str:
@@ -447,14 +534,14 @@ def ingest(source: Path, deck_id: str, original_name: str) -> Deck:
         with pymupdf.open(source) as doc:
             if doc.page_count > config.MAX_SLIDES:
                 raise ValueError(f"This deck has {doc.page_count} pages. The lab accepts up to {config.MAX_SLIDES}.")
-            slides = [_pdf_slide(page, index + 1) for index, page in enumerate(doc)]
+            slides, left_out = _pdf_slides(doc)
         lap("read_text")
         images = _render_pdf_pages(source, deck_dir)
         lap("render_images")
         figures.extract(source, slides, deck_dir)
         lap("figures")
     else:
-        slides = _pptx_slides(source)
+        slides, left_out = _pptx_slides(source)
         if len(slides) > config.MAX_SLIDES:
             raise ValueError(f"This deck has {len(slides)} slides. The lab accepts up to {config.MAX_SLIDES}.")
         lap("read_text")
@@ -477,11 +564,18 @@ def ingest(source: Path, deck_id: str, original_name: str) -> Deck:
         warnings.append(f"The deck has {len(slides)} slides but {len(images)} images were produced "
                         "(hidden slides are a common cause).")
 
+    if left_out:
+        words = [text for text in left_out if not re.fullmatch(r"[\d\s/|.-]+", text)]
+        shown = ", ".join(f'"{text[:60]}"' for text in words[:4]) + (" ..." if len(words) > 4 else "")
+        numbers = len(words) < len(left_out)
+        warnings.append("Left out of the content, as the header and footer repeated on most slides: "
+                        + (shown + (" and the page numbers" if numbers else "") if shown else "the page numbers") + ".")
+
     empty = [slide.number for slide in slides if not slide.elements]
     if empty:
         shown = ", ".join(map(str, empty[:12])) + (" ..." if len(empty) > 12 else "")
-        warnings.append(f"No text could be read from slide(s) {shown}. They are probably scanned images. "
-                        "Use the 'image' or 'both' slide input with a vision model for those.")
+        warnings.append(f"No text could be read from slide(s) {shown}. They hold only pictures, or are scanned "
+                        "images. Use the 'image' or 'both' slide input with a vision model for those.")
 
     if theme is None and images:
         theme = suggest_theme_from_images([deck_dir / name for name in images])

@@ -223,8 +223,8 @@ def check_lesson_text(html: str, source_texts: list[str], strictness: float, ui_
     per_slide: dict[int, list[int]] = {}           # slide number: [words kept, words]
     for original in source_texts:
         words = content_words(original)
-        if not words:
-            continue
+        if not words or all(word.isdigit() for word in tokens(original)):
+            continue                            # a block that is only a number is the old page number
         present = sum(1 for word in words if word in page_words)
         total += len(words)
         kept += present
