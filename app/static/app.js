@@ -407,6 +407,32 @@ async function refreshDeckList() {
     ...decks.map((d) => h("option", { value: d.id, text: `${d.name} (${d.slides} slides)` })));
 }
 
+async function deleteDeck() {
+  const select = $("deckSelect");
+  const status = $("deckStatus");
+  const id = select.value || (state.deck && state.deck.id);
+  if (!id) { status.textContent = "Choose a deck in the list first."; status.className = "status error"; return; }
+  const option = [...select.options].find((o) => o.value === id);
+  const name = option ? option.text : (state.deck && state.deck.name) || id;
+  if (!confirm(`Delete ${name}? Runs made from it are kept, without the original slide images.`)) return;
+  try {
+    await api(`/api/decks/${id}`, { method: "DELETE" });
+    if (state.deck && state.deck.id === id) {
+      state.deck = null;
+      state.selected = new Set();
+      $("deckBody").hidden = true;
+      $("deckWarnings").replaceChildren();
+      save();
+    }
+    status.textContent = "Deck deleted.";
+    status.className = "status ok";
+    await refreshDeckList();
+  } catch (error) {
+    status.textContent = error.message;
+    status.className = "status error";
+  }
+}
+
 async function uploadDeck() {
   const file = $("file").files[0];
   const status = $("deckStatus");
@@ -1182,6 +1208,7 @@ async function init() {
   });
   $("resetKnobs").addEventListener("click", () => { resetKnobs(); save(); renderKnobs(); });
   $("upload").addEventListener("click", uploadDeck);
+  $("deleteDeck").addEventListener("click", deleteDeck);
   $("deckSelect").addEventListener("change", async (e) => {
     if (!e.target.value) return;
     try { setDeck(await api(`/api/decks/${e.target.value}`), false); $("deckStatus").textContent = ""; }

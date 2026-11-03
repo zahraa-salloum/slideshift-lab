@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import shutil
 import uuid
 from pathlib import Path
 
@@ -120,6 +121,16 @@ def get_deck(deck_id: str) -> dict:
         return pipeline.load_deck(_check_id(deck_id)).model_dump()
     except KeyError as error:
         raise HTTPException(404, str(error)) from error
+
+
+@app.delete("/api/decks/{deck_id}")
+def delete_deck(deck_id: str) -> dict:
+    # Runs made from the deck are kept. They show without the original slide images.
+    folder = config.DECKS_DIR / _check_id(deck_id)
+    if not (folder / "deck.json").exists():
+        raise HTTPException(404, "No such deck")
+    shutil.rmtree(folder)
+    return {"deleted": deck_id}
 
 
 @app.get("/api/decks/{deck_id}/slides/{number}.png")
