@@ -21,6 +21,11 @@ from app.llm import LLMError, call_llm
 
 fake = FastAPI()
 CALLS = {"numbers_stream": 0, "numbers_plain": 0}
+QUOTA_CALLS = {"per_minute": 0, "per_day": 0}
+# The end of a real Gemini 429 body, past the 500 characters kept for the error message.
+GEMINI_429 = [{"error": {"code": 429, "message": "You exceeded your current quota. " + "x" * 600,
+                         "details": [{"violations": [{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},
+                                     {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "1s"}]}}]
 PIECES = ["Hello", " from", " the", " fake", " model"]
 
 
@@ -77,6 +82,15 @@ async def completions(kind: str, request: Request):
     if kind == "rate_limited":                 # like Cloudflare when the daily allowance is used up
         return JSONResponse({"error": "daily free allocation used up"}, status_code=429,
                             headers={"retry-after": "0"})
+    if kind == "per_minute":                   # like Gemini's free tier: 15 a minute, the wait in the body
+        QUOTA_CALLS["per_minute"] += 1
+        if QUOTA_CALLS["per_minute"] == 1:
+            return JSONResponse(GEMINI_429, status_code=429)
+        return _stream(with_usage=True) if body.get("stream") else _plain()
+    if kind == "per_day":
+        QUOTA_CALLS["per_day"] += 1
+        body_429 = json.loads(json.dumps(GEMINI_429).replace("PerMinute", "PerDay"))
+        return JSONResponse(body_429, status_code=429)
     if kind == "server_down":
         return JSONResponse({"error": "internal error"}, status_code=500, headers={"retry-after": "0"})
     if kind == "bad_key":
@@ -192,3 +206,30 @@ def test_missing_key_has_its_error_type():
     with pytest.raises(LLMError) as error:
         call_llm(provider, "fake-model", "system", "user", [], knob_defs.defaults())
     assert error.value.error_type == "auth"
+
+
+def test_per_minute_quota_waits_the_delay_in_the_body(base_url):
+    """Gemini's 429 names the wait in its body, not in a header. Run c857eb6220db lost 11 figure
+    readings because the client waited 2 and 4 seconds and gave up."""
+    result = ask(base_url, "per_minute")
+    assert result.text == "".join(PIECES)
+    assert result.retries == 1
+    assert QUOTA_CALLS["per_minute"] == 2
+
+
+def test_per_day_quota_is_not_retried(base_url):
+    with pytest.raises(LLMError) as error:
+        ask(base_url, "per_day")
+    assert error.value.error_type == "rate_limit"
+    assert QUOTA_CALLS["per_day"] == 1
+
+
+@pytest.mark.parametrize("headers, text, wait", [
+    ({"retry-after": "7"}, "", "7"),
+    ({}, '{"retryDelay": "37.2s"}', "38"),
+    ({}, "Please retry in 12.5s.", "13"),
+    ({}, '"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"', llm.NO_RETRY),
+    ({}, "busy", ""),
+])
+def test_retry_wait(headers, text, wait):
+    assert llm.retry_wait(headers, text) == wait

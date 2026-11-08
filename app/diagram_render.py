@@ -428,12 +428,39 @@ FORBIDDEN_LATEX = re.compile(r"\\(color|textcolor|colorbox|fcolorbox|pagecolor|h
                              r"includegraphics|cssId|require|def|newcommand|input|include)\b")
 _TAG = re.compile(r"<\s*/?\s*([a-zA-Z][\w:-]*)([^>]*)>")
 _ATTRIBUTE = re.compile(r'([a-zA-Z][\w:-]*)\s*=\s*"([^"]*)"')
+# Commands whose argument is copied into the MathML as it is, with no escaping.
+_TEXT_COMMAND = re.compile(r"\\(?:text\w*|mbox|hbox|operatorname\*?)\s*\{")
+
+
+def _text_arguments(latex: str) -> list[str]:
+    """The arguments of the text commands, braces matched."""
+    found = []
+    for match in _TEXT_COMMAND.finditer(latex):
+        depth, start = 1, match.end()
+        for position in range(start, len(latex)):
+            if latex[position] == "{" and latex[position - 1] != "\\":
+                depth += 1
+            elif latex[position] == "}" and latex[position - 1] != "\\":
+                depth -= 1
+                if depth == 0:
+                    found.append(latex[start:position])
+                    break
+        else:
+            found.append(latex[start:])
+    return found
 
 
 def latex_to_mathml(latex: str) -> str:
-    """MathML for one equation, or DiagramError. Only plain MathML with no colors or links is kept."""
-    if FORBIDDEN_LATEX.search(latex) or any(c in latex for c in "<>&\"'"):
+    """MathML for one equation, or DiagramError. Only plain MathML with no colors or links is kept.
+
+    In math the converter writes ' < > as entities (a prime, less than, greater than), so they are
+    allowed. Inside \\text{} it copies text as it is, so < and > there are refused (an apostrophe
+    in text is harmless, it never reaches an attribute).
+    A prime was refused before, so every g'(z) fell back to its picture (run c857eb6220db)."""
+    if (FORBIDDEN_LATEX.search(latex) or any(c in latex for c in "&\"")
+            or any(c in argument for argument in _text_arguments(latex) for c in "<>")):
         raise DiagramError("the equation uses commands that are not allowed (colors, links or markup)")
+    latex = latex.replace("<", r" \lt ").replace(">", r" \gt ")
     depth = 0
     for brace in re.findall(r"(?<!\\)[{}]", latex):     # the converter quietly accepts a missing brace
         depth += 1 if brace == "{" else -1

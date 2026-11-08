@@ -133,11 +133,26 @@ def test_latex_becomes_plain_mathml():
 
 
 @pytest.mark.parametrize("latex", [r"\color{red}{x}", r"\textcolor{#ff0000}{x}", r"\href{javascript:alert(1)}{x}",
-                                   "<script>alert(1)</script>", r"\frac{a"])
+                                   r"\text{<script>alert(1)</script>}", r"\mbox{a<b}", r"\text{\textbf{<b>}}",
+                                   r"\frac{a"])
 def test_latex_with_colors_links_markup_or_errors_is_refused(latex):
     """A model writing \\color{red} would bring back the wrong red (the instructor's first failure)."""
     with pytest.raises(diagram_render.DiagramError):
         diagram_render.latex_to_mathml(latex)
+
+
+@pytest.mark.parametrize("latex, symbol", [
+    (r"\delta^{(2)} = (\Theta^{(2)})^T \delta^{(3)} .* g'(z^{(2)})", "&#x02032;"),     # a prime
+    (r"x < 0", "&#x0003C;"), (r"y > 1", "&#x0003E;"), (r"\text{if } x<0", "&#x0003C;"),
+])
+def test_primes_and_comparisons_in_math_are_drawn(latex, symbol):
+    """Run c857eb6220db: every g'(z) was refused as markup, so 11 equations kept their picture."""
+    assert symbol in diagram_render.latex_to_mathml(latex)
+
+
+def test_markup_written_in_math_becomes_symbols_not_tags():
+    markup = diagram_render.latex_to_mathml("<script>alert(1)</script>")
+    assert "<script" not in markup and "&#x0003C;" in markup
 
 
 # ------------------------------------------------------------- function plots

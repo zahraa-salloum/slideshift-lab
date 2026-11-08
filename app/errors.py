@@ -5,8 +5,8 @@ format check. A browser problem is tagged on the layout check. summarise() count
 """
 from __future__ import annotations
 
-from .replies import (BAD_PATCH, COLUMN_RESTORED, COMPONENT_NAMED, EXTRA_TEXT, FIGURE_DROPPED, FULL_PLAN,
-                      LEAD_DROPPED, MISSING_FIELDS, NO_MARKER, POINTS_MOVED, WRONG_MARKER)
+from .replies import (BAD_PATCH, COLUMN_RESTORED, COMPONENT_NAMED, EXTRA_TEXT, FIGURE_DROPPED, FIGURE_PLACED,
+                      FULL_PLAN, LEAD_DROPPED, MISSING_FIELDS, NO_MARKER, POINTS_MOVED, WRONG_MARKER)
 
 LABELS = {
     # The model call failed, so there is no reply.
@@ -26,6 +26,7 @@ LABELS = {
     "points_moved": "Points written as text, turned into a list by code",
     "component_named": "Section had no component name, filled in by code",
     "figure_dropped": "Figure id not on the slides, left out by code",
+    "figure_placed": "Figure left out of the plan, placed with its slide by code",
     "lead_dropped": "Lead in line not on the slides, left out by code",
     "column_restored": "Rank column left out of a table, put back by code",
     "missing_fields": "Section without source slides or reason",
@@ -55,6 +56,7 @@ _REPLY_STARTS = (
     (POINTS_MOVED, "points_moved"),
     (COMPONENT_NAMED, "component_named"),
     (FIGURE_DROPPED, "figure_dropped"),
+    (FIGURE_PLACED, "figure_placed"),
     (LEAD_DROPPED, "lead_dropped"),
     (COLUMN_RESTORED, "column_restored"),
     (MISSING_FIELDS, "missing_fields"),

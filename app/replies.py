@@ -13,6 +13,7 @@ EXTRA_TEXT = "Extra text after the JSON was ignored"      # errors.py counts thi
 POINTS_MOVED = "Points written as text were turned into a list by code"     # and this as "points_moved"
 COMPONENT_NAMED = "Missing component names were filled in by code"         # and this as "component_named"
 FIGURE_DROPPED = "Figure ids that are not figures of these slides were left out by code"   # "figure_dropped"
+FIGURE_PLACED = "Figures the plan left out were placed by code with their slide"     # "figure_placed"
 LEAD_DROPPED = "A lead in line that is not on the slides was left out by code"     # "lead_dropped"
 COLUMN_RESTORED = "A rank column the plan left out was put back from the slide by code"  # "column_restored"
 FULL_PLAN = "The repair returned the whole plan instead of only its changes, so the whole plan was used"  # "full_plan"

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import base64
 import json
+import math
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -19,6 +21,11 @@ TIMEOUT_SECONDS = 180
 MAX_ATTEMPTS = 3
 RETRY_STATUS = {408, 429, 500, 502, 503, 504}
 MAX_MODEL_PAGES = 10
+# Gemini's free tier allows 15 requests a minute and says how long to wait in the reply body
+# ("retryDelay": "37s"), not in a header. Waiting only 2 and 4 seconds lost 11 figure readings
+# of 119 to HTTP 429 (run c857eb6220db).
+MAX_WAIT_SECONDS = 65
+NO_RETRY = "no-retry"
 STREAM_REFUSED = {400, 404, 405, 415, 422, 501}     # answers that mean "ask without streaming"
 
 
@@ -252,7 +259,9 @@ def _send_openai(provider: dict, body: dict, modes: list[str], prompt_chars: int
                 continue                      # a different way of asking, not a retry
             if status not in RETRY_STATUS:
                 break
-            if wait.isdigit() and int(wait) <= 20:
+            if wait == NO_RETRY:
+                break
+            if wait.isdigit() and int(wait) <= MAX_WAIT_SECONDS:
                 time.sleep(int(wait))
                 attempt += 1
                 continue
@@ -260,6 +269,23 @@ def _send_openai(provider: dict, body: dict, modes: list[str], prompt_chars: int
         if attempt < MAX_ATTEMPTS:
             time.sleep(2 * attempt)
     raise LLMError(last_error, last_type)
+
+
+_RETRY_DELAY = re.compile(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"|retry in (\d+(?:\.\d+)?)\s*s', re.IGNORECASE)
+
+
+def retry_wait(headers, text: str) -> str:
+    """Seconds to wait before asking again, as text: the retry-after header, or the delay the reply
+    body names. NO_RETRY for a quota for the whole day, since waiting a minute does not help."""
+    if re.search(r"per\s*day", text, re.IGNORECASE):
+        return NO_RETRY
+    header = (headers.get("retry-after", "") or "").strip()
+    if header.isdigit():
+        return header
+    match = _RETRY_DELAY.search(text)
+    if match:
+        return str(math.ceil(float(match.group(1) or match.group(2))))
+    return header
 
 
 class _StreamNotText(Exception):
@@ -312,7 +338,7 @@ def _openai_request(url: str, body: dict, headers: dict, mode: str,
     if mode == "plain":
         response = httpx.post(url, json=body, headers=headers, timeout=TIMEOUT_SECONDS)
         if response.status_code >= 300:
-            return None, response.status_code, response.text[:500], response.headers.get("retry-after", "")
+            return None, response.status_code, response.text[:500], retry_wait(response.headers, response.text)
         return _parse_openai(response), 200, "", ""
 
     payload = {**body, "stream": True}
@@ -326,7 +352,7 @@ def _openai_request(url: str, body: dict, headers: dict, mode: str,
     with httpx.stream("POST", url, json=payload, headers=headers, timeout=TIMEOUT_SECONDS) as response:
         if response.status_code >= 300:
             response.read()
-            return None, response.status_code, response.text[:500], response.headers.get("retry-after", "")
+            return None, response.status_code, response.text[:500], retry_wait(response.headers, response.text)
         for line in response.iter_lines():
             if not line.startswith("data:"):
                 continue

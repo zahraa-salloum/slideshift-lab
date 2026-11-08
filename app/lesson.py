@@ -937,6 +937,27 @@ def _kept_text_checks(plan: "LessonPlan", slides: list[SlideIR], html: str, sour
 LEAD_COMPONENTS = ("key_points", "steps", "flip_cards", "table", "cards", "tabs", "compare", "reveal")
 
 
+def _place_left_out_figures(plan: "LessonPlan", slides: list[SlideIR]) -> list[str]:
+    """Put a figure the plan never listed into a section made from its slide. The model wrote the
+    slide's text into a text or list section and left its figures out, and the repair did not add
+    them back (8 figures, run c857eb6220db). The most specific section wins (the fewest slides),
+    a quiz is skipped. A figure whose slide has no section stays missing, so the check still fails."""
+    listed = {figure_id for section in plan.sections for figure_id in section.figures}
+    placed = []
+    for slide in slides:
+        for figure in slide.figures:
+            if figure.id in listed:
+                continue
+            homes = [section for section in plan.sections
+                     if slide.number in section.source_slides and section.component != "quiz"]
+            if not homes:
+                continue
+            min(homes, key=lambda section: len(section.source_slides)).figures.append(figure.id)
+            listed.add(figure.id)
+            placed.append(figure.id)
+    return [f"{replies.FIGURE_PLACED}: {', '.join(placed)}."] if placed else []
+
+
 def _drop_made_up_leads(plan: "LessonPlan", slides: list[SlideIR], knobs: dict) -> list[str]:
     """Leave out a lead in line above a list, cards or a table that is not on the slides. Run after run
     the model wrote its own ("Topics considered in this section include:", run 8badce5a4fb2), also with
@@ -1083,7 +1104,7 @@ def evaluate(reply: str | None, slides: list[SlideIR], theme: Theme, knobs: dict
         # A figure section with no figure and no text left has nothing to show.
         plan.sections = [section for section in plan.sections
                          if not (section.component == "figure" and not section.figures and not section.text.strip())]
-        problems = problems + figure_tools.dropped_note(dropped)
+        problems = problems + figure_tools.dropped_note(dropped) + _place_left_out_figures(plan, slides)
         problems = problems + _drop_made_up_leads(plan, slides, knobs) + _restore_rank_columns(plan, slides)
         problems = problems + _missing_plan_fields(plan)
         ids = with_ids([{"id": section.id} for section in plan.sections])

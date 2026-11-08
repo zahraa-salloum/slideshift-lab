@@ -11,7 +11,7 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-from app import figures, knobs as knob_defs, lesson, mock
+from app import errors, figures, knobs as knob_defs, lesson, mock
 from app.checks import LayoutChecker
 from app.ingest import _pdf_slide
 from app.pipeline import evaluate, format_slide
@@ -187,11 +187,25 @@ def test_a_lesson_with_all_figures_passes_every_check_at_every_width(deck, brows
     assert outcome["html"].count("<img") == 3
 
 
-def test_a_lesson_that_drops_a_figure_fails(deck):
+def test_a_figure_the_plan_left_out_is_placed_with_its_slide(deck):
+    """Run c857eb6220db: 8 figures were never listed, the slide text went into text sections, and
+    the repair did not put them back. Code puts each one in the section made from its slide."""
     slides, sources = deck
     knobs = knob_defs.validate({"lesson_components": list(lesson.COMPONENTS)})
-    check = figure_check(lesson.evaluate(full_plan(slides, first_figures=()), slides, THEME, knobs, None, False,
-                                         sources)["checks"])
+    outcome = lesson.evaluate(full_plan(slides, first_figures=()), slides, THEME, knobs, None, False, sources)
+    checks = {check["name"]: check for check in outcome["checks"]}
+    assert checks["figures"]["status"] == "pass"
+    assert outcome["spec"]["sections"][0]["figures"] == ["s1f1"]
+    assert checks["format"]["status"] == "warn"
+    assert errors.reply_type(checks["format"]["findings"][0]["detail"]) == "figure_placed"
+
+
+def test_a_figure_whose_slide_has_no_section_still_fails(deck):
+    slides, sources = deck
+    knobs = knob_defs.validate({"lesson_components": list(lesson.COMPONENTS)})
+    plan = json.loads(full_plan(slides, first_figures=()))
+    plan["sections"][0]["source_slides"] = [2]                    # nothing made from slide 1 now
+    check = figure_check(lesson.evaluate(json.dumps(plan), slides, THEME, knobs, None, False, sources)["checks"])
     assert check["status"] == "fail" and "s1f1" in check["findings"][0]["detail"]
 
 
