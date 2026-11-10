@@ -5,8 +5,4 @@ __pycache__/
 .pytest_cache/
 *.pyc
 samples/_work/
-BEFORE_MAIN_PROJECT.md
-CHECKS_PROPOSAL.md
 project announcement/
-FAILURE_TESTS.md
-AGENTS.md
