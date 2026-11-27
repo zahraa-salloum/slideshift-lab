@@ -1,0 +1,323 @@
+{
+ "usage": {
+  "completion_tokens": 867,
+  "prompt_tokens": 2369,
+  "total_tokens": 3236
+ },
+ "beats": [
+  {
+   "beat": 1,
+   "title": "Atoms and Nuclear Physics",
+   "search": "atom structure diagram",
+   "looks_like": "A diagram showing the general structure of an atom with a nucleus and electrons.",
+   "picture": null,
+   "verdict": null,
+   "refused": [
+    {
+     "title": "File:Estructura de Lewis del trifluoruro de boro.svg",
+     "kind": "diagram",
+     "good": 0.99,
+     "match": 0.275,
+     "named": false,
+     "accepted": false
+    },
+    {
+     "title": "File:Estructura de Lewis ion nitrato.svg",
+     "kind": "diagram",
+     "good": 0.99,
+     "match": 0.294,
+     "named": false,
+     "accepted": false
+    },
+    {
+     "title": "File:Estructura de Lewis óxido de magnesio.svg",
+     "kind": "illustration",
+     "good": 0.93,
+     "match": 0.278,
+     "named": false,
+     "accepted": false
+    },
+    {
+     "title": "File:Estructura de resonancia de Lewis del ion nitrato.svg",
+     "kind": "diagram",
+     "good": 0.98,
+     "match": 0.287,
+     "named": false,
+     "accepted": false
+    },
+    {
+     "title": "File:H-atom-3.jpg",
+     "kind": "chart",
+     "good": 0.97,
+     "match": 0.253,
+     "named": true,
+     "accepted": false
+    },
+    {
+     "title": "File:Hydrogen fine structure energy 2.svg",
+     "kind": "chart",
+     "good": 0.98,
+     "match": 0.236,
+     "named": true,
+     "accepted": false
+    }
+   ],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 2,
+   "title": "The Nuclear Structure of the Atom",
+   "search": "atomic nucleus structure diagram",
+   "looks_like": "A diagram showing protons and neutrons inside an atomic nucleus.",
+   "picture": null,
+   "verdict": null,
+   "refused": [
+    {
+     "title": "File:Merging galaxy NGC 7252 From the Ground (left) and From Hubble (right) (1993-11-100).jpg",
+     "kind": "diagram",
+     "good": 0.86,
+     "match": 0.185,
+     "named": false,
+     "accepted": false
+    },
+    {
+     "title": "File:Merging galaxy NGC 7252 From the Ground (left) and From Hubble (right) (1993-11-100).tiff",
+     "kind": "diagram",
+     "good": 0.85,
+     "match": 0.188,
+     "named": false,
+     "accepted": false
+    },
+    {
+     "title": "File:WORLD OF THE ELEMENTS.jpg",
+     "kind": "table",
+     "good": 0.08,
+     "match": 0.15,
+     "named": false,
+     "accepted": false
+    }
+   ],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 3,
+   "title": "Atomic Model Structure",
+   "search": "Bohr model atom diagram",
+   "looks_like": "An atomic model showing a central nucleus with electrons in orbits.",
+   "picture": "book figure",
+   "verdict": null,
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 4,
+   "title": "Basic Model and Notation",
+   "search": "oxygen atom nuclide notation diagram",
+   "looks_like": "An atomic notation diagram showing mass number and atomic number for oxygen.",
+   "picture": null,
+   "verdict": null,
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 5,
+   "title": "The Subatomic Particles",
+   "search": "subatomic particles table proton neutron electron",
+   "looks_like": "A table detailing the relative mass, charge, and location of protons, neutrons, and electrons.",
+   "picture": null,
+   "verdict": null,
+   "refused": [],
+   "chart": "from the book table",
+   "chart_type": "bars"
+  },
+  {
+   "beat": 6,
+   "title": "Particles in Nuclear Reactions",
+   "search": "nuclear reaction particles alpha beta neutron",
+   "looks_like": "A chart showing symbols and nuclear notation for protons, neutrons, electrons, and alpha particles.",
+   "picture": null,
+   "verdict": null,
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 7,
+   "title": "Chemical vs. Nuclear Reactions",
+   "search": "chemical vs nuclear reaction comparison",
+   "looks_like": "An educational diagram contrasting chemical electron bonding with nuclear energy release.",
+   "picture": "book figure",
+   "verdict": null,
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 8,
+   "title": "A Brief History: Dalton's Atomic Theory",
+   "search": "Dalton atomic theory model illustration",
+   "looks_like": "Sphere models representing Dalton's solid indivisible atoms and compounds.",
+   "picture": null,
+   "verdict": null,
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 9,
+   "title": "A Brief History: J. J. Thomson",
+   "search": "Thomson plum pudding model atom",
+   "looks_like": "A sphere of positive charge with embedded negative electrons representing the plum pudding model.",
+   "picture": "File:Plum pudding atom.svg",
+   "verdict": {
+    "kind": "illustration",
+    "good": 0.87,
+    "match": 0.321,
+    "named": true
+   },
+   "refused": [
+    {
+     "title": "File:BeiserElectronMomentumTransfer.png",
+     "kind": "chart",
+     "good": 1.0,
+     "match": 0.299,
+     "named": false,
+     "accepted": false
+    },
+    {
+     "title": "File:Thomson corpuscular theory of matter fig25.jpg",
+     "kind": "illustration",
+     "good": 0.7,
+     "match": 0.249,
+     "named": true,
+     "accepted": false
+    },
+    {
+     "title": "File:Geiger-Marsden experiment expectation and result.svg",
+     "kind": "diagram",
+     "good": 0.92,
+     "match": 0.246,
+     "named": false,
+     "accepted": false
+    }
+   ],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 10,
+   "title": "Rutherford's Gold Foil Experiment",
+   "search": "Rutherford gold foil experiment diagram",
+   "looks_like": "A diagram showing alpha particles passing through gold foil with some particles deflecting at large angles.",
+   "picture": "book figure",
+   "verdict": null,
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 11,
+   "title": "Rutherford's Model and Discoveries",
+   "search": "alpha particle scattering gold foil experiment",
+   "looks_like": "A physics diagram illustrating alpha particle trajectories scattering off a gold atom nucleus.",
+   "picture": "File:Rutherford gold foil experiment results.svg",
+   "verdict": {
+    "kind": "illustration",
+    "good": 1.0,
+    "match": 0.36,
+    "named": true
+   },
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 12,
+   "title": "Evidence and Conclusions",
+   "search": "Rutherford scattering experiment evidence diagram",
+   "looks_like": "A diagram connecting alpha particle deflection angles to nuclear properties.",
+   "picture": null,
+   "verdict": null,
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 13,
+   "title": "Evolution of the Atomic Model",
+   "search": "evolution of atomic model timeline",
+   "looks_like": "A progression of atomic models from Dalton to Thomson, Rutherford, and Bohr.",
+   "picture": null,
+   "verdict": null,
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 14,
+   "title": "Stability and Radioactivity",
+   "search": "radioactive decay process diagram",
+   "looks_like": "A diagram showing an unstable atomic nucleus decaying and emitting radiation.",
+   "picture": null,
+   "verdict": null,
+   "refused": [
+    {
+     "title": "File:Lead Cycle Updated.jpg",
+     "kind": "diagram",
+     "good": 0.99,
+     "match": 0.239,
+     "named": false,
+     "accepted": false
+    }
+   ],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 15,
+   "title": "Nuclear Stability Graph",
+   "search": "neutron proton stability chart nuclear chart",
+   "looks_like": "A graph plotting number of neutrons versus number of protons showing the belt of stability.",
+   "picture": "book figure",
+   "verdict": null,
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 16,
+   "title": "Nuclear Composition and Equations",
+   "search": "alpha beta gamma radiation emission diagram",
+   "looks_like": "A diagram showing an unstable nucleus emitting alpha, beta, and gamma rays.",
+   "picture": null,
+   "verdict": null,
+   "refused": [],
+   "chart": "no chart",
+   "chart_type": null
+  },
+  {
+   "beat": 17,
+   "title": "Isotopes of Hydrogen and Carbon",
+   "search": "isotopes of hydrogen carbon nuclei diagram",
+   "looks_like": "Diagrams comparing nuclei of different isotopes showing identical protons and varying neutrons.",
+   "picture": null,
+   "verdict": null,
+   "refused": [
+    {
+     "title": "File:Binding energy curve - common isotopes.svg",
+     "kind": "diagram",
+     "good": 0.96,
+     "match": 0.229,
+     "named": true,
+     "accepted": false
+    }
+   ],
+   "chart": "no chart",
+   "chart_type": null
+  }
+ ]
+}

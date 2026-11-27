@@ -145,6 +145,10 @@ def generate(context: dict, knobs: dict, system: str, user_text: str) -> str:
     if context.get("mode") in ("edit_lesson", "edit_template"):
         from .patches import mock_reply as patch_reply    # a change made through a prompt (patches.py)
         return patch_reply(context)
+    if context.get("mode") == "video":
+        from .video import mock_reply as video_reply   # the script of an explainer video (video.py)
+        salt = seed if seed is not None else time.time_ns()
+        return video_reply(context, knobs, sloppy, random.Random(f"{salt}-video-{context.get('attempt', 0)}"))
     if context.get("mode") == "diagram":
         from .diagrams import mock_reply   # imported here, as for lesson mode
         return mock_reply(context, knobs, sloppy)

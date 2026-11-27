@@ -174,6 +174,18 @@ new picture could only make less exact.
   without deleted slides. The PPTX holds one picture of each slide on a 16:9
   slide, so it looks exactly like the page but its text can not be edited in
   PowerPoint yet.
+- **Explainer video:** a lesson card has **Make a video**, for a small deck
+  (see the Explainer video settings). It follows the approach of
+  [Papermorph](https://github.com/DozenTwelve/Papermorph) (MIT): a script,
+  a voice with a timing for each word, the page shown to those timings. The
+  model writes only the script (what to say over each section and which of
+  its phrases to highlight). Code checks that the narration comes from the
+  slides, then makes the voice (`app/tts.py`: the Windows voice offline, the
+  Edge voice through edge-tts, or silent), draws each frame from the lesson
+  page with the phrase marked in the accent color, and writes a player page
+  (one HTML file), captions as .srt and, when ffmpeg is found, an MP4. The
+  video sits beside the PDF and the PowerPoint, not inside them. Code is in
+  `app/video.py` and `app/checks/narration.py`.
 
 - **Components the model may choose** is a list of checkboxes. Untick what
   you do not want. The quiz is unticked by default. A plan that uses an

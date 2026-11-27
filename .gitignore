@@ -1,6 +1,7 @@
 .venv/
 .env
 data/
+docs/video_reference/**/*.mp4
 __pycache__/
 .pytest_cache/
 *.pyc

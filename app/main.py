@@ -12,7 +12,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, edits, errors, export, ingest, knobs, llm, palettes, patches, pipeline, tools
+from . import config, edits, errors, export, ingest, knobs, llm, palettes, patches, pipeline, tools, video
 from .checks import LayoutChecker
 from .schemas import RunRequest
 
@@ -23,6 +23,8 @@ app = FastAPI(title="SlideShift Lab", docs_url="/api/docs", redoc_url=None)
 # no access to this app and no network access.
 SLIDE_CSP = ("sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; "
              "script-src 'unsafe-inline'; img-src data:; font-src data:")
+# The video player (video.py) also plays its voice, which is inside the page as data.
+VIDEO_CSP = SLIDE_CSP + "; media-src data:"
 CSV_KNOBS = ["output_mode", "input_mode", "temperature", "top_p", "top_k", "seed", "max_tokens", "effort",
              "enhancement", "slides_per_call", "deck_context", "context_before", "context_after", "repeats", "repair_loops", "auto_fit", "auto_nest", "figure_mode", "instruction_style",
              "lesson_part_size", "lesson_part_split", "lesson_repair_input", "use_tools", "max_tool_calls"]
@@ -270,6 +272,27 @@ def patch_page(run_id: str, which: str) -> Response:
         raise HTTPException(404, "No preview")
     return HTMLResponse(path.read_text(encoding="utf-8"),
                         headers={"Content-Security-Policy": SLIDE_CSP, "X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/api/runs/{run_id}/video")
+def make_video(run_id: str, request: dict) -> dict:
+    """A short narrated video of a lesson result: one model call for the script (and repairs), then voice,
+    frames and files made by code."""
+    return _patch_call(video.make, _check_id(run_id), request)
+
+
+@app.get("/api/runs/{run_id}/video.{kind}")
+def video_file(run_id: str, kind: str, download: bool = False) -> Response:
+    if kind not in ("html", "mp4", "srt"):
+        raise HTTPException(404, "Not found")
+    path = config.RUNS_DIR / _check_id(run_id) / f"video.{kind}"
+    if not path.exists():
+        raise HTTPException(404, "No video for this run")
+    headers = {"Content-Security-Policy": VIDEO_CSP, "X-Content-Type-Options": "nosniff"}
+    if download or kind != "html":
+        headers["Content-Disposition"] = f'attachment; filename="lesson_video_{run_id}.{kind}"'
+    media = {"html": "text/html; charset=utf-8", "mp4": "video/mp4", "srt": "text/plain; charset=utf-8"}[kind]
+    return Response(path.read_bytes(), media_type=media, headers=headers)
 
 
 @app.get("/api/runs/{run_id}/images/{name}")

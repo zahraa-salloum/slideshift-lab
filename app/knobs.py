@@ -469,6 +469,68 @@ KNOBS: list[dict[str, Any]] = [
             ["18 or more", "Strict. Dense slides will fail and should be split."],
         ],
     },
+    # ------------------------------------------------------- explainer video
+    {
+        "key": "video_voice", "group": "Explainer video", "label": "Voice",
+        "type": "select", "default": "windows",
+        "options": [["windows", "Windows voice (offline)"], ["edge", "Edge voice (online, edge-tts)"],
+                    ["mock", "Silent (for tests)"]],
+        "help": "Who reads the narration of a lesson's explainer video (Make a video, after a lesson run). The model writes only the script, code makes the voice, the frames and the file.",
+        "expect": [
+            ["windows", "Built into Windows, works with no network. A plain voice. Word timings are estimated from word length, so highlights can be a little early or late."],
+            ["edge", "A natural voice with an exact timing for every word. Needs the edge-tts package and the network, and sends the narration text to Microsoft."],
+            ["silent", "No sound, evenly timed captions. For tests and for checking the script and frames only."],
+        ],
+    },
+    {
+        "key": "video_max_slides", "group": "Explainer video", "label": "Largest deck for a video (slides)",
+        "type": "int", "min": 1, "max": 40, "step": 1, "default": 10,
+        "help": "A video is only offered for a small deck. A larger lesson is refused before any model call.",
+        "expect": [
+            ["5", "Very short decks only. About one minute of video."],
+            ["10", "The default. One to three minutes."],
+            ["20 or more", "Long videos. Frames, voice and the player file grow with every slide."],
+        ],
+    },
+    {
+        "key": "video_max_seconds", "group": "Explainer video", "label": "Longest video (seconds)",
+        "type": "int", "min": 30, "max": 600, "step": 10, "default": 180,
+        "help": "A script estimated to run longer fails the video length check and goes to the repair loop.",
+        "expect": [
+            ["60 to 120", "Forces a very short summary. Small models may drop sections."],
+            ["180", "The default. Room for one or two sentences per section."],
+            ["300 or more", "Long narration. More chance of words that are not on the slides."],
+        ],
+    },
+    {
+        "key": "video_scene_words", "group": "Explainer video", "label": "Words per scene",
+        "type": "int", "min": 10, "max": 120, "step": 5, "default": 45,
+        "help": "The most words the model may say over one section. Sent in the prompt.",
+        "expect": [
+            ["20", "One short sentence per section."],
+            ["45", "Two or three sentences."],
+            ["80 or more", "The voice reads almost the whole section."],
+        ],
+    },
+    {
+        "key": "narration_strictness", "group": "Explainer video", "label": "Narration match strictness",
+        "type": "number", "min": 0.5, "max": 1, "step": 0.05, "default": 0.8,
+        "help": "Share of the content words of each spoken scene that must be on the slides. Guiding words such as \"let us look at\" and \"next\" are always allowed. Numbers must match the slides exactly.",
+        "expect": [
+            ["1.0", "Only slide words. Most natural narration fails."],
+            ["0.8", "The default. Allows a short linking phrase, catches an invented sentence."],
+            ["0.6", "Loose. A made up example can pass."],
+        ],
+    },
+    {
+        "key": "video_mp4", "group": "Explainer video", "label": "Also make an MP4",
+        "type": "bool", "default": True,
+        "help": "The player page (one HTML file) is always made. The MP4 needs ffmpeg, found on the PATH or through the imageio-ffmpeg package.",
+        "expect": [
+            ["on", "An MP4 and .srt captions to download, for an LMS or a phone."],
+            ["off", "Only the player page. Faster."],
+        ],
+    },
     # -------------------------------------------------------------- prompts
     {
         "key": "instruction_style", "group": "Prompts", "label": "Instruction style",

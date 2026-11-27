@@ -33,7 +33,7 @@ Favour reliability, checks and measurable evidence over new features.
 
 ```
 run.bat                                   start the lab at http://127.0.0.1:8765
-.venv\Scripts\python.exe -m pytest        run the tests (576, none call a real model)
+.venv\Scripts\python.exe -m pytest        run the tests (602, none call a real model)
 ```
 
 The lab loads code once. After any code change it must be restarted.
@@ -53,6 +53,9 @@ app/tools.py           tools the model may call (Use tools knob): check_output, 
 app/edits.py           edits after a run (delete a section or slide, keep original figure, chart numbers, new picture, undo), page built and checked again
 app/patches.py         change one slide through a prompt: only its sections sent, whole page checked, preview to accept
 app/export.py          a template run as one PDF or PPTX (slide pictures), edits included
+app/video.py           explainer video of a lesson: script (model), checks, frames, player page, .srt, MP4 (ffmpeg)
+app/tts.py             one speak() for every voice (Windows offline, Edge through edge-tts, silent mock)
+app/checks/narration.py the video script check: narration from the slides, highlights on screen, length
 app/images.py          one generate() for every image model (Gemini, OpenAI, Cloudflare, mock), reply drawn again as a fresh PNG
 app/sweep.py           settings sweep, one knob at a time (python -m app.sweep), report in data/sweeps/
 app/errors.py          error types, counted per run and in the runs CSV

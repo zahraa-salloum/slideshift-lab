@@ -45,6 +45,27 @@ A lightweight threat model, as asked for in the project announcement
 | Harmful data in a new picture | The image API returns a file that is not a picture, a script, or a huge image | The reply must be a picture PyMuPDF can read. It is drawn again as a fresh PNG, flattened, scaled to at most 1600 px, at most 25 MB in. Served only as image/png with nosniff and shown in the sandboxed page. | Built and tested (`test_a_reply_without_a_picture_or_with_a_fake_one_is_refused`) |
 | Instructions through the image prompt | The lecturer's prompt, or text inside the original picture, tells the image model to do something else | The image model can only return a picture, and a picture can only replace that one figure. It never reaches the text, the colors or the HTML. The prompt is cut at 1000 characters. | Built |
 | Key leak through the image call | A provider error that repeats the key | The key goes only in a request header. An error message has the key masked, and the edit records the prompt, model and cost, never the key. | Built and tested (`test_the_key_never_appears_in_an_error`) |
+| Made up content in the explainer video | The narration says a fact, a name or a number that is not on the slides, so a student hears it in the lecturer's video | The model writes only the script. Every scene is checked against the slides (content words and exact numbers), with the repair loop. A script that still fails makes no video. A highlight that is not on its screen is removed by code. A video is only made from a lesson page that passed its checks | Built and tested with fake replies (`test_a_made_up_sentence_never_becomes_a_video`, `test_a_changed_number_in_the_narration_fails`). Not yet tested with a real model |
+| Script in the video player | Narration or captions written as `</script>` or markup | The player is built by code. The script data is JSON with `<`, `>` and `&` escaped, so it can not close its tag, and captions are set with textContent. The page loads in the sandbox, with a CSP that only adds audio from data | Built and tested (`test_text_from_the_model_can_not_break_out_of_the_player`) |
+| Narration sent to a voice service | With the Edge voice, the narration text goes to Microsoft | The Windows voice is the default and works offline. Only the checked narration is sent, never the slides, the deck or a key. The help text of the Voice setting says so | Built. The main project must state it in its privacy notes if it uses an online voice |
+
+The main app Video wizard now offers Andrew Neural as an explicit choice.
+The wizard explains that selecting it sends narration text to Microsoft.
+When the lecturer leaves it off, the app uses the worker's configured voice.
+
+Illustrated explainer uses Andrew Neural and discloses the transfer in the
+wizard. Its visual plan accepts a fixed list of diagram types and icons.
+Labels must match the source section. The renderer draws from these values
+and handles original figures and equation text separately.
+
+The public illustration option sends a fixed topic name to Wikimedia
+Commons. Deck excerpts and narration stay on the worker. The worker
+accepts eligible images only from Wikimedia, limits their size and
+dimensions, and re-encodes the pixels before adding them to the player.
+If lookup or validation fails, the renderer draws the scene locally.
+| AI images in the explainer video | A generated picture may show incorrect details, and its description may contain content from the deck | The image service receives a short description of the teaching visual. The chapter setting caps generation at ten images. The player labels generated illustrations and the lecturer reviews them before publishing. The scene critic checks whether the illustration helps explain the narration | Tested with the mock image model and the Atoms rerun `bb5b72ff24bf` |
+| Book figures sent to the video director | A crop may contain private lecture content or text that tries to give instructions to the model | The configured Gemini director receives up to twelve figure thumbnails from the chapter and short excerpts from its lesson sections. Code accepts only figure identifiers offered for the same section and uses fixed drawing templates. The run uses the same external processing consent as the rest of the video | Checked with a fake reply that offers a figure from outside the section |
+| Commands through the voice or ffmpeg | Narration that looks like a PowerShell command, or a file name that ffmpeg reads as an option | The narration reaches PowerShell through a file, never the command line. ffmpeg gets a list of arguments (no shell) and only files the lab named in a temporary folder | Built |
 | Unauthorised access | Someone else uses the lab | The lab only listens on 127.0.0.1 | Fine for the lab. Not enough for the main project. |
 
 ## What the main project must add

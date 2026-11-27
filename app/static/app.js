@@ -1075,7 +1075,62 @@ function renderLessonCard(variants) {
 
   return h("section", { class: "card", dataset: { slide: "0" } }, header,
     h("div", { class: "pane", style: "padding:12px 14px 0" }, h("h4", { text: "Original slides" }), strip),
-    patch, view, editNotes(result), plan, cardBody(number, result, base, rerender));
+    patch, view, videoPanel(run, result), editNotes(result), plan, cardBody(number, result, base, rerender));
+}
+
+/* Explainer video (app/video.py): the model writes a script for the lesson page, code checks it,
+   then makes the voice, the frames, a player page and an MP4. Settings in "Explainer video". */
+const VIDEO_KNOBS = ["video_voice", "video_max_slides", "video_max_seconds", "video_scene_words", "narration_strictness", "video_mp4"];
+
+function videoPanel(run, result) {
+  if (run.status === "running" || !result.has_html) return null;
+  const video = run.video && run.video.repeat === result.repeat ? run.video : null;
+  const status = h("p", { class: "hint", text: video ? "" : "A short narrated video of this page. Only for a small deck. "
+    + "The voice says only what is on the slides, and the video is made only from a page that passed its checks." });
+  const make = h("button", { type: "button", text: video ? "Make the video again" : "Make a video" });
+  make.onclick = async () => {
+    make.disabled = true;
+    status.className = "hint";
+    status.textContent = "Writing and checking the script, then the voice and the frames. This can take a minute.";
+    const all = knobPayload();
+    const knobs = Object.fromEntries(VIDEO_KNOBS.filter((k) => k in all).map((k) => [k, all[k]]));
+    try {
+      showRun(await api(`/api/runs/${run.id}/video`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repeat: result.repeat, knobs }) }), false);
+    } catch (e) { status.textContent = e.message; status.className = "status error"; make.disabled = false; }
+  };
+  const box = h("div", { class: "patch" }, h("h4", { text: "Explainer video" }), h("div", { class: "row" }, make), status);
+  if (!video) return box;
+  const v = encodeURIComponent(video.at);
+  const calls = video.attempts.length;
+  const passed = video.status === "pass";
+  box.append(
+    h("p", { class: passed ? "status ok" : "status error", text: passed
+      ? `Script passed its checks (${calls} model call${calls > 1 ? "s" : ""}). ${video.scenes.length} scenes`
+        + (video.seconds ? `, ${video.seconds} seconds` : "") + `, voice: ${video.voice}.`
+      : video.note || `The script still failed its checks after ${calls} model call${calls > 1 ? "s" : ""}, so no video was made.` }),
+    h("div", { class: "chips" }, video.checks.map((c) => h("span", { class: `chip ${c.status}`, text: `${c.label}: ${c.status}` }))),
+    h("ul", {}, video.checks.filter((c) => c.status !== "pass").flatMap((c) => c.findings.slice(0, 4))
+      .map((f) => h("li", { text: f.detail }))),
+    passed && video.note ? h("p", { class: "hint", text: video.note }) : null);
+  if (video.has_mp4) {
+    box.append(h("video", { class: "lessonframe", controls: true, src: `/api/runs/${run.id}/video.mp4?v=${v}`, style: "height:auto;aspect-ratio:16/9" }));
+  } else if (video.has_player) {
+    box.append(h("iframe", { class: "lessonframe", src: `/api/runs/${run.id}/video.html?v=${v}`, title: "Explainer video player",
+      sandbox: "allow-scripts" }));
+  }
+  if (video.has_player) {
+    box.append(h("div", { class: "row wrap" },
+      h("a", { href: `/api/runs/${run.id}/video.html?download=1`, text: "Download the player (HTML)" }),
+      video.has_mp4 ? h("a", { href: `/api/runs/${run.id}/video.mp4`, text: "Download MP4" }) : null,
+      h("a", { href: `/api/runs/${run.id}/video.srt`, text: "Download captions (.srt)" })));
+  }
+  if (video.scenes && video.scenes.length) {
+    box.append(h("details", { class: "more" }, h("summary", { text: "Script" }),
+      h("ol", {}, video.scenes.map((s) => h("li", { text: `Section ${s.section}: ${s.narration}`
+        + (s.highlight && s.highlight.length ? `  [highlighted: ${s.highlight.join(" | ")}]` : "") })))));
+  }
+  return box;
 }
 
 /* ---------------------------------------------------------------- history */

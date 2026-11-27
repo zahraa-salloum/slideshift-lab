@@ -1,0 +1,338 @@
+{
+ "run": "3bb09a4002a6",
+ "usage": {
+  "completion_tokens": 760,
+  "prompt_tokens": 2065,
+  "total_tokens": 2825
+ },
+ "scenes": {
+  "title": 1,
+  "kit": 5,
+  "figure": 12,
+  "table": 1,
+  "picture": 1
+ },
+ "figure_moves": [],
+ "narration": [
+  {
+   "beat": 6,
+   "old": "Now, let us begin Part 1: Definition and Applications of Agents.",
+   "new": "The course timeline shows the progression through six parts. We are currently at number three, Introduction to Agents. This follows introduction to generative artificial intelligence and deep dive to generators. The later parts cover components, architectures, scalability, and evaluation.",
+   "check": "ok"
+  },
+  {
+   "beat": 7,
+   "old": "Part 1: Definition and Applications of Agents.",
+   "new": "Part 1 covers the definition and applications of agents. This section introduces foundational concepts regarding what agents are and how they are used.",
+   "check": "ok"
+  },
+  {
+   "beat": 8,
+   "old": "From Static Code to Intelligent Agents.",
+   "new": "Moving from static code to intelligent agents, traditional software executes predefined tasks. Intelligent agents are programs that learn and adapt to their environment. Agents make decisions based on learned data and enhance their effectiveness over time, creating autonomous systems that operate independently.",
+   "check": "ok"
+  },
+  {
+   "beat": 9,
+   "old": "What is an Agent? (1/2).",
+   "new": "An agent is an autonomous system that observes, reasons, and acts toward achieving goals. It observes by perceiving the environment using sensors. It reasons by processing information and deciding what to do. It acts by executing actions in the environment, operating in a continuous loop to achieve goals.",
+   "check": "ok"
+  },
+  {
+   "beat": 11,
+   "old": "Key Characteristics of Agents.",
+   "new": "The key characteristics of agents include autonomy, where the system operates without human intervention. Perception involves observing the environment or state. Action and decision making means taking steps to change state. Finally, agents are goal oriented, acting to achieve objectives.",
+   "check": "ok"
+  },
+  {
+   "beat": 16,
+   "old": "How AI Agents Resemble Human Thinking.",
+   "new": "Artificial intelligence agents resemble human thinking through specific mappings. Human perception aligns with input processing of multimodal inputs. Human reasoning corresponds to large language model reasoning. Memory matches short and long term memory. Tool usage matches tool and api calls, and decision making and actions align with planning and execution.",
+   "check": "ok"
+  },
+  {
+   "beat": 17,
+   "old": "Core Lifecycle of an AI Agent.",
+   "new": "The core lifecycle of an artificial intelligence agent starts with receive task and plan execution. Next, the agent gathers feedback and adjusts actions. It includes an optional human checkpoint and concludes when the agent terminates the task.",
+   "check": "ok"
+  },
+  {
+   "beat": 18,
+   "old": "The Need for Agents.",
+   "new": "The need for agents spans business, developer, and user needs. Businesses require intelligent automation rather than mere scripts. Developers desire systems capable of learning and adapting. Users need agents that understand goals, rather than just executing commands.",
+   "check": "ok"
+  }
+ ],
+ "beats": [
+  {
+   "beat": 1,
+   "title": "EECE 503P/798S: Agentic Systems",
+   "chart": "no chart",
+   "scene": "title"
+  },
+  {
+   "beat": 2,
+   "title": "Course Introduction",
+   "chart": "no chart",
+   "searches": [],
+   "refused": [],
+   "scene": "kit (book)"
+  },
+  {
+   "beat": 3,
+   "title": "Chapter Objectives",
+   "chart": "no chart",
+   "searches": [],
+   "refused": [],
+   "scene": "kit (target)"
+  },
+  {
+   "beat": 4,
+   "title": "Chapter Overview",
+   "chart": "no chart",
+   "searches": [],
+   "refused": [],
+   "scene": "kit (book)"
+  },
+  {
+   "beat": 5,
+   "title": "Acknowledgement",
+   "chart": "no chart",
+   "searches": [],
+   "refused": [],
+   "scene": "kit (chat)"
+  },
+  {
+   "beat": 6,
+   "title": "Course Timeline",
+   "chart": "no chart",
+   "figure": "s5f1",
+   "parts": "7 blocks",
+   "kind": {
+    "kind": "diagram",
+    "good": 0.9,
+    "match": 0.285
+   },
+   "pixels": "1400x937",
+   "scale": 1.25,
+   "upscaled": 2,
+   "sharpness": 2139.2,
+   "scene": "figure"
+  },
+  {
+   "beat": 7,
+   "title": "Part 1: Definition and Applications of Agents",
+   "chart": "no chart",
+   "searches": [],
+   "refused": [],
+   "scene": "kit (book)"
+  },
+  {
+   "beat": 8,
+   "title": "From Static Code to Intelligent Agents",
+   "chart": "no chart",
+   "figure": "s7f1",
+   "parts": "6 blocks",
+   "kind": {
+    "kind": "chart",
+    "good": 0.81,
+    "match": 0.251
+   },
+   "pixels": "1362x592",
+   "scale": 1.92,
+   "upscaled": 2,
+   "sharpness": 2426.3,
+   "scene": "figure"
+  },
+  {
+   "beat": 9,
+   "title": "What is an Agent?",
+   "chart": "no chart",
+   "figure": "s8f1",
+   "parts": "7 blocks",
+   "kind": {
+    "kind": "cartoon",
+    "good": 0.44,
+    "match": 0.294
+   },
+   "pixels": "1380x886",
+   "scale": 1.32,
+   "upscaled": 2,
+   "sharpness": 4637.6,
+   "scene": "figure"
+  },
+  {
+   "beat": 10,
+   "title": "Distinguishing Agents",
+   "chart": "no chart",
+   "figure": "s9f1",
+   "parts": "2 rows",
+   "kind": {
+    "kind": "illustration",
+    "good": 0.8,
+    "match": 0.229
+   },
+   "pixels": "540x600",
+   "scale": 1.95,
+   "upscaled": 2,
+   "sharpness": 1552.1,
+   "scene": "figure"
+  },
+  {
+   "beat": 11,
+   "title": "Key Characteristics of Agents",
+   "chart": "no chart",
+   "figure": "s10f1",
+   "parts": "4 columns",
+   "kind": {
+    "kind": "diagram",
+    "good": 0.9,
+    "match": 0.279
+   },
+   "pixels": "787x383",
+   "scale": 3.05,
+   "upscaled": 4,
+   "sharpness": 2044.3,
+   "scene": "figure"
+  },
+  {
+   "beat": 12,
+   "title": "Is It an Agent?",
+   "chart": "no chart",
+   "scene": "table"
+  },
+  {
+   "beat": 13,
+   "title": "Categories of Agents Based on Task Complexity",
+   "chart": "no chart",
+   "figure": "s12f1",
+   "parts": "6 blocks",
+   "kind": {
+    "kind": "chart",
+    "good": 0.91,
+    "match": 0.324
+   },
+   "pixels": "811x592",
+   "scale": 1.98,
+   "upscaled": 2,
+   "sharpness": 2690.4,
+   "scene": "figure"
+  },
+  {
+   "beat": 14,
+   "title": "AI/LLM-Based Agents (1/2)",
+   "chart": "no chart",
+   "figure": "s13f1",
+   "parts": "0 whole",
+   "kind": {
+    "kind": "diagram",
+    "good": 0.62,
+    "match": 0.352
+   },
+   "pixels": "1302x723",
+   "scale": 1.08,
+   "sharpness": 1939.8,
+   "scene": "figure"
+  },
+  {
+   "beat": 15,
+   "title": "AI/LLM-Based Agents (2/2)",
+   "chart": "no chart",
+   "figure": "s14f1",
+   "parts": "2 rows",
+   "kind": {
+    "kind": "illustration",
+    "good": 0.8,
+    "match": 0.285
+   },
+   "pixels": "540x600",
+   "scale": 1.95,
+   "upscaled": 2,
+   "sharpness": 1552.1,
+   "scene": "figure"
+  },
+  {
+   "beat": 16,
+   "title": "How AI Agents Resemble Human Thinking",
+   "chart": "no chart",
+   "figure": "s15f1",
+   "parts": "8 blocks",
+   "kind": {
+    "kind": "chart",
+    "good": 0.49,
+    "match": 0.326
+   },
+   "pixels": "1216x1075",
+   "scale": 1.09,
+   "sharpness": 5558.1,
+   "scene": "figure"
+  },
+  {
+   "beat": 17,
+   "title": "Core Lifecycle of an AI Agent",
+   "chart": "no chart",
+   "figure": "s16f1",
+   "parts": "7 blocks",
+   "kind": {
+    "kind": "chart",
+    "good": 0.87,
+    "match": 0.307
+   },
+   "pixels": "633x453",
+   "scale": 2.58,
+   "upscaled": 4,
+   "sharpness": 1611.2,
+   "scene": "figure"
+  },
+  {
+   "beat": 18,
+   "title": "The Need for Agents",
+   "chart": "no chart",
+   "figure": "s17f1",
+   "parts": "6 blocks",
+   "kind": {
+    "kind": "badge",
+    "good": 0.35,
+    "match": 0.221
+   },
+   "pixels": "550x339",
+   "scale": 3.45,
+   "upscaled": 4,
+   "sharpness": 2095.6,
+   "scene": "figure"
+  },
+  {
+   "beat": 19,
+   "title": "When to Use Agents",
+   "chart": "no chart",
+   "figure": "s18f1",
+   "parts": "4 blocks",
+   "kind": {
+    "kind": "diagram",
+    "good": 0.89,
+    "match": 0.213
+   },
+   "pixels": "702x439",
+   "scale": 2.67,
+   "upscaled": 4,
+   "sharpness": 1915.6,
+   "scene": "figure"
+  },
+  {
+   "beat": 20,
+   "title": "Use Case: Customer Support Agent",
+   "chart": "no chart",
+   "figure": "s19f1",
+   "kind": {
+    "kind": "illustration",
+    "good": 0.96,
+    "match": 0.268
+   },
+   "pixels": "723x591",
+   "scale": 1.19,
+   "upscaled": 2,
+   "sharpness": 956.3,
+   "scene": "picture beside points"
+  }
+ ]
+}

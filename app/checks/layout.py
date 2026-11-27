@@ -265,6 +265,18 @@ class LayoutChecker:
             self._page.emulate_media(media="screen")
         return data, seen
 
+    def shoot(self, html: str, script: str, argument: object) -> bytes:
+        """The page at 1280 by 720 after the fixed `script` (code, never model output) ran on it with
+        `argument`, as a PNG of the screen. Used for the frames of the explainer video (video.py).
+        Raises RuntimeError when no browser is available."""
+        if not self.available:
+            raise RuntimeError(self.reason or "No browser is available to draw the frames")
+        self._page.set_viewport_size({"width": config.SLIDE_WIDTH, "height": config.SLIDE_HEIGHT})
+        self._page.set_content(html, wait_until="load", timeout=15000)
+        self._page.evaluate(script, argument)
+        self._page.wait_for_timeout(80)
+        return self._page.screenshot(type="png")
+
 
 PRINT_PROBE = r"""
 () => {

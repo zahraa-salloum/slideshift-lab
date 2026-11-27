@@ -464,6 +464,212 @@ Built and tested with a mock image model only. What to measure on real runs:
 * Compare the image models on the same 10 figures of ch01, with the default
   prompt, 3 pictures each.
 
+## Explainer video (from 24 November 2026)
+
+On 25 November 2026, we rebuilt three beats from the saved C3 chapter in the
+main app using the Windows voice. One beat used the saved model animation
+and two used the updated fallback. All three passed the stage check. The
+export contained 307 frames at 15 frames per second. FFprobe reported
+20.466667 seconds for both picture and sound. The captions used the same
+beat boundaries as the export. No new model call was needed for this check.
+
+The same three C3 scenes passed the stage check with Andrew Neural
+narration. FFprobe measured 17.733333 seconds for both picture and sound.
+The new subtitles use the voice service's word timings.
+
+An illustrated prototype uses the same three scenes, chapter number,
+narration and captions. It redraws the course timeline and uses an animated
+obstacle to illustrate the difference between fixed instructions and
+adaptation. The prototype uses visuals drawn specifically for C3. Compare
+it with the earlier preview before evaluating automatic scene selection.
+
+The main app now has an Illustrated explainer option in Video mode. It
+selects drawings from the checked lesson and narration, animates short
+source labels, and displays the chapter number. Charts and figures without
+a suitable drawing still use the source image. Test the option on a
+different PowerPoint and record when the drawing explains the concept,
+when it is only decorative, and when the original figure carries more
+detail. The style adds no model call for animation.
+
+In the first six chapter test of this option, the first chapter's player
+and captions were ready roughly seven minutes before its MP4. Illustrated
+projects now default to the interactive player and captions. Compare the
+time to a playable chapter with and without MP4 export using the same deck.
+
+The next revision makes Illustrated explainer the Video wizard default
+and uses Andrew Neural. The narration call also chooses a visual from a
+fixed set of drawing elements, with no picture input required. The
+renderer copies extracted source figures and readable equation text
+independently of that choice. A browser regression verifies that an
+original image and equation appear in separate shots when the lesson plan
+omits the figure.
+
+Two local runs reached the narration step and failed because the voice
+client tried to start a second event loop on Playwright's thread. The
+voice client now uses a separate thread when an event loop is already
+running. The regression test checks that this path returns the audio
+with its word timings.
+
+The failed chapter covering pages 1 to 4 was recovered using its saved
+script and Andrew Neural. All 13 scenes passed the stage checks. The
+interactive player runs for 151.4 seconds. Three explanations remain for
+lecturer review. Recovery used no new model call.
+
+The chapter's four extracted figures appear in the recovered player. Its
+illustrated revision also uses subject specific drawings for atoms, nuclei
+and subatomic particles in scenes without a source figure. All 13 scenes
+passed the stage checks again with the same narration and timings.
+
+Illustrated explainer now adds a short source phrase beside the
+illustration while the narration explains it. The browser regression
+checks that a phrase appears after its narration mark, clears before
+the scene ends, and does not overlap the drawing. The Video maker adds
+these phrases during normal generation.
+
+The narration planner can now choose from a shortlist of verified SVGs
+stored in the backend. The player embeds a selected file directly. A
+comparison generated from the video renderer shows the result for a cube,
+an animal cell and the circulatory system. A replay of the saved atoms
+chapter reused its narration and selected a matching atom SVG. The tests
+also check that a shared word such as nucleus does not suggest an animal
+cell in an atomic physics scene. The replay made no model or voice call.
+
+The direct source option fetches eligible diagrams into memory and
+embeds the checked pixels in the video. It made successful live lookups
+for an animal cell and the circulatory system. Tests cover unrelated
+results, wrong hosts, restricted licenses, unreadable images and network
+failure. The local powers animation builds a square or cube piece by
+piece when the source and narration both use the same small exponent.
+
+### Measuring the video per content kind (from 25 November 2026)
+
+The video has to work for any subject. Subjects differ, but their slides
+are made of the same kinds of content: bullets, a definition, steps, a
+comparison, a table, a picture, a diagram, code, an equation, a scanned
+page. So the video is measured per content kind, not per deck.
+
+* **What is recorded:** for every beat of every chapter, the kinds of its
+  slides (`pipeline/content_kinds.py`, plain rules, the reason is kept),
+  the scene drawn, who wrote the narration and the animation, and every
+  check finding that names the beat (`measure.json`).
+* **The report:** `python -m pipeline.video_report` in the backend. It
+  gives, per content kind, scene, subject, style and model, the share of
+  beats that are clean, failed or warned, read by code, or carry an AI
+  explanation. It also lists every kind of problem with an example, and the
+  chapters that made no video and where they stopped. Mock runs are left
+  out unless `--mock` is given.
+* **The decks:** `evaluation/video_corpus.json` gives each deck its subject.
+  Still wanted: healthcare, programming with code, a scanned book, an
+  Arabic deck, and a PPTX with animation steps.
+* **Clean is not correct:** a beat is clean when no check names it. The cut
+  equations of row R37 passed every check, so a sample of clean beats per
+  kind must still be watched, and each new kind of error becomes a check.
+
+First report, 11 real runs with Gemini 3.5 Flash Lite, 20 chapters, 156
+beats, measured from what the runs kept:
+
+* **Chapters:** 4 made a video. 4 failed the stage check, 3 failed the
+  lesson check (before R23), 2 lost the voice (R34), 1 failed the script,
+  1 failed the plan (R35), 5 did not finish.
+* **Per kind:** pictures were the weakest (52 beats, 17% with a failure,
+  38% narration read by code), then equations (9% with a failure,
+  mostly overlap) and diagrams (10%). Tables, definitions and plain text
+  had no failure, but there are few of them (11, 5 and 2 beats).
+* **Per subject:** mathematics 17% of beats with a failure, computer
+  science 13%, physics 0%.
+
+Since row R39 a beat that fails on the stage is drawn again as a safe
+scene instead of failing its chapter. The report has a Safe scene column per
+kind and scene: a high share means that kind or scene needs a better design,
+even though its chapters now pass. Goal for the rerun of the 11 decks: every
+chapter makes a video, and the safe scene share per kind is recorded as the
+starting point.
+
+**Rerun of the same 11 decks, 25 November 2026 (after rows R39 to R42).**
+Same files, chapters, style and length, Gemini 3.5 Flash Lite, report
+`video-20261126` with `--since 2026-11-25T20:15`:
+
+* **Chapters:** 15 of 20 made a video (4 of 20 before): 11 with an MP4 and 4
+  illustrated ones without (MP4 off by default for that style). The 5 others
+  could not reach Gemini (a network drop, ConnectError), one of the two
+  allowed reasons. No chapter failed for a reason of its own.
+* **What saved them:** 6 beats were drawn again as a safe scene (R39), mostly
+  cut equations in C4 ("adjusted probability = 0.5 / (1 + 1 × 2) =") and lines
+  the lesson had reworded. 23% of beats were read from the book by code (R26).
+  The C3 deck made all 5 chapters (it lost chapters 4 and 5 before, R40), and
+  the atoms chapters reached a voice (R41).
+* **Still to judge by eye:** the illustrated videos made in this rerun were
+  still text cards, which the visual director (R45) and the equation scene
+  (R44) address.
+
+### Section pictures and scene rescoring, 26 November 2026
+
+The comparison uses Atoms pages 1 to 4 and C3 slides 1 to 20. Each rerun
+uses the illustrated player, the Edge voice and a limit of ten generated
+pictures per chapter. The contact sheets sample each scene halfway
+through and near its end.
+
+The Atoms baseline cost $0.1289. Thirteen of its eighteen scenes used
+only icons and its first critic scores averaged 2.5 out of 5. The C3
+baseline cost $0.0365 and had six icon scenes out of seventeen. The
+critic did not run for that C3 baseline. Each rerun records its own first
+and final scores to measure the change after replanning.
+
+| Run | Icon scenes | Clarity before and after replanning | Stage | Cost |
+|---|---|---|---|---|
+| Atoms `bb5b72ff24bf` | 0 of 18 | 2.17 to 2.28 | 5 sparse scenes and no failures | $0.1063 |
+| C3 `3bb09a4002a6` | 1 of 20 | 3.15 to 3.15 | 2 sparse scenes and no failures | $0.2660 |
+| Atoms with figure matching `96a88d346a6e` | 4 of 17 | 2.29 to 2.47 | 6 sparse scenes and one beat rejected for a number | $0.3075 |
+
+Six of the twelve Atoms replans were kept. The initial rerun averaged
+below the older baseline of 2.5. The critic flagged a chart reused during
+the explanation of atomic structure and a gold foil diagram reused for
+radioactive decay. The next revision checks whether each source figure
+depicts the idea in its section before spending the image budget.
+
+C3 used six generated pictures. Its score stayed at 3.15 after the
+single completed replan. Both reruns produced a playable chapter with
+the Edge voice.
+
+The Atoms figure matching run used seven generated pictures to keep
+the combined Atoms test spend to $0.4138. Its particle notation table
+passed the word check but contained a number missing from the extracted
+source text. The renderer now applies the same number check before
+showing text in a fallback scene. An offline replay of the saved Atoms
+scenes in Edge cleared all stage failures and left seven sparse scene
+warnings. The saved app project keeps the original run result.
+
+The final Atoms clarity score remains
+slightly below the older baseline. These are individual runs with
+different scripts, so the measured differences also reflect narration
+and beat selection.
+
+A short narrated video of a lesson page (`app/video.py`), only for a small
+deck. Built and tested with fake replies and the silent voice. Every attempt
+is kept in `video_log` in the run. What to measure on real runs:
+
+* **Script pass rate:** share of scripts that pass every check on the first
+  call, and after the repair loop, for Gemini 3.5 Flash Lite and Llama 4
+  Scout on the same lessons.
+* **Made up content:** how often the narration source check fails, and on
+  what (a new fact, a changed number). Read 5 passing scripts by hand to see
+  whether anything wrong got through.
+* **Highlights kept:** share of highlights that were on their screen.
+* **Length:** estimated seconds against the real spoken seconds for each voice.
+* **Drift:** with the Windows voice, by watching, how far a highlight is from
+  the words it marks. The Edge voice gives exact timings.
+* **Time and size:** seconds to make the video, size of the player page and
+  of the MP4.
+
+### First smoke run, mock model, not evidence
+
+Run d862b3956add: slides 1 to 6 of the sleep classification deck, mock
+lesson at temperature 0, Windows voice, Edge for the frames. The script
+passed every check on the first call. 7 scenes, 134 seconds of voice
+against 92 estimated from the words, made in 17 seconds. The player page was
+8.5 MB because the Windows voice is uncompressed WAV. No MP4, since ffmpeg is
+not installed on this machine yet.
+
 ## Repeats
 
 * Run each setting at least 3 times to see how stable it is.
