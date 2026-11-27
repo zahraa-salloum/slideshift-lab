@@ -1,0 +1,345 @@
+{
+ "slides": {
+  "2": {
+   "simpler": "Introduce the course and the focus on agentic systems.",
+   "figure_ok": true,
+   "why": "No figure present.",
+   "decision": "none",
+   "zoom": null,
+   "visual": null,
+   "say": "Welcome to Course Introduction for Agentic Systems. In this course, we explore the foundations and applications of intelligent agents that can perceive, reason, and act autonomously."
+  },
+  "3": {
+   "simpler": "List the core learning objectives of the chapter clearly.",
+   "figure_ok": true,
+   "why": "No figure present.",
+   "decision": "none",
+   "zoom": null,
+   "visual": null,
+   "say": "By the end of this chapter, you will understand what an agent is, explore reinforcement learning setups, distinguish workflows from true agents, examine core components, and recognize key challenges."
+  },
+  "4": {
+   "simpler": "Present the chapter outline as a structured list.",
+   "figure_ok": true,
+   "why": "No figure present.",
+   "decision": "none",
+   "zoom": null,
+   "visual": null,
+   "say": "Here is the overview of what we will cover, starting with agent definitions, moving into reinforcement learning, exploring agentic systems, and ending with future challenges."
+  },
+  "5": {
+   "simpler": "Acknowledge the source material and repository for setup.",
+   "figure_ok": true,
+   "why": "No figure present.",
+   "decision": "none",
+   "zoom": null,
+   "visual": null,
+   "say": "This chapter is inspired by Ed Donner's Complete Agentic AI Engineering Course. You can find all setup instructions and code in the GitHub repository mentioned."
+  },
+  "6": {
+   "simpler": "Show the course timeline as a step-by-step path.",
+   "figure_ok": true,
+   "why": "The staircase graphic clearly shows progress through the course topics.",
+   "decision": "keep",
+   "zoom": null,
+   "visual": null,
+   "say": "Our course timeline builds up through six modules. Right now, we are at module three, focusing on the introduction to agents."
+  },
+  "7": {
+   "simpler": "Announce the first major section of the chapter.",
+   "figure_ok": true,
+   "why": "No figure present.",
+   "decision": "none",
+   "zoom": null,
+   "visual": null,
+   "say": "Let's dive into Part One: Definition and Applications of Agents."
+  },
+  "8": {
+   "simpler": "Compare traditional static code with intelligent, adaptive agents.",
+   "figure_ok": false,
+   "why": "The figure presents a horizontal flow of text boxes and icons that can be cleanly rebuilt as cards.",
+   "decision": "rebuild",
+   "zoom": null,
+   "visual": {
+    "type": "cards",
+    "title": "From Static Code to Intelligent Agents",
+    "left": null,
+    "right": null,
+    "items": [
+     {
+      "label": "Static Code",
+      "detail": "Traditional software executes predefined tasks",
+      "value": null,
+      "icon": "terminal"
+     },
+     {
+      "label": "Intelligent Agents",
+      "detail": "Programs learn and adapt to their environment",
+      "icon": "robot"
+     },
+     {
+      "label": "Decision Making",
+      "detail": "Agents make decisions based on learned data",
+      "icon": "gear"
+     },
+     {
+      "label": "Performance Improvement",
+      "detail": "Agents enhance their effectiveness over time",
+      "icon": "target"
+     }
+    ]
+   },
+   "say": "Moving from static code to intelligent agents transforms software. While traditional code executes fixed tasks, intelligent agents learn from their environment, make autonomous decisions, and continuously improve over time."
+  },
+  "9": {
+   "simpler": "Explain the core agent loop of observing, reasoning, and acting.",
+   "figure_ok": true,
+   "why": "The diagram illustrates the complete agent-environment interaction loop effectively.",
+   "decision": "keep",
+   "zoom": null,
+   "visual": null,
+   "say": "An agent is an autonomous system that observes its environment, reasons about what it perceives, and acts to achieve specific goals in a continuous loop."
+  },
+  "10": {
+   "simpler": "Distinguish agents from chatbots and simple scripts.",
+   "figure_ok": false,
+   "why": "The slide contains only a generic icon and relies entirely on text points.",
+   "decision": "rebuild",
+   "zoom": null,
+   "visual": {
+    "type": "cards",
+    "title": "Distinguishing Agents",
+    "left": null,
+    "right": null,
+    "items": [
+     {
+      "label": "Agent vs Chatbot",
+      "detail": "Not just conversation, but active execution",
+      "value": null,
+      "icon": "chat"
+     },
+     {
+      "label": "Agent vs Script",
+      "detail": "Not just automation, but goal-driven reasoning",
+      "value": null,
+      "icon": "terminal"
+     },
+     {
+      "label": "Autonomy Levels",
+      "detail": "Varies from basic tool callers to advanced planners",
+      "value": null,
+      "icon": "gear"
+     }
+    ]
+   },
+   "say": "It is important to distinguish agents from standard chatbots and scripts. Unlike chatbots that focus on conversation, or scripts that follow rigid automation, agents use goal-driven reasoning and operate with varying levels of autonomy."
+  },
+  "11": {
+   "simpler": "Highlight the four key characteristics of any agent.",
+   "figure_ok": false,
+   "why": "The figure is stretched and simplistic, better represented as clear cards.",
+   "decision": "rebuild",
+   "zoom": null,
+   "visual": {
+    "type": "cards",
+    "title": "Key Characteristics of Agents",
+    "left": null,
+    "right": null,
+    "items": [
+     {
+      "label": "Autonomy",
+      "detail": "Operates without human intervention",
+      "value": null,
+      "icon": "robot"
+     },
+     {
+      "label": "Perception",
+      "detail": "Observes environment and state",
+      "value": null,
+      "icon": "target"
+     },
+     {
+      "label": "Action",
+      "detail": "Takes steps to change state",
+      "value": null,
+      "icon": "gear"
+     },
+     {
+      "label": "Goal-Oriented",
+      "detail": "Acts to achieve objectives",
+      "value": null,
+      "icon": "flask"
+     }
+    ]
+   },
+   "say": "Every agent shares key characteristics: autonomy to operate independently, perception to observe its environment, action to affect state changes, and a goal-oriented nature to achieve objectives."
+  },
+  "12": {
+   "simpler": "Evaluate different systems against agent criteria using a table.",
+   "figure_ok": true,
+   "why": "No figure present, but the comparison table is clear in text form.",
+   "decision": "none",
+   "zoom": null,
+   "visual": null,
+   "say": "When evaluating systems like thermostats, Roombas, or script timers against agent criteria, we see that true agents combine autonomy, perception, action, and goal-directed behavior."
+  },
+  "13": {
+   "simpler": "Categorize agents by task complexity from basic to advanced.",
+   "figure_ok": true,
+   "why": "The stacked chevron layout clearly shows increasing levels of complexity.",
+   "decision": "keep",
+   "zoom": null,
+   "visual": null,
+   "say": "Agents range across levels of task complexity, starting from basic reactive systems up to advanced autonomous agents capable of learning, reasoning, and collaboration."
+  },
+  "14": {
+   "simpler": "Explain how LLM-based agents combine language models with agent loops.",
+   "figure_ok": true,
+   "why": "The architecture diagram effectively shows tools, memory, context, and LLM reasoning hubs.",
+   "decision": "keep",
+   "zoom": null,
+   "visual": null,
+   "say": "AI and LLM-based agents combine the classic agent loop with natural language understanding, using foundation models as reasoning engines alongside tools, memory, and context."
+  },
+  "15": {
+   "simpler": "List the defining capabilities of AI agents.",
+   "figure_ok": false,
+   "why": "The slide features a generic icon instead of a structured list.",
+   "decision": "rebuild",
+   "zoom": null,
+   "visual": {
+    "type": "flow",
+    "title": "AI Agent Capabilities",
+    "left": null,
+    "right": null,
+    "items": [
+     {
+      "label": "Multiple LLM Calls",
+      "detail": "Iterative generation and refinement",
+      "value": null,
+      "icon": "chat"
+     },
+     {
+      "label": "Tool Usage",
+      "detail": "Ability to invoke external tools",
+      "value": null,
+      "icon": "gear"
+     },
+     {
+      "label": "Environment Interaction",
+      "detail": "Operating within a defined workspace",
+      "value": null,
+      "icon": "globe"
+     },
+     {
+      "label": "Planning Coordination",
+      "detail": "Structuring multi-step activities",
+      "value": null,
+      "icon": "target"
+     }
+    ]
+   },
+   "say": "AI agents are defined by workflows governed by LLM outputs, featuring multiple calls, tool usage, interactive environments, and coordinated planning."
+  },
+  "16": {
+   "simpler": "Compare human cognitive functions with AI agent components.",
+   "figure_ok": true,
+   "why": "The side-by-side comparison between human faculties and AI agent modules is clear.",
+   "decision": "keep",
+   "zoom": null,
+   "visual": null,
+   "say": "AI agents mirror human thinking remarkably well, mapping human perception, reasoning, memory, tool usage, and decision-making directly to input processing, LLM reasoning, memory stores, and API calls."
+  },
+  "17": {
+   "simpler": "Outline the core lifecycle loop of an AI agent.",
+   "figure_ok": true,
+   "why": "The circular lifecycle diagram clearly shows the sequential steps of agent execution.",
+   "decision": "keep",
+   "zoom": null,
+   "visual": null,
+   "say": "The core lifecycle of an AI agent involves receiving a task, planning execution, gathering feedback, adjusting actions, utilizing optional human checkpoints, and finally terminating the task."
+  },
+  "18": {
+   "simpler": "Highlight why agents are needed across business, development, and user domains.",
+   "figure_ok": false,
+   "why": "The figure is stretched and simple, better presented as organized cards.",
+   "decision": "rebuild",
+   "zoom": null,
+   "visual": {
+    "type": "cards",
+    "title": "The Need for Agents",
+    "left": null,
+    "right": null,
+    "items": [
+     {
+      "label": "Business Needs",
+      "detail": "Intelligent automation beyond mere scripts",
+      "value": null,
+      "icon": "gear"
+     },
+     {
+      "label": "Developer Needs",
+      "detail": "Systems capable of learning and adapting",
+      "value": null,
+      "icon": "terminal"
+     },
+     {
+      "label": "User Needs",
+      "detail": "Goal understanding instead of rigid commands",
+      "value": null,
+      "icon": "person"
+     }
+    ]
+   },
+   "say": "Agents are driven by clear needs across the board: businesses require intelligent automation, developers want adaptive systems, and users need solutions that understand their goals."
+  },
+  "19": {
+   "simpler": "Identify when to deploy agents based on complexity, workflows, and data.",
+   "figure_ok": false,
+   "why": "The figure is stretched and acts as a simple card layout.",
+   "decision": "rebuild",
+   "zoom": null,
+   "visual": {
+    "type": "cards",
+    "title": "When to Use Agents",
+    "left": null,
+    "right": null,
+    "items": [
+     {
+      "label": "Task Complexity",
+      "detail": "Autonomous tasks requiring complex decisions",
+      "value": null,
+      "icon": "target"
+     },
+     {
+      "label": "Repetitive Workflows",
+      "detail": "Automating frequent and routine workflows",
+      "value": null,
+      "icon": "gear"
+     },
+     {
+      "label": "Unstructured Data",
+      "detail": "Processing documents and conversations",
+      "value": null,
+      "icon": "book"
+     }
+    ]
+   },
+   "say": "We should use agents when facing high task complexity, automating repetitive workflows, or processing unstructured data like documents and conversations."
+  },
+  "20": {
+   "simpler": "Demonstrate a customer support agent use case.",
+   "figure_ok": true,
+   "why": "The isometric illustration effectively visualizes a customer support agent interacting via mobile and tools.",
+   "decision": "keep",
+   "zoom": null,
+   "visual": null,
+   "say": "A practical use case is the customer support agent, which blends conversational flow with tool integration to access history, execute refunds, and maintain human oversight."
+  }
+ },
+ "usage": {
+  "completion_tokens": 3295,
+  "prompt_tokens": 16736,
+  "total_tokens": 20031
+ }
+}

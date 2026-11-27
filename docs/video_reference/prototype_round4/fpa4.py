@@ -96,6 +96,54 @@ def strings(value):
             yield from strings(v)
 
 
+DECKS = RUNS.parent / "decks"
+
+
+def pdf_originals(run, figure_ids):
+    """For a figure that is one embedded picture of the PDF, that picture at its native pixels, with the
+    author's transparency mask when it has one. A figure cut from drawn shapes or several pictures is left out."""
+    import pymupdf
+    deck_dir = DECKS / str(run.get("deck_id"))
+    pdf, deck = deck_dir / "source.pdf", deck_dir / "deck.json"
+    if not pdf.is_file() or not deck.is_file():
+        return {}, {}
+    slides = json.loads(deck.read_text(encoding="utf-8"))["slides"]
+    doc = pymupdf.open(pdf)
+    found, notes = {}, {}
+    for slide in slides:
+        for f in slide.get("figures") or []:
+            if f["id"] not in figure_ids:
+                continue
+            page = doc[slide["number"] - 1]
+            box = pymupdf.Rect(f["box"])
+            hits = []
+            for info in page.get_images(full=True):
+                for r in page.get_image_rects(info[0]):
+                    both = (r & box).get_area()
+                    if both > 0.85 * box.get_area() and both > 0.85 * r.get_area():
+                        hits.append(info[0])
+            if len(set(hits)) != 1:
+                notes[f["id"]] = "kept the crop (not one picture)"
+                continue
+            xref = hits[0]
+            try:
+                pix = pymupdf.Pixmap(doc, xref)
+                smask = doc.extract_image(xref).get("smask")
+                if pix.colorspace and pix.colorspace.n not in (1, 3):
+                    pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+                if pix.alpha:
+                    pix = pymupdf.Pixmap(pix, 0)
+                if smask:
+                    pix = pymupdf.Pixmap(pix, pymupdf.Pixmap(doc, smask))
+                img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGBA")
+            except Exception as exc:
+                notes[f["id"]] = f"kept the crop ({type(exc).__name__})"
+                continue
+            found[f["id"]] = img
+            notes[f["id"]] = f"PDF original {img.width}x{img.height}" + (" with its own transparency" if smask else "")
+    return found, notes
+
+
 def load(run_id):
     run_dir = RUNS / run_id
     html = (run_dir / "chapters/ch01/video.html").read_text(encoding="utf-8")
@@ -128,6 +176,10 @@ def load(run_id):
                 book[key] = Image.open(io.BytesIO(base64.b64decode(value.split(",", 1)[1]))).convert("RGBA")
             except Exception:
                 pass
+    originals, notes = pdf_originals(run, set(book))
+    for key, img in originals.items():
+        book[key] = img
+    print("originals", json.dumps(notes), flush=True)
     return beats, book, theme, spec.get("title") or "Chapter 1"
 
 
@@ -356,6 +408,38 @@ def super_res(picture):
     return out
 
 
+_ESRGAN = None
+
+
+def esrgan(picture, tile=128, pad=12):
+    """Real-ESRGAN general x4v3 (ONNX, CPU) on overlapping tiles; the alpha mask is upscaled with Lanczos."""
+    global _ESRGAN
+    key = CACHE / ("esr2_" + hashlib.sha1(picture.tobytes()[::41] + str(picture.size).encode()).hexdigest()[:16] + ".png")
+    if key.is_file():
+        return Image.open(key).convert("RGBA")
+    import onnxruntime as ort
+    if _ESRGAN is None:
+        _ESRGAN = ort.InferenceSession(str(MODELS / "esrgan/model.onnx"), providers=["CPUExecutionProvider"])
+    rgb = np.array(flat(picture)).astype(np.float32) / 255
+    h, w, _ = rgb.shape
+    step = tile - 2 * pad
+    out = np.zeros((h * 4, w * 4, 3), np.float32)
+    padded = np.pad(rgb, ((pad, pad + tile), (pad, pad + tile), (0, 0)), mode="edge")
+    for y in range(0, h, step):
+        for x in range(0, w, step):
+            block = padded[y:y + tile, x:x + tile].transpose(2, 0, 1)[None]
+            up = _ESRGAN.run(None, {"image": block})[0][0].transpose(1, 2, 0)
+            core = up[pad * 4:(pad + step) * 4, pad * 4:(pad + step) * 4]
+            ch, cw = min(step * 4, (h - y) * 4), min(step * 4, (w - x) * 4)
+            out[y * 4:y * 4 + ch, x * 4:x * 4 + cw] = core[:ch, :cw]
+    img = Image.fromarray((np.clip(out, 0, 1) * 255).astype("uint8")).convert("RGBA")
+    # The colours were already blended on white (the stage is white), so a half transparent pixel is made
+    # solid here: applying its alpha again would fade it twice. Only the empty background stays clear.
+    img.putalpha(picture.split()[3].resize(img.size, Image.LANCZOS).point(lambda a: min(255, a * 8)))
+    img.save(key)
+    return img
+
+
 def clean(picture):
     """Paper white stays pure white (no JPEG specks), then a light sharpen."""
     arr = np.array(picture.convert("RGBA")).astype(int)
@@ -405,15 +489,18 @@ def cutout(picture, allow_rembg=True):
 
 
 def prepare(picture, box_w, box_h, zoom=1.0):
-    """Cut out, clean, upscale when it would be shown larger than its pixels. Returns picture and notes."""
+    """Cut out (the PDF's own transparency, else the plain border), then Real-ESRGAN x4 and sized to exactly what
+    the screen needs (zoom included). A picture already much bigger than its place is only resized."""
     cut = clean(cutout(picture, allow_rembg=False))
     scale = min(box_w / cut.width, box_h / cut.height) * zoom
-    notes = {"pixels": f"{cut.width}x{cut.height}", "scale": round(scale, 2)}
-    while scale > 1.1 and max(cut.size) < 2600:
-        cut = clean(super_res(cut))
-        scale /= 2
-        notes["upscaled"] = notes.get("upscaled", 1) * 2
-    notes["sharpness"] = round(sharpness(cut, min(box_w, cut.width * min(box_w / cut.width, box_h / cut.height))), 1)
+    notes = {"pixels": f"{cut.width}x{cut.height}", "scale": round(scale, 2),
+             "transparent": bool(cut.split()[3].getextrema()[0] < 20)}
+    if scale > 0.75 and max(cut.size) * 4 <= 8000:
+        up = esrgan(cut)
+        notes["upscaled"] = "Real-ESRGAN x4"
+        target = (max(1, round(cut.width * scale)), max(1, round(cut.height * scale)))
+        cut = up.resize(target, Image.LANCZOS) if target[0] < up.width else up
+    notes["sharpness"] = round(sharpness(cut, min(box_w * zoom, cut.width)), 1)
     return cut, notes
 
 
@@ -531,7 +618,9 @@ def assign_figures(beats, book, judge, report):
                       for b in beats if b["k"] >= 1}
             best = max(scores, key=scores.get) if scores else home
             home_score = scores.get(home, 0)
-            moved = bool(scores) and best != home and home_score < 1.5 and scores[best] > 3 * home_score + 1.5
+            has_own = any(n == best for n in owner.values())       # a section with its own figure keeps it
+            moved = (bool(scores) and best != home and not has_own and home_score < 1.0
+                     and scores[best] > 3 * home_score + 1.5)
             placed.append((pi, panel, found, best if moved else home, round(home_score, 2), round(scores.get(best, 0), 2)))
         if all(x[3] == home for x in placed):      # nothing moves: keep the figure whole
             out[home].append({"id": fid, "picture": picture, "words": judge.words(picture)})
@@ -856,42 +945,69 @@ def draw_chart(d, chart, box, ks, C):
 
 
 def draw_table(d, section, box, ks, C):
+    """Rows build as the voice reaches them; big ticks and crosses; a yes/no last column becomes a verdict pill."""
     headers = section.get("headers") or []
-    rows = section.get("rows") or []
-    x0, y0, x1, y1 = box
+    rows = (section.get("rows") or [])[:7]
+    x0, y0, x1, y1 = 120, 200, 1800, 930
     cols = max([len(headers)] + [len(r) for r in rows])
-    cw = (x1 - x0) / max(1, cols)
-    f, fb = font(30), font(30, True)
+    verdict = bool(rows) and all(str(r[-1]).strip() in YES + NO for r in rows) and cols >= 3
+    first_w = 420
+    last_w = 330 if verdict else 0
+    mid_cols = cols - 1 - (1 if verdict else 0)
+    cw = (x1 - x0 - first_w - last_w) / max(1, mid_cols)
+
+    def col_x(c):
+        if c == 0:
+            return x0 + first_w / 2
+        if verdict and c == cols - 1:
+            return x1 - last_w / 2
+        return x0 + first_w + (c - 1) * cw + cw / 2
+
+    fh, fc = font(32, True), font(36, True)
     y = y0
     if headers:
-        d.rounded_rectangle((x0, y, x1, y + 70), 14, fill=C["primary"])
+        d.rounded_rectangle((x0, y, x1, y + 80), 16, fill=C["primary"])
         for c, h in enumerate(headers):
-            d.text((x0 + c * cw + cw / 2, y + 35), short(h, 5), font=fb, fill="white", anchor="mm")
-        y += 82
-    rh = min(110, (y1 - y) / max(1, len(rows)))
-    for r, row in enumerate(rows[:7]):
+            d.text((col_x(c), y + 40), short(h, 4), font=fh, fill="white", anchor="mm")
+        y += 96
+    rh = min(150, (y1 - y) / max(1, len(rows)))
+    for r, row in enumerate(rows):
         k = ks[r] if r < len(ks) else 0
         if k <= 0:
             continue
         off = 30 * (1 - ease(k))
-        d.rounded_rectangle((x0, y + off, x1, y + rh - 10 + off), 12, fill=mix("#ffffff", C["faint"], ease(k)))
+        top, bot = y + off, y + rh - 14 + off
+        my = (top + bot) / 2
+        d.rounded_rectangle((x0, top, x1, bot), 16, fill=mix("#ffffff", C["faint"], ease(k)))
         for c, cell in enumerate(row):
             mark = str(cell).strip()
-            if mark in ("✓", "✔", "✅", "☑", "Yes", "yes", "✗", "✘", "❌", "✕", "No", "no"):
-                good = mark in ("✓", "✔", "✅", "☑", "Yes", "yes")
-                mx, my = x0 + c * cw + cw / 2, y + off + (rh - 10) / 2
-                col = mix("#ffffff", C["primary"] if good else "#9aa0a8", ease(k))
-                d.ellipse((mx - 24, my - 24, mx + 24, my + 24), fill=col)
-                if good:
-                    d.line([(mx - 11, my), (mx - 3, my + 9), (mx + 12, my - 9)], fill="white", width=6)
-                else:
-                    d.line([(mx - 9, my - 9), (mx + 9, my + 9)], fill="white", width=6)
-                    d.line([(mx - 9, my + 9), (mx + 9, my - 9)], fill="white", width=6)
+            mx = col_x(c)
+            if verdict and c == cols - 1:
+                good = mark in YES
+                label = ("" if good else "Not ") + (headers[-1].rstrip("?") if headers else "Yes")
+                label = label if good else label.replace("Not Agent", "Not an agent")
+                kk = ease((k - 0.4) / 0.6)
+                if kk > 0:
+                    w = d.textlength(label, font=font(32, True)) + 56
+                    d.rounded_rectangle((mx - w / 2, my - 32, mx + w / 2, my + 32), 32,
+                                        fill=mix("#ffffff", C["primary"] if good else "#8b929b", kk))
+                    d.text((mx, my), label, font=font(32, True), fill="white", anchor="mm")
                 continue
-            lines = wrap(d, short(str(cell).replace(chr(10), " "), 10), cw - 30, f)[:2]
+            if mark in YES + NO:
+                good = mark in YES
+                col = mix("#ffffff", C["accent"] if good else "#b7bcc4", ease(k))
+                d.ellipse((mx - 32, my - 32, mx + 32, my + 32), fill=col)
+                if good:
+                    d.line([(mx - 15, my + 1), (mx - 4, my + 12), (mx + 16, my - 12)], fill="white", width=8)
+                else:
+                    d.line([(mx - 12, my - 12), (mx + 12, my + 12)], fill="white", width=8)
+                    d.line([(mx - 12, my + 12), (mx + 12, my - 12)], fill="white", width=8)
+                continue
+            width = first_w - 40 if c == 0 else cw - 30
+            lines = wrap(d, short(str(cell).replace(chr(10), " "), 10), width, fc if c == 0 else font(30))[:2]
             for j, line in enumerate(lines):
-                d.text((x0 + c * cw + cw / 2, y + off + (rh - 10) / 2 + (j - (len(lines) - 1) / 2) * 36), line,
-                       font=fb if c == 0 else f, fill=mix("#ffffff", C["ink"], ease(k)), anchor="mm")
+                d.text((mx, my + (j - (len(lines) - 1) / 2) * 42), line, font=fc if c == 0 else font(30),
+                       fill=mix("#ffffff", C["primary"] if c == 0 else C["ink"], ease(k)), anchor="mm")
         y += rh
 
 
@@ -1307,27 +1423,62 @@ def call_gemini(system, user):
     return json.loads(body["choices"][0]["message"]["content"]), body.get("usage", {})
 
 
+YES = ("✓", "✔", "✅", "☑", "Yes", "yes")
+NO = ("✗", "✘", "❌", "✕", "No", "no")
+
+
+def speakable(text):
+    """Nothing a voice would read as a symbol name: no emoji, ticks, crosses or arrows."""
+    return not re.search(r"[^\u0000-\u024F\u2010-\u2027\u00B7\u2032\u2033]", text)
+
+
 def narration_ok(text, material):
-    """Every number is in the material, and most content words are too."""
-    if not 20 <= len(text.split()) <= 80:
+    """Facts must come from the slide: numbers and names. Ordinary explaining words are fine."""
+    if not 20 <= len(text.split()) <= 90:
         return False, "length"
+    if not speakable(text):
+        return False, "has symbols the voice would read out"
+    if re.search(r"\b(beat|scene|video|slide number)\b", text.lower()):
+        return False, "talks about the video itself"
     have = set(re.findall(r"\d+(?:\.\d+)?", material))
     for n in re.findall(r"\d+(?:\.\d+)?", text):
         if n not in have:
-            return False, f"number {n} not in the slide"
-    if re.search(r"\b(beat|scene|video|slide number)\b", text.lower()):
-        return False, "talks about the video itself"
-    common = set("currently covering previous sections section covered upcoming include includes including starts "
-                 "before after focuses introduces outlining concepts foundational function interact achieve mapping "
-                 "traits technical artificial intelligence process processes together finally another important "
-                 "different between through within called means simple example examples begins begin ending "
-                 "corresponds compared explains explained describes showing represents".split())
-    words = [w for w in re.findall(r"[a-z]{7,}", text.lower()) if w not in common]
+            return False, f"number {n} is not on the slide"
     known = material.lower()
+    names = [m.group(0) for m in re.finditer(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-zA-Z]{2,}", text)]
+    new_names = [n for n in names if n.lower()[:5] not in known and n not in ("This", "These", "The", "When", "Here")]
+    if new_names:
+        return False, f"names not on the slide: {new_names[:4]}"
+    words = [w for w in re.findall(r"[a-z]{7,}", text.lower())]
     missing = [w for w in words if w[:6] not in known]
-    if words and len(missing) / len(words) > 0.5:
-        return False, f"too many words not on the slide: {missing[:5]}"
+    if words and len(missing) / len(words) > 0.7:
+        return False, f"mostly words not on the slide: {missing[:5]}"
     return True, "ok"
+
+
+def table_narration(section):
+    """A table slide read row by row in plain words, by code (used when the model's line is refused)."""
+    headers = section.get("headers") or []
+    rows = section.get("rows") or []
+    if len(headers) < 3 or not rows:
+        return None
+    lines = []
+    for row in rows[:6]:
+        name = str(row[0]).replace(chr(10), " ").strip()
+        has = [headers[c] for c in range(1, len(row) - 1) if c < len(headers) and str(row[c]).strip() in YES]
+        lacks = [headers[c] for c in range(1, len(row) - 1) if c < len(headers) and str(row[c]).strip() in NO]
+        last = str(row[-1]).strip()
+        verdict = {True: f"so it is {headers[-1].rstrip('?').lower().replace('agent', 'an agent')}",
+                   False: f"so it is not {headers[-1].rstrip('?').lower().replace('agent', 'an agent')}"}.get(
+            True if last in YES else False if last in NO else None, "")
+        def joined(names, last):
+            names = [n.lower() for n in names]
+            return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" {last} " + names[-1]
+        part = f"A {name.lower()} has {joined(has, 'and') if has else 'none of these'}"
+        if lacks:
+            part += f" but no {joined(lacks, 'or')}"
+        lines.append(part + (f", {verdict}" if verdict else "") + ".")
+    return " ".join(lines)
 
 
 def speak(text, path):
@@ -1414,6 +1565,8 @@ Then decide one of:
 For cards and flow, give each item an "icon": the drawing that best stands for it, one of: """ + ", ".join(KIT) + """.
 Labels and details use words from the slide text or the figure only: a label at most 4 words, a detail at most
 10 words. No new facts, no numbers that are not on the slide.
+For a table, explain it row by row in words ("a smart thermostat has autonomy and perception, so it is an
+agent"); never read out symbols such as ticks or crosses.
 Also write "say": 35 to 60 words of narration that explains the slide simply, in the order the visual is built,
 naming each label as it appears. Spoken English, no lists, never mention slides, beats, scenes or the video.
 Return JSON {"slides": {"<n>": {"simpler": "...", "figure_ok": true or false, "why": "...",
@@ -1510,21 +1663,66 @@ def check_visual(v, material, heading):
 
 
 def voice_all(beats, directed, figures_of, out, report):
-    """The director's narration for every slide, checked, then voiced; a refused line keeps the old one."""
+    """The director's narration for every slide, checked. A refused line is asked again once with the reason;
+    still refused: a table is read by code, and a line the voice can not say is never kept."""
     (out / "tts").mkdir(exist_ok=True)
+    results = {}
     for b in beats:
         entry = directed["slides"].get(str(b["n"])) or {}
         text = str(entry.get("say") or "").strip()
-        if b["k"] < 1 or not text:
+        if b["k"] < 1:
             continue
-        ok, why = narration_ok(text, material_of(b, figures_of))
-        report.append({"beat": b["n"], "old": b["say"], "new": text, "check": why})
+        ok, why = narration_ok(text, material_of(b, figures_of)) if text else (False, "missing")
+        rows = b["section"].get("rows") or []
+        if ok and len(rows) >= 2:              # a table is explained row by row
+            def named_row(label):
+                ws = [w for w in re.findall(r"[a-z]{4,}", str(label).lower())]
+                return sum(w[:5] in text.lower() for w in ws) >= max(1, len(ws) - 1)
+            named = sum(named_row(r[0]) for r in rows)
+            if named < len(rows):
+                ok, why = False, f"names {named} of {len(rows)} rows"
+        results[b["n"]] = (text, ok, why)
+    refused = [b for b in beats if b["n"] in results and not results[b["n"]][1]]
+    path = out / "director_retry.json"
+    if refused:
+        if path.is_file():
+            retry = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            user = "\n\n".join(
+                f"Slide {b['n']}: {b['title']}\nText: {material_of(b, figures_of)[:700]}\n"
+                f"Your line was refused because: {results[b['n']][2]}. Write it again." for b in refused)
+            reply, usage = call_gemini(RETRY, user)
+            retry = {"say": reply.get("say", {}), "usage": usage}
+            path.write_text(json.dumps(retry, indent=1, ensure_ascii=False), encoding="utf-8")
+        for b in refused:
+            text = str(retry["say"].get(str(b["n"])) or "").strip()
+            if text:
+                ok, why = narration_ok(text, material_of(b, figures_of))
+                results[b["n"]] = (text, ok, "retry: " + why)
+    for b in beats:
+        if b["n"] not in results:
+            continue
+        text, ok, why = results[b["n"]]
+        if not ok:
+            coded = table_narration(b["section"])
+            if coded:
+                text, ok, why = coded, True, why + "; table read by code"
+            elif not speakable(b["say"]):
+                text, ok, why = re.sub(r"[^\u0000-\u024F]", " ", b["say"]), True, why + "; symbols removed"
+        report.append({"beat": b["n"], "old": b["say"], "new": text, "check": why, "used": ok})
         if not ok:
             continue
-        audio, words = speak(text, out / "tts" / f"b{b['n']}.mp3")
+        text = re.sub(r"\s+", " ", text).strip()
+        audio, words = speak(text, out / "tts" / f"b{b['n']}_{hashlib.sha1(text.encode()).hexdigest()[:8]}.mp3")
         dur = len(audio) * 8 / 48_000
         cues = [[g[0][1], " ".join(w[0] for w in g), g[-1][2]] for g in (words[i:i + 7] for i in range(0, len(words), 7))]
         b.update(say=text, audio=audio, dur=round(dur + 0.6, 2), cues=cues)
+
+
+RETRY = """You write narration for a teaching video. Each line below was refused by a check; the reason is given.
+Write each again: 35 to 60 words, explaining the slide simply, using only facts, names and numbers on the slide,
+no symbols, never mentioning slides, beats or the video. For a table, go row by row in words.
+Return JSON {"say": {"<n>": "..."}}."""
 
 
 def main():

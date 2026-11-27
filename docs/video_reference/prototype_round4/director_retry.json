@@ -1,0 +1,11 @@
+{
+ "say": {
+  "7": "Part one covers the definition and applications of agents. This section explores what agents are and how they are used in various scenarios, focusing on the foundational concepts and practical uses of agent systems.",
+  "12": "Evaluating whether systems are agents involves four rows. The smart thermostat and Roomba are agents because they have autonomy, perception, action, and goals. The smart light timer and scheduled email sender are not agents."
+ },
+ "usage": {
+  "completion_tokens": 103,
+  "prompt_tokens": 240,
+  "total_tokens": 343
+ }
+}

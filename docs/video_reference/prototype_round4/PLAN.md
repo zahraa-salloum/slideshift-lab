@@ -45,6 +45,50 @@ chart can not show: a photo, an illustration, or a diagram with many connections
 * The decisions vary a little between calls. The product should use temperature 0 and cache the
   decisions with the run.
 
+## Fixed after review: "Is It an Agent?"
+
+* **The voice said "check mark" again and again.** The backend script for the table slide was a
+  raw dump of the table, with ✅ and ❌ in it.
+  * Narration with any symbol or emoji is now refused.
+  * Narration for a table must name every row by its own words.
+* **The narration check refused good explaining words** ("evaluating", "criteria").
+  * The check now looks at facts: numbers, and names that are not on the slide (it catches an
+    invented "Google Nest").
+  * Plain explaining words are allowed.
+* **A refused line is asked again once, with the reason.** If it still fails, a table is read row
+  by row by code.
+* **The table is redrawn:**
+  * bigger rows that build with the voice;
+  * large tick and cross marks;
+  * an "Agent" or "Not an agent" verdict pill in the last column.
+* **Backend:** the script step must never pass table symbols to the voice. Add a test with a ✅
+  table.
+
+## Fixed after review: sharper pictures, background removed
+
+* **Take the picture from the PDF itself, not a crop of the rendered page.**
+  * 12 of 14 C3 figures are one embedded image. Its native pixels are used.
+  * 9 of them carry the author's own transparency mask. That is a perfect background removal,
+    with no guessing.
+  * The other 2 keep the crop. Plain backgrounds are still keyed out from the border.
+* **Upscaled with Real-ESRGAN general x4v3** (ONNX, 5 MB, CPU, 1 to 3 s a figure), then sized
+  to exactly what the screen needs, zoom included. Compared on the same figures:
+  * FSRCNN: soft;
+  * vector tracing: breaks the text;
+  * Real-ESRGAN: sharp lines, clean text, true colours.
+  * See `before_after_17.png` and `before_after_20.png`.
+* **Bug found and fixed:** half transparent pixels faded twice (blended on white before
+  upscaling, then their alpha applied again). They are now solid in their colour on white.
+* **Bug found and fixed:** with sharper originals, OCR read more words and moved the multi agent
+  figure onto the Human vs AI slide, pushing out its own figure. Now:
+  * a figure never moves into a section that has its own figure;
+  * it moves only when it shares almost nothing with its home section.
+* **Backend:**
+  * `pipeline/figures.py` should save the embedded image (`doc.extract_image` with its `smask`)
+    when a figure is one picture, instead of `page.get_pixmap(clip=...)` capped at 1400 px;
+  * `pipeline/images.py` or the video step gets the Real-ESRGAN step;
+  * the model file stays in `.gitignore`, downloaded at setup.
+
 ## Next
 
 * Rerun atoms with round 4 (chemistry: cycle, compare and bars should appear).
