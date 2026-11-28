@@ -1,0 +1,86 @@
+[
+ {
+  "slide": "3bb09a4002a6 section 8",
+  "heading": "What is an Agent?",
+  "type": "cycle",
+  "why_model": "A cycle animation clearly shows the continuous loop of how an agent observes, reasons, and acts to achieve goals.",
+  "check": "kept",
+  "tokens": {
+   "completion_tokens": 243,
+   "prompt_tokens": 1587,
+   "total_tokens": 1830
+  }
+ },
+ {
+  "slide": "3bb09a4002a6 section 12",
+  "heading": "Categories of Agents Based on Task Complexity",
+  "type": "stack",
+  "why_model": "A stack clearly illustrates the hierarchy of agent types ordered from basic capability at the bottom to advanced capability at the top.",
+  "check": "kept",
+  "tokens": {
+   "completion_tokens": 328,
+   "prompt_tokens": 1629,
+   "total_tokens": 1957
+  }
+ },
+ {
+  "slide": "3bb09a4002a6 section 16",
+  "heading": "Core Lifecycle of an AI Agent",
+  "type": "cycle",
+  "why_model": "Shows the continuous looping steps an AI agent takes from receiving a task to its termination.",
+  "check": "kept",
+  "tokens": {
+   "completion_tokens": 284,
+   "prompt_tokens": 1611,
+   "total_tokens": 1895
+  }
+ },
+ {
+  "slide": "3bb09a4002a6 section 7",
+  "heading": "From Static Code to Intelligent Agents",
+  "type": "flow",
+  "why_model": "This flow shows the sequential progression from traditional static software to fully autonomous intelligent systems.",
+  "check": "kept",
+  "tokens": {
+   "completion_tokens": 281,
+   "prompt_tokens": 1619,
+   "total_tokens": 1900
+  }
+ },
+ {
+  "slide": "96a88d346a6e section 9",
+  "heading": "Rutherford's Gold Foil Experiment",
+  "type": "particles",
+  "why_model": "Simulating alpha particles passing through gold foil makes the physical scattering process immediately clear.",
+  "check": "kept",
+  "tokens": {
+   "completion_tokens": 239,
+   "prompt_tokens": 1849,
+   "total_tokens": 2088
+  }
+ },
+ {
+  "slide": "96a88d346a6e section 16",
+  "heading": "Isotopes of Hydrogen and Carbon",
+  "type": "atom",
+  "why_model": "Visualizing the atom nuclei makes the difference in neutrons between carbon isotopes obvious.",
+  "check": "kept",
+  "tokens": {
+   "completion_tokens": 217,
+   "prompt_tokens": 1886,
+   "total_tokens": 2103
+  }
+ },
+ {
+  "slide": "96a88d346a6e section 4",
+  "heading": "The Subatomic Particles",
+  "type": "stack",
+  "why_model": "A stack clearly separates the subatomic particles from the nucleus to the electron shells.",
+  "check": "kept",
+  "tokens": {
+   "completion_tokens": 205,
+   "prompt_tokens": 1597,
+   "total_tokens": 1802
+  }
+ }
+]

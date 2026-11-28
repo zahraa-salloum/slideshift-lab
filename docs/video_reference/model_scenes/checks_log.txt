@@ -1,0 +1,49 @@
+slide 21 attempt 1: 9 findings
+   - Element ids must be unique.
+   - root: 'Arad' is not on the slide.
+   - n1: 'Sibiu' is not on the slide.
+   - n2: 'Timisoara' is not on the slide.
+   - n3: 'Zerind' is not on the slide.
+   - l1: 'Arad' is not on the slide.
+slide 21 attempt 2: 6 findings
+   - Element ids must be unique.
+   - box_search: text too long (118 characters).
+   - node_a: 'Plan 1' is not on the slide.
+   - node_a: the number 1 is not on the slide (use a calc to compute numbers).
+   - node_b: 'Plan 2' is not on the slide.
+   - node_b: the number 2 is not on the slide (use a calc to compute numbers).
+slide 22 attempt 1: 2 findings
+   - Element ids must be unique.
+   - root: 'State' is not on the slide.
+slide 22 attempt 2: 1 findings
+   - node_root: 'problem' is not on the slide.
+slide 23 attempt 1: 0 findings
+slide 25 attempt 1: 0 findings
+slide 27 attempt 1: 5 findings
+   - t4: its at word 'solutions' is not in the narration.
+   - c5: its at word 'Number' is not in the narration.
+   - eq: its at word 'O(bm)' is not in the narration.
+   - n1: its at word 'tree' is not in the narration.
+   - sol1: its at word 'various' is not in the narration.
+slide 27 attempt 2: 3 findings
+   - t1 and t2 overlap. Move one of them (keep 20 px apart).
+   - t2 and t3 overlap. Move one of them (keep 20 px apart).
+   - t3 and t4 overlap. Move one of them (keep 20 px apart).
+slide 28 attempt 1: 1 findings
+   - box1: text too long (92 characters).
+slide 28 attempt 2: 0 findings
+slide 30 attempt 1: 0 findings
+slide 31 attempt 1: 4 findings
+   - t1 and p1 overlap. Move one of them (keep 20 px apart).
+   - t2 and p4 overlap. Move one of them (keep 20 px apart).
+   - t3 and p5 overlap. Move one of them (keep 20 px apart).
+   - t4 and p6 overlap. Move one of them (keep 20 px apart).
+slide 31 attempt 2: 6 findings
+   - t1 and p1 overlap. Move one of them (keep 20 px apart).
+   - p1 and p2 overlap. Move one of them (keep 20 px apart).
+   - p2 and p3 overlap. Move one of them (keep 20 px apart).
+   - t2 and p4 overlap. Move one of them (keep 20 px apart).
+   - t3 and p5 overlap. Move one of them (keep 20 px apart).
+   - t4 and p6 overlap. Move one of them (keep 20 px apart).
+{"slides": [21, 22, 23, 25, 27, 28, 30, 31], "first_time": 3, "repaired": 1, "fallback": 4, "tokens_in": 34673, "tokens_out": 15803, "cost_usd": 0.0098, "minutes_to_plan_and_check": 3.5}
+video done

@@ -1,0 +1,215 @@
+{
+ "summary": {
+  "slides": [
+   21,
+   22,
+   23,
+   25,
+   27,
+   28,
+   30,
+   31
+  ],
+  "first_time": 1,
+  "repaired": 5,
+  "fallback": 2,
+  "visuals": [
+   "list",
+   "list",
+   "graph/dfs",
+   "tree/dfs",
+   "list",
+   "list",
+   "tree/bfs",
+   "list"
+  ],
+  "tokens_in": 36370,
+  "tokens_out": 6488,
+  "cost_usd": 0.0062,
+  "minutes_to_plan_and_check": 1.8
+ },
+ "scenes": [
+  {
+   "slide": 21,
+   "attempts": [
+    {
+     "findings": [
+      "node Arad: 'Arad' is not on the slide.",
+      "node Sibiu: 'Sibiu' is not on the slide.",
+      "node Timisoara: 'Timisoara' is not on the slide.",
+      "node Zerind: 'Zerind' is not on the slide.",
+      "node Arad1: 'Arad' is not on the slide.",
+      "node Fagaras: 'Fagaras' is not on the slide.",
+      "node Oradea: 'Oradea' is not on the slide.",
+      "node Rimnicu: 'Rimnicu Vilcea' is not on the slide.",
+      "node Arad2: 'Arad' is not on the slide.",
+      "node Lugoj: 'Lugoj' is not on the slide.",
+      "node Arad3: 'Arad' is not on the slide.",
+      "node Oradea2: 'Oradea' is not on the slide."
+     ]
+    },
+    {
+     "findings": [
+      "item 3 title: 'Efficiency' is not on the slide."
+     ]
+    }
+   ],
+   "status": "fallback",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Searching with a Search Tree Search Expand out potential plans tree nodes Maintain a fringe of partial plans under consideration Try to expand as few tree nodes as possible"
+  },
+  {
+   "slide": 22,
+   "attempts": [
+    {
+     "findings": [
+      "item 1 body: 'Holds candidate nodes for expansion' is not on the slide.",
+      "item 2 body: 'Choosing a leaf node to expand' is not on the slide.",
+      "item 3 body: 'Determines which nodes are visited' is not on the slide."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "status": "repaired",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Building on our search tree general tree search revolves around three core concepts the fringe expansion and exploration strategy The main question we must answer is which fringe nodes to explore"
+  },
+  {
+   "slide": 23,
+   "attempts": [
+    {
+     "findings": [
+      "note 1: 'Start node S' is not on the slide.",
+      "note 2: 'Goal node G' is not on the slide."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "status": "repaired",
+   "visual": "graph",
+   "style": null,
+   "run": "dfs",
+   "algorithm_steps": 12,
+   "ai_explained": true,
+   "review": "copied structure: check the tree or graph against the slide",
+   "say": "Building on general tree search let us trace an example on this graph We explore paths systematically using depth first search until we reach the goal"
+  },
+  {
+   "slide": 25,
+   "attempts": [
+    {
+     "findings": [
+      "tree: 5 node(s) not reachable from the root."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "status": "repaired",
+   "visual": "tree",
+   "style": null,
+   "run": "dfs",
+   "algorithm_steps": 13,
+   "ai_explained": true,
+   "review": "copied structure: check the tree or graph against the slide",
+   "say": "Building on general tree search Depth First Search expands the deepest node first Its strategy uses a LIFO stack for the fringe exploring paths thoroughly before backtracking"
+  },
+  {
+   "slide": 27,
+   "attempts": [
+    {
+     "findings": [
+      "note 1: 10 words, at most 8."
+     ]
+    },
+    {
+     "findings": [
+      "nt0: its at word 'entire' is not in the narration."
+     ]
+    }
+   ],
+   "status": "fallback",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Search Algorithm Properties Complete Guaranteed to find a solution if one exists Optimal Guaranteed to find the least cost path Time complexity Space complexity Cartoon of search tree b is the branching factor"
+  },
+  {
+   "slide": 28,
+   "attempts": [
+    {
+     "findings": []
+    }
+   ],
+   "status": "first time",
+   "visual": "list",
+   "style": "steps",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Building on search properties let us examine depth first search It expands a left prefix of the tree taking time proportional to b to the m The fringe only stores siblings on the path to the root taking linear space with respect to the depth It is complete only if we prevent cycles and it is not optimal since it finds the leftmost solution"
+  },
+  {
+   "slide": 30,
+   "attempts": [
+    {
+     "findings": [
+      "edge ['f', 'G']: both ends must be node ids.",
+      "tree: 1 node(s) not reachable from the root."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "status": "repaired",
+   "visual": "tree",
+   "style": null,
+   "run": "bfs",
+   "algorithm_steps": 12,
+   "ai_explained": false,
+   "review": "copied structure: check the tree or graph against the slide",
+   "say": "Moving on from depth-first search breadth-first search uses a different strategy We expand a shallowest node first implemented using a fringe that acts as a FIFO queue Notice how the search expands level by level across search tiers until reaching the goal"
+  },
+  {
+   "slide": 31,
+   "attempts": [
+    {
+     "findings": [
+      "item 3 title: 7 words, at most 6."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "status": "repaired",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Building on how breadth-first search explores a tree we can evaluate its properties BFS processes all nodes up to the shallowest solution at depth s taking time proportional to b to the power of s The fringe requires memory for roughly the last tier also O of b to the power of s It is complete if s is finite and optimal only when all step costs equal one"
+  }
+ ]
+}

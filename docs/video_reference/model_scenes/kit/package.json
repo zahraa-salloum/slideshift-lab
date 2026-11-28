@@ -1,0 +1,18 @@
+{
+  "name": "slideshift-remotion-proto",
+  "private": true,
+  "version": "0.0.1",
+  "scripts": {
+    "render": "remotion render src/index.ts OpAmpScene out/inverting.mp4"
+  },
+  "dependencies": {
+    "@remotion/bundler": "^4.0.547",
+    "@remotion/cli": "4.0.547",
+    "@remotion/renderer": "^4.0.547",
+    "@remotion/transitions": "^4.0.547",
+    "katex": "0.16.22",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "remotion": "4.0.547"
+  }
+}

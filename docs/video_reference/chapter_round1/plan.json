@@ -1,0 +1,333 @@
+{
+ "plan": {
+  "thread": {
+   "title": "Evolution of the Atomic Model",
+   "stops": [
+    "Dalton",
+    "J. J. Thomson",
+    "Rutherford",
+    "Isotopes of Hydrogen and Carbon"
+   ]
+  },
+  "scenes": [
+   {
+    "section": 1,
+    "type": "flow",
+    "title": "The Nuclear Structure of the Atom",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {},
+    "items": [
+     {
+      "label": "Neutral",
+      "detail": "The overall charge on an atom is zero",
+      "value": "",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Positive ion",
+      "detail": "Electrons can be removed to make a positive ion",
+      "value": "",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Negative ion",
+      "detail": "Electrons can be added to make a negative ion",
+      "value": "",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Nucleus",
+      "detail": "The positive charge resides in the nucleus with neutrons",
+      "value": "",
+      "params": {},
+      "icon": ""
+     }
+    ],
+    "thread_stop": null,
+    "carry": null,
+    "say": "So we begin with the atomic structure. First, atoms are neutral overall with a charge of zero. Electrons can be removed to make a positive ion, or added to make a negative ion. Finally, the positive charge and neutrons reside in the nucleus."
+   },
+   {
+    "section": 4,
+    "type": "bars",
+    "title": "The Subatomic Particles",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {},
+    "items": [
+     {
+      "label": "Proton",
+      "detail": "relative mass 1, positive charge in nucleus",
+      "value": "1",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Neutron",
+      "detail": "relative mass 1, zero charge in nucleus",
+      "value": "1",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Electron",
+      "detail": "relative mass 1/2000, negative charge in electron shells",
+      "value": "1/2000",
+      "params": {},
+      "icon": ""
+     }
+    ],
+    "thread_stop": null,
+    "carry": {
+     "from": "Nucleus",
+     "to": "Proton"
+    },
+    "say": "But what are the subatomic particles? The proton has a relative mass of one and a positive charge in the nucleus. The neutron has a relative mass of one and zero charge in the nucleus. The electron has a relative mass of one over two thousand and a negative charge in electron shells."
+   },
+   {
+    "section": 7,
+    "type": "cards",
+    "title": "A Brief History: Dalton's Atomic Theory",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {},
+    "items": [
+     {
+      "label": "Identical",
+      "detail": "All atoms of a given element are identical",
+      "value": "",
+      "params": {},
+      "icon": "target"
+     },
+     {
+      "label": "Compounds",
+      "detail": "Atoms of one element can combine to form compounds",
+      "value": "",
+      "params": {},
+      "icon": "flask"
+     },
+     {
+      "label": "Indivisible",
+      "detail": "Atoms cannot be created, divided, or destroyed",
+      "value": "",
+      "params": {},
+      "icon": "atom"
+     },
+     {
+      "label": "Grouping",
+      "detail": "A chemical reaction simply changes atom grouping",
+      "value": "",
+      "params": {},
+      "icon": "gear"
+     }
+    ],
+    "thread_stop": 0,
+    "carry": null,
+    "say": "So history gives us Dalton's atomic theory. All atoms of a given element are identical. Atoms can combine to form compounds. Atoms are indivisible, meaning they cannot be created, divided, or destroyed. A chemical reaction simply changes the way atoms are grouped together."
+   },
+   {
+    "section": 8,
+    "type": "flow",
+    "title": "A Brief History: J. J. Thomson",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {},
+    "items": [
+     {
+      "label": "Electron",
+      "detail": "Discovered by J. J. Thomson in 1897",
+      "value": "",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Plum pudding",
+      "detail": "Atom composed of electrons surrounded by positive soup",
+      "value": "",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Cloud",
+      "detail": "Atom sometimes said to have a positive cloud",
+      "value": "",
+      "params": {},
+      "icon": ""
+     }
+    ],
+    "thread_stop": 1,
+    "carry": {
+     "from": "Indivisible",
+     "to": "Electron"
+    },
+    "say": "But what followed Dalton's model? J. J. Thomson discovered the electron in 1897. He proposed the plum pudding model where the atom is composed of electrons surrounded by a soup of positive charge, or sometimes a cloud of positive charge."
+   },
+   {
+    "section": 9,
+    "type": "particles",
+    "title": "Rutherford's Gold Foil Experiment",
+    "center": "",
+    "left": "source",
+    "right": "target",
+    "params": {},
+    "items": [
+     {
+      "label": "Most pass",
+      "detail": "Most alpha particles passed through or were deflected slightly",
+      "value": "",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Some deflect",
+      "detail": "Some positive alpha particles were deflected or repelled",
+      "value": "",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Bounced back",
+      "detail": "A few particles, 1 in 8000, bounced back towards the source",
+      "value": "",
+      "params": {},
+      "icon": ""
+     }
+    ],
+    "thread_stop": 2,
+    "carry": {
+     "from": "Plum pudding",
+     "to": "Most pass"
+    },
+    "say": "So Rutherford tested this with his gold foil experiment. Most alpha particles passed through the foil or were deflected only slightly. Some positive alpha particles were deflected or repelled. A few particles, one in eight thousand, bounced back towards the source."
+   },
+   {
+    "section": 10,
+    "type": "compare",
+    "title": "Rutherford's Model and Discoveries",
+    "center": "",
+    "left": "Evidence from alpha particle scattering",
+    "right": "Conclusion about the gold atoms",
+    "params": {},
+    "items": [
+     {
+      "label": "Because most alpha particles were deflected by less than 5 degrees",
+      "detail": "There was a small nucleus in the atom"
+     },
+     {
+      "label": "Because some positive alpha particles were deflected",
+      "detail": "The nucleus had a positive charge and electrons are outside"
+     },
+     {
+      "label": "Because a few of the alpha particles bounced back",
+      "detail": "The nucleus was dense and massive"
+     }
+    ],
+    "thread_stop": 2,
+    "carry": {
+     "from": "Bounced back",
+     "to": "Because a few of the alpha particles bounced back"
+    },
+    "say": "So Rutherford concluded from the evidence that because most alpha particles were deflected by less than 5 degrees, there was a small nucleus. Because some positive alpha particles were deflected, the nucleus had a positive charge. Because a few alpha particles bounced back, the nucleus was dense and massive."
+   },
+   {
+    "section": 12,
+    "type": "flow",
+    "title": "Evolution of the Atomic Model",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {},
+    "items": [
+     {
+      "label": "Inner core",
+      "detail": "Atoms have a dense positive inner core",
+      "value": "",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Orbiting electrons",
+      "detail": "Protons in nucleus surrounded by orbiting electrons",
+      "value": "",
+      "params": {},
+      "icon": ""
+     },
+     {
+      "label": "Bohr atom",
+      "detail": "Rutherford model was later superseded by the Bohr atom",
+      "value": "",
+      "params": {},
+      "icon": ""
+     }
+    ],
+    "thread_stop": 2,
+    "carry": {
+     "from": "The nucleus was dense and massive",
+     "to": "Inner core"
+    },
+    "say": "So the evolution of the atomic model showed a dense positive inner core instead of a spread-out field. The atom is made up of a positive nucleus consisting of protons surrounded by orbiting electrons, though this model was later superseded by the Bohr atom."
+   },
+   {
+    "section": 16,
+    "type": "cards",
+    "title": "Isotopes of Hydrogen and Carbon",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {},
+    "items": [
+     {
+      "label": "ISOTOPES",
+      "detail": "Nuclei with the same number of protons but different neutrons",
+      "value": "",
+      "params": {},
+      "icon": "atom"
+     },
+     {
+      "label": "Chemical properties",
+      "detail": "Chemical properties of all isotopes of an element will be the same",
+      "value": "",
+      "params": {},
+      "icon": "flask"
+     },
+     {
+      "label": "Physical properties",
+      "detail": "Physical properties like boiling point and density will be different",
+      "value": "",
+      "params": {},
+      "icon": "globe"
+     },
+     {
+      "label": "Carbon 14",
+      "detail": "Carbon 14 and Carbon 12 are two isotopes of carbon",
+      "value": "",
+      "params": {},
+      "icon": "target"
+     }
+    ],
+    "thread_stop": 3,
+    "carry": {
+     "from": "Inner core",
+     "to": "ISOTOPES"
+    },
+    "say": "So we arrive at isotopes of hydrogen and carbon. Isotopes are nuclei with the same number of protons but a different number of neutrons. Chemical properties of all isotopes of an element will be the same, but physical properties like boiling point and density will be different. For example, Carbon 14 and Carbon 12 are two isotopes of carbon."
+   }
+  ]
+ },
+ "usage": {
+  "completion_tokens": 2742,
+  "prompt_tokens": 5941,
+  "prompt_tokens_details": {
+   "cached_tokens": 2010
+  },
+  "total_tokens": 8683
+ }
+}

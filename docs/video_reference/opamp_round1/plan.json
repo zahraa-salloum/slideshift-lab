@@ -1,0 +1,315 @@
+{
+ "plan": {
+  "thread": {
+   "title": "OpAmps",
+   "stops": [
+    "OpAmps",
+    "Equivalent Circuit",
+    "Inverting Amplifiers",
+    "Non-Inverting Amplifiers",
+    "Difference Amplifiers",
+    "Integrators",
+    "Differentiators"
+   ]
+  },
+  "scenes": [
+   {
+    "section": 2,
+    "type": "cards",
+    "title": "OpAmps",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {},
+    "items": [
+     {
+      "label": "Inverting input",
+      "detail": "Negative terminal marked as 1",
+      "value": "",
+      "params": {},
+      "icon": "terminal"
+     },
+     {
+      "label": "Non-inverting input",
+      "detail": "Positive terminal marked as 2",
+      "value": "",
+      "params": {},
+      "icon": "robot"
+     },
+     {
+      "label": "Output",
+      "detail": "Single output marked as 3",
+      "value": "",
+      "params": {},
+      "icon": "gear"
+     }
+    ],
+    "thread_stop": 0,
+    "carry": null,
+    "say": "So, looking at the basic building block, an opamp has an inverting input and a non-inverting input, leading to an output. Positive power supply and negative power supply provide the required operating voltages for the integrated circuit to function properly."
+   },
+   {
+    "section": 3,
+    "type": "transfer",
+    "title": "OpAmp Equivalent Circuit",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {},
+    "items": [
+     {
+      "label": "Input resistance",
+      "detail": "Resistance seen between the two inputs",
+      "value": "",
+      "params": {},
+      "icon": "gear"
+     },
+     {
+      "label": "Output resistance",
+      "detail": "Resistance in series with the output",
+      "value": "",
+      "params": {},
+      "icon": "gear"
+     },
+     {
+      "label": "Open-loop differential gain",
+      "detail": "Gain represented by Aod",
+      "value": "",
+      "params": {},
+      "icon": "target"
+     }
+    ],
+    "thread_stop": 1,
+    "carry": null,
+    "say": "But what is inside? The equivalent circuit models the device using input resistance and output resistance, while open-loop differential gain multiplies the difference between the inputs to produce the final voltage before reaching saturation limits."
+   },
+   {
+    "section": 6,
+    "type": "waves",
+    "title": "Inverting Amplifiers",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {
+     "circuit": "inverting"
+    },
+    "items": [
+     {
+      "label": "Virtual ground",
+      "detail": "Voltage at the inverting terminal is zero",
+      "value": "",
+      "params": {},
+      "icon": "gear"
+     },
+     {
+      "label": "Closed-loop gain",
+      "detail": "Ratio of feedback resistor to input resistor",
+      "value": "",
+      "params": {},
+      "icon": "target"
+     }
+    ],
+    "thread_stop": 2,
+    "carry": null,
+    "say": "So, connecting feedback creates an inverting amplifier configuration. Because of virtual ground conditions, the closed-loop gain is determined entirely by the ratio of the resistors, cleanly inverting and scaling the input signal."
+   },
+   {
+    "section": 7,
+    "type": "waves",
+    "title": "Example 1: An Inverting Amplifier",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {
+     "circuit": "inverting",
+     "r1": "10k",
+     "r2": "100k",
+     "vin": "0.25"
+    },
+    "items": [
+     {
+      "label": "Closed-loop gain",
+      "detail": "Calculated as minus ten",
+      "value": "-10",
+      "params": {},
+      "icon": "target"
+     },
+     {
+      "label": "Output voltage",
+      "detail": "Resulting product of gain and input",
+      "value": "-2.5",
+      "params": {},
+      "icon": "terminal"
+     }
+    ],
+    "thread_stop": 2,
+    "carry": {
+     "from": "Closed-loop gain",
+     "to": "Closed-loop gain"
+    },
+    "say": "And for a practical calculation, taking an input voltage of 0.25 volts with the specified resistors gives a closed-loop gain of minus ten, resulting in an output voltage of minus 2.5 volts."
+   },
+   {
+    "section": 11,
+    "type": "waves",
+    "title": "Non-Inverting Amplifiers",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {
+     "circuit": "noninverting"
+    },
+    "items": [
+     {
+      "label": "Input voltage",
+      "detail": "Applied directly to the positive terminal",
+      "value": "",
+      "params": {},
+      "icon": "terminal"
+     },
+     {
+      "label": "Closed-loop gain",
+      "detail": "One plus the resistor ratio",
+      "value": "",
+      "params": {},
+      "icon": "target"
+     }
+    ],
+    "thread_stop": 3,
+    "carry": null,
+    "say": "But what if we drive the positive terminal instead? Non-inverting amplifiers apply the input voltage directly to the non-inverting pin, yielding a positive closed-loop gain equal to one plus the resistor ratio."
+   },
+   {
+    "section": 12,
+    "type": "waves",
+    "title": "Voltage Follower or Buffer",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {
+     "circuit": "follower"
+    },
+    "items": [
+     {
+      "label": "Short Circuit",
+      "detail": "Setting second resistor to zero",
+      "value": "0",
+      "params": {},
+      "icon": "gear"
+     },
+     {
+      "label": "Voltage follower",
+      "detail": "Output matches input exactly",
+      "value": "1",
+      "params": {},
+      "icon": "target"
+     }
+    ],
+    "thread_stop": 3,
+    "carry": {
+     "from": "Closed-loop gain",
+     "to": "Voltage follower"
+    },
+    "say": "So, by setting a short circuit where the second resistor is zero, the gain becomes one. This circuit is called a voltage follower or a buffer, where the output voltage equals the input voltage."
+   },
+   {
+    "section": 14,
+    "type": "waves",
+    "title": "Difference Amplifiers",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {
+     "circuit": "difference"
+    },
+    "items": [
+     {
+      "label": "Superposition",
+      "detail": "Analyzing each input source separately",
+      "value": "",
+      "params": {},
+      "icon": "gear"
+     },
+     {
+      "label": "Output due to vi2",
+      "detail": "Calculated via intermediate voltage node",
+      "value": "",
+      "params": {},
+      "icon": "target"
+     }
+    ],
+    "thread_stop": 4,
+    "carry": null,
+    "say": "But what about multiple inputs? Difference amplifiers use superposition to find responses like the output due to vi2 by first evaluating the contribution of each source independently and combining them."
+   },
+   {
+    "section": 16,
+    "type": "waves",
+    "title": "Integrators",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {
+     "circuit": "integrator"
+    },
+    "items": [
+     {
+      "label": "Initial condition",
+      "detail": "Capacitor voltage assumed zero at start",
+      "value": "0",
+      "params": {},
+      "icon": "target"
+     },
+     {
+      "label": "Integration output",
+      "detail": "Proportional to the integral of input",
+      "value": "",
+      "params": {},
+      "icon": "terminal"
+     }
+    ],
+    "thread_stop": 5,
+    "carry": null,
+    "say": "So, replacing the feedback resistor with a capacitor creates an integrator. Assuming an initial condition where the capacitor voltage starts at zero, the output produces a signal proportional to the time integral of the input."
+   },
+   {
+    "section": 18,
+    "type": "waves",
+    "title": "Differentiators",
+    "center": "",
+    "left": "",
+    "right": "",
+    "params": {
+     "circuit": "differentiator"
+    },
+    "items": [
+     {
+      "label": "Capacitor input",
+      "detail": "Placed at the input path",
+      "value": "",
+      "params": {},
+      "icon": "gear"
+     },
+     {
+      "label": "Differentiation output",
+      "detail": "Proportional to the derivative of input",
+      "value": "",
+      "params": {},
+      "icon": "target"
+     }
+    ],
+    "thread_stop": 6,
+    "carry": {
+     "from": "Initial condition",
+     "to": "Capacitor input"
+    },
+    "say": "And finally, swapping the component placements gives us differentiators. With the capacitor at the input and assuming zero initial conditions, the output voltage becomes proportional to the time derivative of the input waveform."
+   }
+  ]
+ },
+ "usage": {
+  "completion_tokens": 2443,
+  "prompt_tokens": 11458,
+  "total_tokens": 13901
+ }
+}

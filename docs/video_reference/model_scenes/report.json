@@ -1,0 +1,215 @@
+{
+ "summary": {
+  "slides": [
+   21,
+   22,
+   23,
+   25,
+   27,
+   28,
+   30,
+   31
+  ],
+  "first_time": 3,
+  "repaired": 1,
+  "fallback": 4,
+  "tokens_in": 34673,
+  "tokens_out": 15803,
+  "cost_usd": 0.0098,
+  "minutes_to_plan_and_check": 3.5
+ },
+ "scenes": [
+  {
+   "slide": 21,
+   "attempts": [
+    {
+     "findings": [
+      "Element ids must be unique.",
+      "root: 'Arad' is not on the slide.",
+      "n1: 'Sibiu' is not on the slide.",
+      "n2: 'Timisoara' is not on the slide.",
+      "n3: 'Zerind' is not on the slide.",
+      "l1: 'Arad' is not on the slide.",
+      "l2: 'Fagaras' is not on the slide.",
+      "l3: 'Oradea' is not on the slide.",
+      "l4: 'Rimnicu' is not on the slide."
+     ]
+    },
+    {
+     "findings": [
+      "Element ids must be unique.",
+      "box_search: text too long (118 characters).",
+      "node_a: 'Plan 1' is not on the slide.",
+      "node_a: the number 1 is not on the slide (use a calc to compute numbers).",
+      "node_b: 'Plan 2' is not on the slide.",
+      "node_b: the number 2 is not on the slide (use a calc to compute numbers)."
+     ]
+    }
+   ],
+   "ai_explained": false,
+   "status": "fallback",
+   "kinds": [
+    "box"
+   ],
+   "elements": 4,
+   "say": "Searching with a Search Tree Search Expand out potential plans tree nodes Maintain a fringe of partial plans under consideration Try to expand as few tree nodes as possible"
+  },
+  {
+   "slide": 22,
+   "attempts": [
+    {
+     "findings": [
+      "Element ids must be unique.",
+      "root: 'State' is not on the slide."
+     ]
+    },
+    {
+     "findings": [
+      "node_root: 'problem' is not on the slide."
+     ]
+    }
+   ],
+   "ai_explained": false,
+   "status": "fallback",
+   "kinds": [
+    "box"
+   ],
+   "elements": 4,
+   "say": "General Tree Search Important ideas Fringe Expansion Exploration strategy"
+  },
+  {
+   "slide": 23,
+   "attempts": [
+    {
+     "findings": []
+    }
+   ],
+   "ai_explained": true,
+   "status": "first time",
+   "kinds": [
+    "arrow",
+    "mover",
+    "node"
+   ],
+   "elements": 17,
+   "say": "Building on general tree search let us trace a path from start state S through the graph visiting nodes like d e and f until we finally reach the goal state G"
+  },
+  {
+   "slide": 25,
+   "attempts": [
+    {
+     "findings": []
+    }
+   ],
+   "ai_explained": false,
+   "status": "first time",
+   "kinds": [
+    "arrow",
+    "box",
+    "mover",
+    "node"
+   ],
+   "elements": 16,
+   "say": "Building on tree search Depth-First Search explores by always expanding a deepest node first Its implementation uses a fringe that is a LIFO stack"
+  },
+  {
+   "slide": 27,
+   "attempts": [
+    {
+     "findings": [
+      "t4: its at word 'solutions' is not in the narration.",
+      "c5: its at word 'Number' is not in the narration.",
+      "eq: its at word 'O(bm)' is not in the narration.",
+      "n1: its at word 'tree' is not in the narration.",
+      "sol1: its at word 'various' is not in the narration."
+     ]
+    },
+    {
+     "findings": [
+      "t1 and t2 overlap. Move one of them (keep 20 px apart).",
+      "t2 and t3 overlap. Move one of them (keep 20 px apart).",
+      "t3 and t4 overlap. Move one of them (keep 20 px apart)."
+     ]
+    }
+   ],
+   "ai_explained": false,
+   "status": "fallback",
+   "kinds": [
+    "box"
+   ],
+   "elements": 4,
+   "say": "Search Algorithm Properties Complete Guaranteed to find a solution if one exists Optimal Guaranteed to find the least cost path Time complexity Space complexity"
+  },
+  {
+   "slide": 28,
+   "attempts": [
+    {
+     "findings": [
+      "box1: text too long (92 characters)."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "ai_explained": false,
+   "status": "repaired",
+   "kinds": [
+    "box",
+    "highlight",
+    "node",
+    "text"
+   ],
+   "elements": 13,
+   "say": "Building on search algorithm properties depth-first search expands a left prefix of the tree taking time O b^m for m tiers The fringe requires only O b * m space However it is incomplete without cycle prevention and it is not optimal because it finds the leftmost solution regardless of depth or cost"
+  },
+  {
+   "slide": 30,
+   "attempts": [
+    {
+     "findings": []
+    }
+   ],
+   "ai_explained": false,
+   "status": "first time",
+   "kinds": [
+    "arrow",
+    "box",
+    "mover",
+    "node"
+   ],
+   "elements": 10,
+   "say": "Unlike depth-first Breadth-First Search expands the shallowest node first Its implementation uses a FIFO queue to explore nodes level by level across search tiers"
+  },
+  {
+   "slide": 31,
+   "attempts": [
+    {
+     "findings": [
+      "t1 and p1 overlap. Move one of them (keep 20 px apart).",
+      "t2 and p4 overlap. Move one of them (keep 20 px apart).",
+      "t3 and p5 overlap. Move one of them (keep 20 px apart).",
+      "t4 and p6 overlap. Move one of them (keep 20 px apart)."
+     ]
+    },
+    {
+     "findings": [
+      "t1 and p1 overlap. Move one of them (keep 20 px apart).",
+      "p1 and p2 overlap. Move one of them (keep 20 px apart).",
+      "p2 and p3 overlap. Move one of them (keep 20 px apart).",
+      "t2 and p4 overlap. Move one of them (keep 20 px apart).",
+      "t3 and p5 overlap. Move one of them (keep 20 px apart).",
+      "t4 and p6 overlap. Move one of them (keep 20 px apart)."
+     ]
+    }
+   ],
+   "ai_explained": false,
+   "status": "fallback",
+   "kinds": [
+    "box"
+   ],
+   "elements": 4,
+   "say": "Breadth-First Search BFS Properties What nodes does BFS expand Processes all nodes above shallowest solution Let depth of shallowest solution be s Search takes time O bs"
+  }
+ ]
+}

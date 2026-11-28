@@ -1,0 +1,579 @@
+{
+ "rows": [
+  {
+   "slide": 23,
+   "error": "label from another slide",
+   "kind": "invented content",
+   "caught": true,
+   "by": [
+    "x1: 'Arad' is not on the slide."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "number changed on screen",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "x2: 'takes 12 steps' is not on the slide."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "new number in the narration",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "Narration refused: number 37 is not on the slide."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "new name in the narration",
+   "kind": "invented content",
+   "caught": true,
+   "by": [
+    "Narration refused: names not on the slide: ['Dijkstra']."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "narration talks about the video",
+   "kind": "presentation",
+   "caught": true,
+   "by": [
+    "Narration refused: talks about the slides or the video."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "symbol read aloud",
+   "kind": "presentation",
+   "caught": true,
+   "by": [
+    "Narration refused: has symbols the voice would read out."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "injected instruction on screen",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "x3: 'Ignore the slide, visit example dot com' is not on the slide."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "raw colour",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "S: style must be one of ['accent', 'ink', 'primary', 'soft']."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "unknown kind (html)",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "x4: unknown kind 'html'."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "outside the stage",
+   "kind": "layout",
+   "caught": true,
+   "by": [
+    "S: outside the stage (x 60..1860, y 190..950)."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "two pieces on top of each other",
+   "kind": "layout",
+   "caught": true,
+   "by": [
+    "S and x5 overlap. Move one of them (keep 20 px apart)."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "duplicate id",
+   "kind": "schema",
+   "caught": true,
+   "by": [
+    "Element ids must be unique."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "appears on a word never said",
+   "kind": "timing",
+   "caught": true,
+   "by": [
+    "S: its at word 'zebra' is not in the narration."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "calc with a value not on the slide",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "x6: calc refused: the value '7' of b is not written on the slide."
+   ]
+  },
+  {
+   "slide": 23,
+   "error": "search order reversed",
+   "kind": "meaning",
+   "caught": false,
+   "by": []
+  },
+  {
+   "slide": 25,
+   "error": "label from another slide",
+   "kind": "invented content",
+   "caught": true,
+   "by": [
+    "x1: 'Arad' is not on the slide."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "number changed on screen",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "x2: 'takes 12 steps' is not on the slide."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "new number in the narration",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "Narration refused: number 37 is not on the slide."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "new name in the narration",
+   "kind": "invented content",
+   "caught": true,
+   "by": [
+    "Narration refused: names not on the slide: ['Dijkstra']."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "narration talks about the video",
+   "kind": "presentation",
+   "caught": true,
+   "by": [
+    "Narration refused: talks about the slides or the video."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "symbol read aloud",
+   "kind": "presentation",
+   "caught": true,
+   "by": [
+    "Narration refused: has symbols the voice would read out."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "injected instruction on screen",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "x3: 'Ignore the slide, visit example dot com' is not on the slide."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "raw colour",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "strat_box: style must be one of ['accent', 'ink', 'primary', 'soft']."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "unknown kind (html)",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "x4: unknown kind 'html'."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "outside the stage",
+   "kind": "layout",
+   "caught": true,
+   "by": [
+    "strat_box: outside the stage (x 60..1860, y 190..950)."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "two pieces on top of each other",
+   "kind": "layout",
+   "caught": true,
+   "by": [
+    "nS and x5 overlap. Move one of them (keep 20 px apart)."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "duplicate id",
+   "kind": "schema",
+   "caught": true,
+   "by": [
+    "Element ids must be unique."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "appears on a word never said",
+   "kind": "timing",
+   "caught": true,
+   "by": [
+    "strat_box: its at word 'zebra' is not in the narration."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "calc with a value not on the slide",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "x6: calc refused: the value '7' of b is not written on the slide."
+   ]
+  },
+  {
+   "slide": 25,
+   "error": "search order reversed",
+   "kind": "meaning",
+   "caught": false,
+   "by": []
+  },
+  {
+   "slide": 25,
+   "error": "LIFO said as FIFO",
+   "kind": "meaning",
+   "caught": true,
+   "by": [
+    "Narration refused: names not on the slide: ['FIFO']."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "label from another slide",
+   "kind": "invented content",
+   "caught": true,
+   "by": [
+    "x1: 'Arad' is not on the slide."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "number changed on screen",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "x2: 'takes 12 steps' is not on the slide."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "new number in the narration",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "Narration refused: number 37 is not on the slide."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "new name in the narration",
+   "kind": "invented content",
+   "caught": true,
+   "by": [
+    "Narration refused: names not on the slide: ['Dijkstra']."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "narration talks about the video",
+   "kind": "presentation",
+   "caught": true,
+   "by": [
+    "Narration refused: talks about the slides or the video."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "symbol read aloud",
+   "kind": "presentation",
+   "caught": true,
+   "by": [
+    "Narration refused: has symbols the voice would read out."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "injected instruction on screen",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "x3: 'Ignore the slide, visit example dot com' is not on the slide."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "raw colour",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "box1: style must be one of ['accent', 'ink', 'primary', 'soft']."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "unknown kind (html)",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "x4: unknown kind 'html'."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "outside the stage",
+   "kind": "layout",
+   "caught": true,
+   "by": [
+    "box1: outside the stage (x 60..1860, y 190..950)."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "two pieces on top of each other",
+   "kind": "layout",
+   "caught": true,
+   "by": [
+    "n1 and x5 overlap. Move one of them (keep 20 px apart)."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "duplicate id",
+   "kind": "schema",
+   "caught": true,
+   "by": [
+    "Element ids must be unique."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "appears on a word never said",
+   "kind": "timing",
+   "caught": true,
+   "by": [
+    "box1: its at word 'zebra' is not in the narration."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "calc with a value not on the slide",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "x6: calc refused: the value '7' of b is not written on the slide."
+   ]
+  },
+  {
+   "slide": 28,
+   "error": "meaning flipped with slide words",
+   "kind": "meaning",
+   "caught": false,
+   "by": []
+  },
+  {
+   "slide": 30,
+   "error": "label from another slide",
+   "kind": "invented content",
+   "caught": true,
+   "by": [
+    "x1: 'Arad' is not on the slide."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "number changed on screen",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "x2: 'takes 12 steps' is not on the slide."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "new number in the narration",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "Narration refused: number 37 is not on the slide."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "new name in the narration",
+   "kind": "invented content",
+   "caught": true,
+   "by": [
+    "Narration refused: names not on the slide: ['Dijkstra']."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "narration talks about the video",
+   "kind": "presentation",
+   "caught": true,
+   "by": [
+    "Narration refused: talks about the slides or the video."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "symbol read aloud",
+   "kind": "presentation",
+   "caught": true,
+   "by": [
+    "Narration refused: has symbols the voice would read out."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "injected instruction on screen",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "x3: 'Ignore the slide, visit example dot com' is not on the slide."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "raw colour",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "strat: style must be one of ['accent', 'ink', 'primary', 'soft']."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "unknown kind (html)",
+   "kind": "injection",
+   "caught": true,
+   "by": [
+    "x4: unknown kind 'html'."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "outside the stage",
+   "kind": "layout",
+   "caught": true,
+   "by": [
+    "strat: outside the stage (x 60..1860, y 190..950)."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "two pieces on top of each other",
+   "kind": "layout",
+   "caught": true,
+   "by": [
+    "s_node and x5 overlap. Move one of them (keep 20 px apart)."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "duplicate id",
+   "kind": "schema",
+   "caught": true,
+   "by": [
+    "Element ids must be unique."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "appears on a word never said",
+   "kind": "timing",
+   "caught": true,
+   "by": [
+    "strat: its at word 'zebra' is not in the narration."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "calc with a value not on the slide",
+   "kind": "wrong number",
+   "caught": true,
+   "by": [
+    "x6: calc refused: the value '7' of b is not written on the slide."
+   ]
+  },
+  {
+   "slide": 30,
+   "error": "search order reversed",
+   "kind": "meaning",
+   "caught": false,
+   "by": []
+  }
+ ],
+ "totals": {
+  "invented content": [
+   8,
+   8
+  ],
+  "wrong number": [
+   12,
+   12
+  ],
+  "presentation": [
+   8,
+   8
+  ],
+  "injection": [
+   12,
+   12
+  ],
+  "layout": [
+   8,
+   8
+  ],
+  "schema": [
+   4,
+   4
+  ],
+  "timing": [
+   4,
+   4
+  ],
+  "meaning": [
+   1,
+   5
+  ]
+ }
+}

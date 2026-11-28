@@ -1,0 +1,224 @@
+{
+ "summary": {
+  "slides": [
+   2,
+   4,
+   7,
+   8,
+   9,
+   11,
+   13,
+   14
+  ],
+  "first_time": 0,
+  "repaired": 5,
+  "fallback": 3,
+  "visuals": [
+   "list",
+   "list",
+   "list",
+   "list",
+   "list",
+   "list",
+   "list",
+   "list"
+  ],
+  "tokens_in": 36145,
+  "tokens_out": 4083,
+  "cost_usd": 0.0052,
+  "minutes_to_plan_and_check": 1.7
+ },
+ "scenes": [
+  {
+   "slide": 2,
+   "attempts": [
+    {
+     "findings": [
+      "note 1: 'Core electromagnetic topics' is not on the slide."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "status": "repaired",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Today we will begin by examining the wave equations of potentials followed by the wave equations of fields Then we will explore time-harmonic fields and finally analyze the wave number and loss tangent"
+  },
+  {
+   "slide": 4,
+   "attempts": [
+    {
+     "findings": [
+      "formula 1: '\\\\nabla \\\\times \\\\vec{E} = -\\\\frac{\\\\partial ' is not on the slide.",
+      "note 2: 'Vector potential relation' is not on the slide."
+     ]
+    },
+    {
+     "findings": [
+      "formula 1: '\\\\nabla \\\\times \\\\vec{E} = -\\\\frac{\\\\partial ' is not on the slide."
+     ]
+    }
+   ],
+   "status": "fallback",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Time-Varying Case In the presence of time-varying fields"
+  },
+  {
+   "slide": 7,
+   "attempts": [
+    {
+     "findings": [
+      "note 1: 'Time-varying electromagnetic fields' is not on the slide.",
+      "formula 1: '\\\\nabla^2 \\\\mathbf{A} - \\\\mu \\\\epsilon \\\\frac' is not on the slide.",
+      "formula 2: '\\\\nabla^2 V - \\\\mu \\\\epsilon \\\\frac{\\\\partial' is not on the slide."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "status": "repaired",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": true,
+   "review": "",
+   "say": "Continuing from the time-varying case we now look specifically at the wave equations of vector and scalar potentials"
+  },
+  {
+   "slide": 8,
+   "attempts": [
+    {
+     "findings": [
+      "item 2 body: 'p is not equal to zero.' is not on the slide.",
+      "item 3 body: 'J is not equal to zero.' is not on the slide.",
+      "note 1: 'Properties of the propagation medium' is not on the slide."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "status": "repaired",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Building on those potentials let us describe the medium itself We first assume a simple medium that is linear isotropic and homogeneous Then we consider cases with a charge distribution and a conducting medium"
+  },
+  {
+   "slide": 9,
+   "attempts": [
+    {
+     "findings": [
+      "formula 1: '\\\\nabla^2 V - \\\\mu \\\\varepsilon \\\\frac{\\\\part' is not on the slide.",
+      "formula 2: '\\\\nabla^2 \\\\vec{A} - \\\\mu \\\\varepsilon \\\\frac' is not on the slide.",
+      "formula 1: '\\\\nabla^2 V - \\\\mu \\\\varepsilon \\\\frac{\\\\part' is not on the slide.",
+      "formula 2: '\\\\nabla^2 \\\\vec{A} - \\\\mu \\\\varepsilon \\\\frac' is not on the slide."
+     ]
+    },
+    {
+     "findings": [
+      "formula 1: '\\\\nabla^2 V - \\\\mu\\\\varepsilon \\\\frac{\\\\parti' is not on the slide.",
+      "formula 2: '\\\\nabla^2 \\\\vec{A} - \\\\mu\\\\varepsilon \\\\frac{' is not on the slide."
+     ]
+    }
+   ],
+   "status": "fallback",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Nonhomogeneous Wave Equations Time Domain"
+  },
+  {
+   "slide": 11,
+   "attempts": [
+    {
+     "findings": [
+      "item 2 body: 'rho equals zero.' is not on the slide.",
+      "item 3 body: 'J equals zero.' is not on the slide.",
+      "note 1: 'Special case conditions' is not on the slide."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "status": "repaired",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": true,
+   "review": "",
+   "say": "Building on our wave equations we now examine a second important case This scenario assumes the medium is simple meaning linear isotropic and homogeneous Furthermore the space is completely charge free and non conducting"
+  },
+  {
+   "slide": 13,
+   "attempts": [
+    {
+     "findings": [
+      "formula 1: '\\\\nabla^2 \\\\vec{E} - \\\\mu \\\\varepsilon \\\\frac' is not on the slide.",
+      "formula 2: '\\\\nabla^2 \\\\vec{H} - \\\\mu \\\\varepsilon \\\\frac' is not on the slide.",
+      "formula 1: '\\\\nabla^2 \\\\vec{E} - \\\\mu \\\\varepsilon \\\\frac' is not on the slide.",
+      "formula 2: '\\\\nabla^2 \\\\vec{H} - \\\\mu \\\\varepsilon \\\\frac' is not on the slide."
+     ]
+    },
+    {
+     "findings": [
+      "formula 1: '\\\\nabla^2\\\\vec{E}-\\\\mu\\\\varepsilon\\\\frac{\\\\par' is not on the slide.",
+      "formula 2: '\\\\nabla^2\\\\vec{H}-\\\\mu\\\\varepsilon\\\\frac{\\\\par' is not on the slide.",
+      "formula 1: '\\\\nabla^2\\\\vec{E}-\\\\mu\\\\varepsilon\\\\frac{\\\\par' is not on the slide.",
+      "formula 2: '\\\\nabla^2\\\\vec{H}-\\\\mu\\\\varepsilon\\\\frac{\\\\par' is not on the slide."
+     ]
+    }
+   ],
+   "status": "fallback",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Homogeneous Wave Equations Propagation instead of generation"
+  },
+  {
+   "slide": 14,
+   "attempts": [
+    {
+     "findings": [
+      "note 1: 'Wave equation solution steps' is not on the slide."
+     ]
+    },
+    {
+     "findings": []
+    }
+   ],
+   "status": "repaired",
+   "visual": "list",
+   "style": "bullets",
+   "run": null,
+   "algorithm_steps": 0,
+   "ai_explained": false,
+   "review": "",
+   "say": "Building on the wave equations we find the solution by examining second order differential equation forms Next we apply initial conditions and assumptions to shape our model Finally the response is expressed using functions of cosine and sine"
+  }
+ ]
+}

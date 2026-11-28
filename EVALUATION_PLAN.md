@@ -670,6 +670,45 @@ against 92 estimated from the words, made in 17 seconds. The player page was
 8.5 MB because the Windows voice is uncompressed WAV. No MP4, since ffmpeg is
 not installed on this machine yet.
 
+## Diagram layouts in Slides, PDF to Slides and Creative
+
+On 28 November 2026, Gemini 3.5 Flash Lite generated the same ten slides
+from C3 after a fresh upload. The number of slides passing all automatic
+checks rose from 8 of 10 to 10 of 10. Four of the same pages also passed in
+PDF to Slides and stayed one slide per page. Both runs kept the source
+figures, and neither kept a newly drawn diagram from the six added layouts.
+
+| Run | Input | Passed | Estimated text cost |
+|---|---|---|---|
+| smarttry0001 | Original C3 sample | 8 of 10 | $0.0192 |
+| e0e101f5f321 | Same ten slides after fresh upload | 10 of 10 | $0.0150 |
+| 79362c5397c8 | Four C3 pages in PDF to Slides | 4 of 4 | $0.0055 |
+| c6f855aad704 | Ten C3 slides, including workflow examples | 9 of 10 | $0.0155 |
+| 118aa801d899 | Creative mode on seven C3 source slides | 8 of 10 generated slides | $0.0102 |
+| 6047588e8c2f | Three short examples with explicit relationships | 2 of 3 before the connector color fix | $0.0020 |
+
+Compare each arrow and grouping to the source by eye. The Creative run
+showed that a numbered list of features could pass the automatic checks
+while implying a sequence. In a browser replay, the feature list became
+cards and kept its original numbers. All three short examples passed with
+the connector color fixed. The product failure matrix records the
+individual regressions.
+
+## Amplifier figures in PDF to Slides
+
+The three page Amplifier example contains two circuit diagrams, a simulation
+plot, a breadboard photo and an oscilloscope photo. Run d8b992701148 found
+one combined crop and generated 23 slides. Run 3547cca599bb recovered all
+five visuals and three calculation crops in 12 slides. Eleven slides passed
+the automatic checks. The remaining slide still has fragmented equations.
+The cached run cost about one cent. The earlier run with one Gemini vision
+call cost about 1.4 cents.
+
+The slide editor recommended Classic with Inter and a white background for
+this deck. We rendered slides 1 and 10 in the existing and suggested styles.
+Both renders kept the same slide text and figures and passed the Edge layout
+check. The comparison was generated locally.
+
 ## Repeats
 
 * Run each setting at least 3 times to see how stable it is.

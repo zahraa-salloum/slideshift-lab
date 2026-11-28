@@ -1,0 +1,318 @@
+{
+ "usage": {
+  "completion_tokens": 2443,
+  "prompt_tokens": 11458,
+  "total_tokens": 13901
+ },
+ "thread": [
+  "OpAmps",
+  "Equivalent Circuit",
+  "Inverting Amplifiers",
+  "Non-Inverting Amplifiers",
+  "Difference Amplifiers",
+  "Integrators"
+ ],
+ "notes": [
+  {
+   "section": 7,
+   "refused": "label 'Closed-loop gain' not on the slide"
+  },
+  {
+   "section": 7,
+   "narration": "number 2.5 is not on the slide"
+  },
+  {
+   "section": 11,
+   "refused": "label 'Input voltage' not on the slide"
+  },
+  {
+   "section": 14,
+   "refused": "label 'Output due to vi2' not on the slide"
+  },
+  {
+   "section": 16,
+   "refused": "label 'Initial condition' not on the slide"
+  },
+  {
+   "section": 18,
+   "refused": "label 'Capacitor input' not on the slide"
+  },
+  {
+   "section": 18,
+   "narration": "mostly words not on the slide: ['finally', 'swapping', 'component', 'placements', 'capacitor']"
+  },
+  {
+   "section": 7,
+   "carry refused": {
+    "from": "Closed-loop gain",
+    "to": "Closed-loop gain"
+   }
+  },
+  {
+   "section": 12,
+   "carry refused": {
+    "from": "Closed-loop gain",
+    "to": "Voltage follower"
+   }
+  },
+  {
+   "section": 18,
+   "carry refused": {
+    "from": "Initial condition",
+    "to": "Capacitor input"
+   }
+  },
+  {
+   "slide": 7,
+   "made a circuit scene by code": "inverting"
+  },
+  {
+   "slide": 11,
+   "made a circuit scene by code": "noninverting"
+  },
+  {
+   "slide": 16,
+   "made a circuit scene by code": "integrator"
+  },
+  {
+   "slide": 18,
+   "made a circuit scene by code": "differentiator"
+  }
+ ],
+ "scenes": [
+  {
+   "section": 2,
+   "type": "cards",
+   "title": "OpAmps",
+   "center": "",
+   "left": "",
+   "right": "",
+   "params": {},
+   "items": [
+    {
+     "label": "Inverting input",
+     "detail": "",
+     "icon": null
+    },
+    {
+     "label": "Non-inverting input",
+     "detail": "",
+     "icon": null
+    },
+    {
+     "label": "Output",
+     "detail": "Single output marked as 3",
+     "icon": null
+    }
+   ],
+   "thread_stop": 0,
+   "carry": null,
+   "say": "So, looking at the basic building block, an opamp has an inverting input and a non-inverting input, leading to an output. Positive power supply and negative power supply provide the required operating voltages for the integrated circuit to function properly.",
+   "n": 2,
+   "dur": 16.02
+  },
+  {
+   "section": 3,
+   "type": "transfer",
+   "title": "OpAmp Equivalent Circuit",
+   "center": "",
+   "left": "",
+   "right": "",
+   "params": {
+    "circuit": ""
+   },
+   "items": [
+    {
+     "label": "Input resistance",
+     "detail": "Resistance seen between the two inputs",
+     "icon": null
+    },
+    {
+     "label": "Output resistance",
+     "detail": "Resistance in series with the output",
+     "icon": null
+    },
+    {
+     "label": "Open-loop differential gain",
+     "detail": "Gain represented by Aod",
+     "icon": null
+    }
+   ],
+   "thread_stop": 1,
+   "carry": null,
+   "say": "But what is inside? The equivalent circuit models the device using input resistance and output resistance, while open-loop differential gain multiplies the difference between the inputs to produce the final voltage before reaching saturation limits.",
+   "n": 3,
+   "dur": 14.6
+  },
+  {
+   "section": 6,
+   "type": "waves",
+   "title": "Inverting Amplifiers",
+   "center": "",
+   "left": "",
+   "right": "",
+   "params": {
+    "circuit": "inverting"
+   },
+   "items": [
+    {
+     "label": "Virtual ground",
+     "detail": "",
+     "icon": null
+    },
+    {
+     "label": "Closed-loop gain",
+     "detail": "",
+     "icon": null
+    }
+   ],
+   "thread_stop": 2,
+   "carry": null,
+   "say": "So, connecting feedback creates an inverting amplifier configuration. Because of virtual ground conditions, the closed-loop gain is determined entirely by the ratio of the resistors, cleanly inverting and scaling the input signal. On the scope, the output is bigger than the input and upside down.",
+   "n": 6,
+   "dur": 17.84
+  },
+  {
+   "type": "waves",
+   "items": [
+    {
+     "label": "Example 1: An Inverting…",
+     "detail": "",
+     "icon": null
+    },
+    {
+     "label": "100k R =-10 10k…",
+     "detail": "",
+     "icon": null
+    }
+   ],
+   "title": "Example 1: An Inverting Amplifier",
+   "thread_stop": 2,
+   "carry": null,
+   "say": "Example 1: An Inverting Amplifier. On the scope, the output is ten times bigger than the input and upside down. An input of 0.25 volts gives -2.5 volts.",
+   "n": 7,
+   "params": {
+    "circuit": "inverting",
+    "r1": {
+     "shown": "10k",
+     "value": 10000.0
+    },
+    "r2": {
+     "shown": "100k",
+     "value": 100000.0
+    },
+    "vin": {
+     "shown": "0.25",
+     "value": 0.25
+    }
+   },
+   "dur": 12.97
+  },
+  {
+   "type": "waves",
+   "items": [
+    {
+     "label": "Non-Inverting Amplifiers V-V -V…",
+     "detail": "",
+     "icon": null
+    }
+   ],
+   "title": "Non-Inverting Amplifiers",
+   "thread_stop": 3,
+   "carry": null,
+   "say": "But what if we drive the positive terminal instead? Non-inverting amplifiers apply the input voltage directly to the non-inverting pin, yielding a positive closed-loop gain equal to one plus the resistor ratio. On the scope, the output is bigger than the input and in step with it.",
+   "n": 11,
+   "params": {
+    "circuit": "noninverting"
+   },
+   "dur": 16.64
+  },
+  {
+   "section": 12,
+   "type": "waves",
+   "title": "Voltage Follower or Buffer",
+   "center": "",
+   "left": "",
+   "right": "",
+   "params": {
+    "circuit": "follower"
+   },
+   "items": [
+    {
+     "label": "Short Circuit",
+     "detail": "",
+     "icon": null
+    },
+    {
+     "label": "Voltage follower",
+     "detail": "",
+     "icon": null
+    }
+   ],
+   "thread_stop": 3,
+   "carry": null,
+   "say": "So, by setting a short circuit where the second resistor is zero, the gain becomes one. This circuit is called a voltage follower or a buffer, where the output voltage equals the input voltage. On the scope, the output follows the input exactly: the gain is one.",
+   "n": 12,
+   "dur": 16.38
+  },
+  {
+   "type": "cards",
+   "items": [
+    {
+     "label": "Difference Amplifiers Find v。2…",
+     "detail": "",
+     "icon": null
+    },
+    {
+     "label": "Find v。, due to…",
+     "detail": "",
+     "icon": null
+    }
+   ],
+   "title": "Find v。2 due to Vi2",
+   "thread_stop": 4,
+   "carry": null,
+   "say": "But what about multiple inputs? Difference amplifiers use superposition to find responses like the output due to vi2 by first evaluating the contribution of each source independently and combining them.",
+   "n": 14,
+   "dur": 12.39
+  },
+  {
+   "type": "waves",
+   "items": [
+    {
+     "label": "Integrators Assume v (0)…",
+     "detail": "",
+     "icon": null
+    }
+   ],
+   "title": "Integrators",
+   "thread_stop": 5,
+   "carry": null,
+   "say": "So, replacing the feedback resistor with a capacitor creates an integrator. Assuming an initial condition where the capacitor voltage starts at zero, the output produces a signal proportional to the time integral of the input. On the scope, a square wave in becomes a triangle out: the output adds up the input over time.",
+   "n": 16,
+   "params": {
+    "circuit": "integrator"
+   },
+   "dur": 19.26
+  },
+  {
+   "type": "waves",
+   "items": [
+    {
+     "label": "Differentiators Assume v(0) =…",
+     "detail": "",
+     "icon": null
+    }
+   ],
+   "title": "Differentiators",
+   "thread_stop": null,
+   "carry": null,
+   "say": "Differentiators. On the scope, a triangle wave in becomes a square wave out: the output follows how fast the input changes.",
+   "n": 18,
+   "params": {
+    "circuit": "differentiator"
+   },
+   "dur": 8.77
+  }
+ ]
+}
