@@ -1,0 +1,75 @@
+# Video quality plan: nine phases
+
+Started 30 November 2026. Owner: Claude, working for Razan on branch `razan`. Source: the "Video generation:
+academic intelligence and scientific animation quality overhaul" brief (19 sections), split into nine phases.
+Decisions by Razan: external verification is allowed (short claim queries only); a cost limit is set after
+measuring what each video costs today; Claude carries out all phases.
+
+Each phase ends with a measurable gate. The failures found on 30 November become the first regression tests:
+
+| Run | Deck | Failure |
+|---|---|---|
+| `bd5ee8e169af` | Backpropagation exercise | detected source errors deleted instead of corrected; sigmoid steps dropped (no e^x in the checker); question 2 never answered; 4 of 6 pictures show the wrong network (critic 1/5, kept) |
+| `3f48dd662063` | CNN Architectures | chapters 1 and 2 (30 slides) made no video: one repeated objective fails the chapter; chapter 3 is one beat reading a copyright notice |
+| `d1cb809b6390` | Probability | "0.535 plus 0.214 equals 0.773" spoken |
+| `8f51efa8650d` | Atoms | the gold foil beat shows an N–Z stability chart |
+
+## Phase 1: baseline, audit and scene lifecycle (brief 1, 10)
+Rollback tags; cost per video by stage; a lifecycle record for every scene (model, prompt version, request,
+parse, schema, verification, render, fallback reason, retries, final status); inventory of where claims,
+equations and pictures are lost.
+Gate: every beat of the four runs above has a lifecycle record and every lost claim has a named cause.
+
+## Phase 2: canonical scene model and revision store (brief 4, 14 storage)
+One authoritative model per scene (claims, equations, assumptions, references, narration segments, visual
+entities, events, timing, statuses), merging `beat.scene` and the `edu_intel` VisualComposition. Narration,
+animation, subtitles and export derive from it. Every component versioned.
+Gate: an old chapter converts and renders identically; edit then restore returns the same bytes.
+
+## Phase 3: shared academic intelligence (brief 2)
+One package shared with the slides app: understanding, claims with provenance, maths parsing (SymPy), notation.
+Detected source errors become correction claims, never deletions.
+Gate: the backprop sheet keeps all its claims and both sheet errors appear as corrections.
+
+## Phase 4: real scientific verification (brief 3, 16)
+SymPy, Pint, Gemini Search grounding, PubMed, Europe PMC, Crossref, OpenAlex. Separate statuses: source
+fidelity, external evidence, mathematical check, user approval. Minimal claim queries, cached evidence with
+dates, job budgets, verification before animation.
+Gate: planted wrong claims and equations caught; every citation resolves; cost per stage reported.
+
+## Phase 5: scientific animation engine (brief 5, 6)
+Port the registry primitives and model-driven runtime to Papermorph; a visual and temporal specification before
+rendering; the five validators; schematic or quantitative labels; no generic pictures.
+Gate: the backprop video shows its 2-2-1 network; planted wrong directions and orders are rejected.
+
+## Phase 6: narration and synchronization (brief 7, 8)
+Narration from the verified model; level, pace, pronunciation; speech to text check; one timeline from real
+audio durations; subtitles from spoken audio.
+Gate: no event spoken before it appears on the regression set; subtitles within tolerance of the audio.
+
+## Phase 7: verification layers and repair (brief 9, 10, 11)
+Layers A academic, B structural, C sampled rendered frames, D exported MP4, audio and subtitles. Repair of the
+defective component only, bounded retries, locks respected, no success reported with an essential scene missing.
+Gate: planted blank, frozen, clipped and desynchronized defects caught; no silent skips.
+
+## Phase 8: frontend review, history and export (brief 12, 13, 14, 15)
+Three verification levels wired through API, job and worker; review page with original and current, corrections
+with references, accept, reject, edit, regenerate, restore, undo, redo; export variants and reports.
+Gate: each setting changes worker behaviour; edits survive a refresh.
+
+## Phase 9: generalization, mutation testing and the full workflow (brief 17, 18, 19)
+Unfamiliar documents across all listed subjects; every planted defect type with detection rate and false
+positives; the 15 step workflow in the real app ending with the exported file played and inspected.
+Gate: the completion criteria of brief section 19, limitations reported honestly.
+
+## Progress
+* Phase 1 (30 November 2026): rollback tag `video-baseline-2026-11-30` on all three repos. Every model call now
+  records model, prompt version and request id. `python -m pipeline.video_cost` gives the cost of each video by
+  stage; `python -m pipeline.video_lifecycle` gives every chapter's lifecycle and the loss inventory.
+  Findings over 86 saved chapters: 31 made no video (never finished 9, lesson gate 7, script gate 6, provider
+  unreachable 5, voice 2, plan unreadable 1, review 1); of 84 recorded claims only 22 were taught (36 approved but
+  never spoken, 26 withheld: symbolic form mismatch 13, no reproducible calculation 5, operand not in source 2,
+  not evaluable 2, source error detected 2); 64 beats kept a picture the critic scored 1 or 2 of 5. Typical cost
+  $0.05 to $0.44 per video with Gemini 3.5 Flash Lite; AI images are up to 87% of it. Matrix rows R95 to R100.
+  Gate met for the four regression runs (the probability run predates claim records, so its beats are traced
+  but it has no claims to classify).
