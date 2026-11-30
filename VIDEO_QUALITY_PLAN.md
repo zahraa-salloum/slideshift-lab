@@ -73,3 +73,18 @@ Gate: the completion criteria of brief section 19, limitations reported honestly
   $0.05 to $0.44 per video with Gemini 3.5 Flash Lite; AI images are up to 87% of it. Matrix rows R95 to R100.
   Gate met for the four regression runs (the probability run predates claim records, so its beats are traced
   but it has no claims to classify).
+* Contained generation fixes (30 November to 1 December 2026), rows R95 to R106: detected worksheet errors become
+  corrections; exp, ln and sigmoid are checked; indexed formulas, printed chains and printed results are kept;
+  input-changing corrections wait for the lecturer; generated pictures below 3 of 5 are replaced; credit lines are
+  never narrated; AI images are off by default; repeated objectives merge; failing scenes are left out and listed;
+  an unreachable voice gives a silent chapter for review. Backpropagation: 32 of 39 claims taught (7 of 13 before),
+  both sheet errors corrected, $0.066 (was $0.237). CNN: 3 of 3 chapters, 29 claims taught (1 before), 4.6 minutes.
+* Phase 2 (1 December 2026): `pipeline/scene_model.py` builds one model per scene (claims with separate statuses for
+  source fidelity, external evidence, maths and user approval; equations; narration segments with marks and cues;
+  visual record; events; duration; audio; verification) from a chapter's files, derives the script and the
+  subtitles from it, and keeps versions in `<chapter>/scenes/` (save, restore, restore one component of one scene).
+  Chapters now save `timing.json` with exact scene timing, and the pipeline stores the model after every chapter.
+  Gate met for new chapters: script and subtitles round trip exactly, restore returns the same bytes (tests in
+  `tests/pipeline/test_scene_model.py`). Models built for all 60 saved chapters; 29 round trip exactly, the 31
+  older ones differ by milliseconds because their exact timing was never saved. Not yet done: the renderer and the
+  studio do not read the model; editing through it comes with phases 7 and 8.
