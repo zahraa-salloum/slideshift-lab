@@ -102,3 +102,5 @@ If lookup or validation fails, the renderer draws the scene locally.
 * A lesson downloaded as HTML runs outside the lab's sandbox and CSP when opened from disk. Its script
   is our own and every text from the deck or the model is escaped, so the escaping is the only defence
   there.
+
+Gemini Illustrated video runs send chapter text and figure metadata to the configured Gemini endpoint for both understanding and verification. The same provider and content permissions apply to both calls.

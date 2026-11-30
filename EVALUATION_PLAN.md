@@ -670,6 +670,40 @@ against 92 estimated from the words, made in 17 seconds. The player page was
 8.5 MB because the Windows voice is uncompressed WAV. No MP4, since ffmpeg is
 not installed on this machine yet.
 
+### Probability chapter replay, 29 November 2026
+
+The saved `probvideo002` chapter had 37 beats, an Ava narration track and a
+running time of 499.8 seconds. The stage checker replaced the urn because
+the renderer and checker used different reds. The report still counted it
+among the 20 maths beats. The scene sheet showed the cumulative distribution
+chart during the following density calculation.
+
+The local replay reuses the chapter's lesson plan, saved scene proposals
+and cached Ava clips. It adapts the proposals to the new beat format and
+switches off generated images and the model critic. This isolates the
+drawing and stage checks. The replay has no new model clarity score.
+
+Edge rendered all 37 beats with identical audio clips and a running time
+of 499.8 seconds. The urn and coin labels are visible. Beats 28 through 37
+show both printed density intervals. The final player shows 22 maths
+drawings and two book figures. Beat 10 fell back after an equation check,
+and the stage checker flagged 36 beats for unused space. The saved
+narration still says the result of adding 0.535 and 0.214 is 0.773. The
+printed solution gives that result, but the sum is 0.749.
+
+The rewritten walkthrough uses 16 scenes and US English Ava. Timing comes
+from the new clips, which contain 243.4 seconds of speech. The preview
+first explains which outcomes or regions count and then shows the relevant
+calculation. It checks the urn and coin results from exact combinations
+and the rectangle from its exact integral. The printed rounded coin terms
+add to 0.749 while the original counts give 0.75. It also explains why
+conditioning on a value outside the unit square is undefined, and why the
+area on the fixed interval of the last example already exceeds one.
+
+The revised preview used a manually checked script and the application's
+renderer. A simulated model reply tested the production script repair.
+It did not run a new Gemini generation on the worksheet.
+
 ## Diagram layouts in Slides, PDF to Slides and Creative
 
 On 28 November 2026, Gemini 3.5 Flash Lite generated the same ten slides
@@ -718,3 +752,57 @@ check. The comparison was generated locally.
 
 * Each run is saved by the lab and listed in the runs CSV.
 * Save the CSV after each round of runs with the date in the file name.
+
+## Gemini source review for illustrated video
+
+A live Flash Lite test used a synthetic worksheet that supplied two disjoint counts and omitted their sum. Gemini produced separate source and verification records at high reasoning effort. Its structured script used the verified result and the application generated an HTML player with the mock voice. This smoke test uses no original upload or MP4 output. Local regression fixtures cover wrong arithmetic, invalid source references, duplicate joint outcomes, absent cells and the path from review to the player.
+
+For a real chapter, use Gemini and Illustrated in the video wizard. Evaluate the number of source issues flagged, verified calculations used, scene continuity, stage warnings and actual voice timing. MP4 is a separate export choice. Compare the extra analysis and verification cost with the number of unusable videos avoided.
+
+The Probability run `d4544f32c1d0` stopped at source review. The model cited neighboring pages for four claims, including the calculation continued across the first two pages. A local replay of the original understanding reply routes all 16 claims to verification after the citation rule was fixed. The replay verifies the intake step. Approval for another provider request with this PDF is pending.
+
+
+## Vector Algebra geometry replay
+
+The shared review identified twenty code drawn scenes in the saved first chapter of Vector Algebra. Illustrated mode selected that path by design. The chapter relied mostly on picture templates, including the same kind of annotation in sections that teach distinct geometric objects.
+
+The local replay of run `6208d258b316` replaces eight scenes with Cartesian constructions. It keeps the original audio clips and cue times. All eight changed scenes passed the browser stage checks and retained their measured duration. The before and after sheet and interactive player are in `D:/SlideShift-Video-QA/vector-geometry`. Normal Illustrated runs select the drawings from the narration and source evidence. The replay uses no provider calls or paid images. A new narrated run and a full MP4 export still need verification. The local encoder check could not find FFmpeg.
+
+### Vector component narration timing
+
+The previous replay began the three component arrows at 1.659, 3.629 and 5.599 seconds in scene 10. The revised replay matches the original Ava word timing data and starts the arrows and their equation terms at 6.938, 7.900 and 9.213 seconds. The resulting position vector and the complete equation appear after the last term at 10.012 seconds. Five browser snapshots verified the order of the terms. The stage check passed and the audio and total scene length were identical. The local player and timing evidence are in `D:/SlideShift-Video-QA/vector-scene-10`. No new model request was made for this replay.
+
+### Chapter playback verification
+
+The full replay of the first Vector Algebra chapter retained all 20 original audio clips and captions.
+Scene 10 now lasts 12.868 seconds, with 10.368 seconds of narration and a 2.5 second pause.
+Its basis labels, component arrows and equation terms follow the original speech timings. The differential scenes
+have labeled coordinate planes, perpendicular face arrows, and separate increments from P to P*.
+
+The browser checked all 20 scene registrations, asset decoding, time boundaries, controls and sampled frames.
+The replay had no runtime errors, missing assets, overlap or clipping. Twelve scenes still triggered the sparse
+stage warning. The full current generation check on the archived teacher script stopped at two beats that say
+formulas without explaining the operations. The replay is verification of the saved narration and revised renderer.
+
+The same command checked 32 Statistics scenes, 26 Respiratory System scenes and 20 Introduction to Agents scenes.
+The respiratory test exposed an equation split across parentheses. Its replay no longer reports that error.
+All three comparisons still report sparse stages. They use local artifacts and did not call a provider.
+
+## Phase 3 video evaluation, 30 November 2026
+
+The backend branch fixed the smart diagram palette, repeated splitting of overflowing slides, default generation config, continuing scene validation and late storyboard labels. The full suite recorded 1,515 passes, three failures and four skips. Each failed case passed a targeted rerun after correction. Three skips require unavailable saved fixtures, and one requires FFmpeg. The focused results include 41 wizard, branding and configuration tests and 38 notation and circuit tests.
+
+The four subject pilot used new synthetic PDFs on Probability, the respiratory system, RC charging and bounded message queues. Gemini Flash Lite generated new content, and Ava narrated the resulting chapters. One fresh player was saved for each subject across eight attempts. Estimated model charges were about $0.13 including the blocked attempts. No paid images or MP4 export were used. The initial respiratory validation rejection and initial theory connection failure were recovered in new runs. A second Probability script was blocked on a claim outside its own section, and the earlier fresh player was retained.
+
+The 24 sparse stage warnings across the earlier chapters were reviewed frame by frame. The new Vector Algebra rendering still has 12 sparse warnings and uses the original narration. The new subject runs still require teaching review, particularly for the conditioning steps, the circuit illustration and the queue state. An engineering retest verified the original charging equation can appear alongside the book graph. A later local replay isolated the corrected notation without additional provider calls. Inspect the sources, before and after sheets, browser playback results and remaining limitations in `D:/SlideShift-Video-QA/phase3/before_after_comparison.html`.
+
+Repeat the pilot on full chapters before drawing conclusions about the default. Separately check each illustration against the precise claim it teaches and the word cue that should reveal it. Record the outcome for every chapter even if the generation stops before rendering.
+
+## Phase 4 mechanism pilot
+
+The first implementation covers a verified series RC charging mechanism and a bounded FIFO queue. It uses evidence cited during source review and converts selected narration to a versioned scene record. The player uses the record to draw the mechanism and its transitions. It records the source references, audio cues and fallback status in semantic-scenes.json.
+
+The RC replay should show an open switch before the spoken closure, increasing capacitor voltage, declining current, the original equation, and the one time constant marker at the source's approximately 63 percent. The queue replay should show the oldest message leaving first, a full queue keeping its messages, and an empty consumer waiting. Inspect event frames and state values alongside continuous playback. The local comparison and telemetry are in D:/SlideShift-Video-QA/phase4.
+
+Verify mathematical and state outcomes independently of stage layout. Distinguish a fresh provider run from a player rebuilt with saved model replies and audio. These fixtures cover two mechanisms. Independent topics and longer lectures remain outside this pilot.
+
