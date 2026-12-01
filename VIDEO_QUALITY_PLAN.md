@@ -131,3 +131,15 @@ Gate: the completion criteria of brief section 19, limitations reported honestly
   `data/phase5_network/`. Not yet done: other mechanisms (only the network, the RC circuit and the FIFO queue are
   drawn from their claims), a run where the voice is real so events follow word timings (mock voice uses
   estimated staging), and 3 of 4 reruns today stopped before the animation for model reasons (row R116).
+- 1 December 2026, phase 6 (first part). Bare equations: in teacher style a beat that only read an equation
+  failed the math narration check, and the backprop rerun 437e104c7602 lost its chapter that way (16 of 26 beats,
+  row R116). The rule now judges the beat as a whole (its explanation counts), and when a calculation beat has no
+  explanation code adds one fixed sentence naming the operation (weighted sum, sigmoid, sigmoid slope, error,
+  partial derivative, chain rule, gradient step), with no numbers, shown as added (`pipeline/operation_words.py`).
+  Replayed on that script: 16 failing beats, 0 after. Timing: `pipeline/sync_check.py` checks every chapter
+  (new check "Narration and screen in step"): no drawn value after it is spoken (0.3 s tolerance), subtitles
+  ordered, not overlapping and inside their beat's voice. All 61 saved chapters' subtitles pass. Network events
+  with an estimated voice now follow the subtitle that says the value: before, values appeared 0.9 to 7.9 s
+  before they were spoken (mean 2.9 and 4.4 s on two backprop runs); after, 0.2 s before every time. Not yet
+  done: subtitles still show the spoken form, formulas are still read symbol by symbol by the mock and
+  code voices, and a real voice run (Edge was unreachable).
