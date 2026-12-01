@@ -113,3 +113,7 @@ Gate: the completion criteria of brief section 19, limitations reported honestly
   wrong one is supported. Limits: OpenAlex and Semantic Scholar answered 429 without a key (free keys can be put in
   `.env` as OPENALEX_API_KEY and S2_API_KEY); most claims stay "related only". Not yet done: Gemini Search
   grounding, Pint unit checks, showing the papers in the studio (phase 8).
+- 1 December 2026, phase 4 cache. One server cache for every user (`data/evidence_cache.sqlite`, SQLite): papers
+  per query (30 days, 1 day when an index failed, never when all failed) and the judge's verdict per claim wording,
+  papers and prompt version. Only public material is kept, never a document or a user. Real check on CNN chapter
+  1: first run 118 s and one judging call (6,510 tokens); the same chapter again 3 s, no search, no model call.
