@@ -88,3 +88,13 @@ Gate: the completion criteria of brief section 19, limitations reported honestly
   `tests/pipeline/test_scene_model.py`). Models built for all 60 saved chapters; 29 round trip exactly, the 31
   older ones differ by milliseconds because their exact timing was never saved. Not yet done: the renderer and the
   studio do not read the model; editing through it comes with phases 7 and 8.
+- 1 December 2026, phase 3 (in progress). Reordered formulas are compared with SymPy through the shared
+  `math_semantics` module, once their left sides match (`video_plan.equivalent_relationship`). The video and the
+  slides now share one verification vocabulary: `pipeline/verification_contract.py` maps each video claim to the
+  Academic Review Center item format (verification_status, approval_status, severity, proposed correction) with
+  provenance (run, chapter, scene, source entries, the four separate checks, model lifecycle), and reuses
+  `academic_verify.compute_summary`. Every stored chapter writes `scenes/verification.json` with a label: verified
+  only when claims were checked and no critical issue or withheld claim waits for a decision. A stated sheet
+  correction is a critical item pending the lecturer. Over the 60 saved chapters: 8 review, 52 unverified (no
+  claims recorded), none falsely verified. Gate status: the backprop rerun already keeps both sheet errors as
+  corrections (phase 1 fixes). Not yet done: the studio does not show these records (phase 8).
