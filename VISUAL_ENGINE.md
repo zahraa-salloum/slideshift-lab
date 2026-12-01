@@ -41,3 +41,17 @@ Each chapter's `semantic-scenes.json` lists the scenes. A scene with `"system": 
 
 Atoms deck (Physics), same chapter: book figures 2.3 of 5, first word-box drawings 2.0, this engine 3.35
 (critic average over 20 beats, run 0fa9e49cea44). Tests: `tests/pipeline/test_visual_scene.py`.
+
+## More subjects (2 December 2026)
+
+New parts: **chart** (axes, a formula sampled by code or points, line, points, bars or area, marked values; no
+tick numbers), **grid** (a matrix or table with highlighted cells), **code** (source lines, one lit per step), and
+box **shapes** (rect, round, diamond, circle, cylinder). Formulas are read by a whitelist parser on the server
+(x, numbers, + - * / **, sin cos tan exp log sqrt abs pi e) and never run as code in the page. Chart data drawn only
+to show a shape must be marked illustrative and is labelled "Illustrative data."
+
+The exemplar library (`pipeline/visual_exemplars.json`) holds two checked example visuals per subject: math,
+AI and machine learning, code, physics, chemistry, biology, engineering, medicine. The planner receives the two
+examples of the chapter's subject (chosen by its words). Rendered gallery: `docs/visual_gallery/`. Inspiration
+boards: `docs/visual_inspiration/`. Photo realistic subjects (anatomy, tissue, lab apparatus) keep the book's
+figures: they can not be drawn honestly from parts.
