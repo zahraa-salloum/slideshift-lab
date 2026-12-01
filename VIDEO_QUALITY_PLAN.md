@@ -98,3 +98,18 @@ Gate: the completion criteria of brief section 19, limitations reported honestly
   correction is a critical item pending the lecturer. Over the 60 saved chapters: 8 review, 52 unverified (no
   claims recorded), none falsely verified. Gate status: the backprop rerun already keeps both sheet errors as
   corrections (phase 1 fixes). Not yet done: the studio does not show these records (phase 8).
+- 1 December 2026, phase 4 (first part). `pipeline/claim_evidence.py`: each approved fact or relationship that is
+  about the subject (not a formula, not about the course, its people, a figure or the exercise) is searched with a
+  short query made from the claim alone. Course codes and titled names are stripped. Indexes: OpenAlex, Semantic
+  Scholar, arXiv, Crossref, Europe PMC; candidates without an abstract or covering under 40% of the claim are
+  dropped. One model call per chapter judges each abstract and must quote it; code keeps a verdict only when the
+  quote is in the abstract and shares the claim's words. A contradiction makes the claim a critical item for the
+  lecturer, it is not deleted. Knob `video_evidence` (default on), wizard toggle "Check facts in published papers".
+  Results (`data/evidence_before_after_2026-12-01.json`, `data/evidence_mutations_2026-12-01.json`):
+  CNN, 36 claims searched: 2 now externally supported with a real quote (Ioffe and Szegedy 2015; Ulyanov et al.
+  2016), none contradicted, about 19k tokens for 3 chapters. Backprop: no claim searched (formulas and exercise set
+  up are checked by code). Mutations, 4 wrong statements a book could print with their correct versions: before,
+  all 8 were "source supported"; after, 1 wrong one is a critical item, 2 correct ones are externally supported, no
+  wrong one is supported. Limits: OpenAlex and Semantic Scholar answered 429 without a key (free keys can be put in
+  `.env` as OPENALEX_API_KEY and S2_API_KEY); most claims stay "related only". Not yet done: Gemini Search
+  grounding, Pint unit checks, showing the papers in the studio (phase 8).

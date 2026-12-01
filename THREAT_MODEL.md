@@ -104,3 +104,12 @@ If lookup or validation fails, the renderer draws the scene locally.
   there.
 
 Gemini Illustrated video runs send chapter text and figure metadata to the configured Gemini endpoint for both understanding and verification. The same provider and content permissions apply to both calls.
+
+Video fact checking in published papers (knob `video_evidence`, on by default) sends a short query per claim to
+OpenAlex, Semantic Scholar, arXiv, Crossref and Europe PMC, and the abstracts it finds to the configured model.
+The query is at most ten content words of one claim: no document name, links, addresses, numbers, course codes or
+titled names, and claims about the course, its people, figures or the exercise are not sent at all (the first real
+run leaked a course code and a lecturer's name, row R110). Abstracts coming back are untrusted text: they only go
+to the judging call as data, and code accepts a verdict only when its quote is really in the abstract and about
+the claim. A retrieval failure or rate limit is recorded as unchecked, never as support. Turn the knob off for
+confidential material.
