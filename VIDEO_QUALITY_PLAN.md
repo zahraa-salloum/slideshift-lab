@@ -143,3 +143,11 @@ Gate: the completion criteria of brief section 19, limitations reported honestly
   before they were spoken (mean 2.9 and 4.4 s on two backprop runs); after, 0.2 s before every time. Not yet
   done: subtitles still show the spoken form, formulas are still read symbol by symbol by the mock and
   code voices, and a real voice run (Edge was unreachable).
+- 1 December 2026, phase 6 (second part). Captions keep the book's symbols, as the setting promised: they were
+  cut from the voice's words ("Z 1 superscript 2 equals 0.48"); each book word now goes to the caption where the
+  voice says it, with the voice's timing unchanged (`video.book_words`), and an explanation's captions keep its own
+  words. The voice reads a layer index as an index ("Z_1^(2)" was "Z 1 to the power (2)") and says "times" for
+  "*". Greek letters written by the model as escape codes are decoded (row R118), and a network whose output
+  formula was not approved is still drawn, sized by the nodes the claims name (row R119). Three backprop reruns
+  worded the sheet three ways; all give the same 2-2-1 network, the same two corrected updates and the same two
+  flagged sheet errors. Still open: a run with the real voice, and the plan schema retry (phase 7).
