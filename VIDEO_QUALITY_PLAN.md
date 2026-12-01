@@ -117,3 +117,17 @@ Gate: the completion criteria of brief section 19, limitations reported honestly
   per query (30 days, 1 day when an index failed, never when all failed) and the judge's verdict per claim wording,
   papers and prompt version. Only public material is kept, never a document or a user. Real check on CNN chapter
   1: first run 118 s and one judging call (6,510 tokens); the same chapter again 3 s, no search, no model call.
+- 1 December 2026, phase 5 (first mechanism). `pipeline/network_scene.py`: a feed-forward network rebuilt from the
+  approved claims, never drawn by a model. Layer sizes come from the forward formulas, or from the worked
+  calculations when a plan states only those (products matched to nodes by position, accepted only when every
+  factor is the value of its node). Weights, node values, sigmoid units, the error, gradients and weight updates
+  come from the claims; a corrected value replaces a printed one and the printed one is shown as a note. Five
+  validators run on the whole chapter before anything is drawn: structure, direction, order, labels, values; a
+  scene that fails keeps the beat's other visual. The fixed renderer (`papermorph/semantic.js`) draws it in the
+  theme colours and marks highlights by width too. Gate met: on the backpropagation sheet every beat shows its
+  2-2-1 network (8 of 8 beats in run 38859faa027d's plan, 15 of 15 in run ccfa49633080's), both sheet errors are
+  shown recomputed, the index typos Θ21(2) and Θ13(2) are reported, and planted wrong directions, orders, nodes,
+  numbers and sums are rejected (`tests/pipeline/test_network_scene.py`). Screenshots of the real player:
+  `data/phase5_network/`. Not yet done: other mechanisms (only the network, the RC circuit and the FIFO queue are
+  drawn from their claims), a run where the voice is real so events follow word timings (mock voice uses
+  estimated staging), and 3 of 4 reruns today stopped before the animation for model reasons (row R116).
