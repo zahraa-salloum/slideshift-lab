@@ -151,3 +151,9 @@ Gate: the completion criteria of brief section 19, limitations reported honestly
   formula was not approved is still drawn, sized by the nodes the claims name (row R119). Three backprop reruns
   worded the sheet three ways; all give the same 2-2-1 network, the same two corrected updates and the same two
   flagged sheet errors. Still open: a run with the real voice, and the plan schema retry (phase 7).
+- 1 December 2026, voiced samples. Six real voiced reruns of the backprop sheet (Edge voice Ava) found why the
+  network gave way to plain book text, rows R121 to R124. After the fixes, run 175d193dc6b9: 5 minutes, 23 of 24
+  approved steps narrated, the network on 13 of 14 beats, critic 3.9 of 5 (1.7 in the first voiced sample), stage
+  check passing except one beat with a generic icon, one drawn value 0.57 s after it is spoken (reported by the
+  new sync check). Still open: the generic icon beat, values cued from subtitles when word timings miss, and text
+  screens that show printed values uncorrected when no drawing exists (other decks).
