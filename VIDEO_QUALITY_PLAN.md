@@ -157,3 +157,26 @@ Gate: the completion criteria of brief section 19, limitations reported honestly
   check passing except one beat with a generic icon, one drawn value 0.57 s after it is spoken (reported by the
   new sync check). Still open: the generic icon beat, values cued from subtitles when word timings miss, and text
   screens that show printed values uncorrected when no drawing exists (other decks).
+- 2 December 2026, benchmark decks (BMEN 610 Origin of Biopotential, C2 Large Language Models), run in the app.
+  What held the drawings back, found by reading every frame and the critic's reasons, and what changed:
+  * One bad part threw away a whole drawing (15 of 26 beats in run 713e4ced5ee2). Now the part is dropped, and a
+    drawing that still fails is planned again once, told why its parts were dropped and which numbers it may write
+    (R128, R132). A broken batch reply is asked again one beat at a time; off grid numbers are pulled onto the grid.
+  * Weak drawings got no second try. The critic's words now go back to the planner and the redraw is kept only when
+    it scores higher (R132).
+  * Overlaps sent whole drawings to pages of text, one of them blank. The renderer now measures each text where it
+    really is (a transform bug had put every text at the corner, R135), moves loose parts apart, keeps labels off
+    drawn parts, crowds and pictures, wraps text in boxes and cards, and a drawing whose only problem is overlap is
+    kept with a warning (R133, R134). Maths table labels fit their cells.
+  * Concentrations: a crowd part draws more or fewer particles with no number written, marked "Not to scale" (R136).
+  * Equations are typeset as MathML, checked against the source; "(RT/zF)" is no longer read as R (T/z) F (R137).
+  * Real pictures (deck figures or free Commons images) are explained with labels a vision call places; pixel
+    coordinates are converted (R129). The cover is opaque, has a short opening animation, and chapters are named by
+    their slides' titles instead of "Pages 1 to 15".
+  * The video page shows one notice ("This video is made by AI"), its remarks, an Approve all button, and the
+    quality checks folded underneath.
+  Critic scores (of 5) move between runs of the same deck by about half a point, so single runs are not compared
+  as wins; the trend: BMEN 610 went from 1.9 and 1.8 (run 713e4ced5ee2, 9 and 4 beats drawn) to 2.2 to 3.0 with
+  every beat drawn, and text screens went from 8 per run to 0 to 2 (the last ones from a maths table, now fixed).
+  Still open: drawings are schematic and the critic still finds some generic (a box called "pump"); the scene critic
+  itself is noisy; facts are checked per label and number, not per arrow direction.
