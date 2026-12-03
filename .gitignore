@@ -9,3 +9,8 @@ samples/_work/
 project announcement/
 .powers-repair/
 .vscode/
+
+# Private agent notes
+/CLAUDE.md
+/GEMINI.md
+/CODEX*.md
